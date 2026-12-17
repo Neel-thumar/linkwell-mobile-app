@@ -1,5 +1,11 @@
 package com.linkwell.app
 
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -25,7 +31,15 @@ import kotlinx.serialization.Serializable
 @Serializable data object ChatsKey : NavKey
 @Serializable data class ChatKey(val chatId: String) : NavKey
 /** Shows a QR. [qr] holds secrets (invite token, keys); it lives only in this app's memory. */
-@Serializable data class QrKey(val title: String, val hint: String, val qr: String, val openChatId: String? = null) : NavKey
+@Serializable data class QrKey(
+  val title: String,
+  val hint: String,
+  val qr: String,
+  val openChatId: String? = null,
+  /** Name for the avatar above the code (the chat, or the person showing it). */
+  val avatarName: String = title,
+  val group: Boolean = false,
+) : NavKey
 @Serializable data object SettingsKey : NavKey
 
 @Composable
@@ -52,6 +66,19 @@ fun AppNavigation() {
     NavDisplay(
       backStack = backStack,
       onBack = { backStack.removeLastOrNull() },
+      // Push: new screen slides in from the right; pop (and predictive back): the reverse.
+      transitionSpec = {
+        (slideInHorizontally(tween(320)) { it } + fadeIn(tween(220))) togetherWith
+          (slideOutHorizontally(tween(320)) { -it / 4 } + fadeOut(tween(220)))
+      },
+      popTransitionSpec = {
+        (slideInHorizontally(tween(320)) { -it / 4 } + fadeIn(tween(220))) togetherWith
+          (slideOutHorizontally(tween(320)) { it } + fadeOut(tween(220)))
+      },
+      predictivePopTransitionSpec = {
+        (slideInHorizontally(tween(320)) { -it / 4 } + fadeIn(tween(220))) togetherWith
+          (slideOutHorizontally(tween(320)) { it } + fadeOut(tween(220)))
+      },
       entryProvider = entryProvider {
         entry<ChatsKey> { ChatListScreen(open = { backStack.add(it) }) }
         entry<ChatKey> { k -> ChatScreen(k.chatId, open = { backStack.add(it) }, back = { backStack.removeLastOrNull() }) }

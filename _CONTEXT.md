@@ -39,6 +39,7 @@ Hub bridge (local, outside this repo): read `/home/neel/commut/mobile-bridge/HUB
 - Fetching, sending, read receipts, future live delivery: [sync](./_context/sync.md)
 - Edit, delete for everyone, reactions, encryption: [message protocol](./_context/message-protocol.md)
 - Build, test, run against the local hub: [dev and testing](./_context/dev-and-testing.md)
+- Look and feel, components, interaction rules: [design system](./_context/design-system.md)
 
 ## Project rules
 - Build for the current hub; anything that depends on hub limits goes through `HubCapabilities` or `core/hub` so future hub upgrades are small changes.
@@ -53,6 +54,7 @@ Hub bridge (local, outside this repo): read `/home/neel/commut/mobile-bridge/HUB
 - 2026-12-17 Native Kotlin + Compose (Android only), because the owner targets Android and Google's agent tooling (`android` CLI, previews) is strongest there.
 - 2026-12-17 App chats are json channels, encrypted, retention 1000, with our own envelope protocol, because the hub has no edit/delete/reactions and keeps few messages.
 - 2026-12-17 Chat keys travel only inside QR codes, never through the hub.
+- 2026-12-18 Own design system (Iris gradient brand, Inter, Material Symbols Rounded as fetched vectors), because the owner wants a top-class chat UI; no dynamic colour.
 - 2026-12-17 Store the password (Keystore-encrypted) to reopen 8-hour account sessions silently. Revisit when the hub has refresh tokens.
 
 ## Lessons
@@ -60,10 +62,13 @@ Hub bridge (local, outside this repo): read `/home/neel/commut/mobile-bridge/HUB
 - 2026-12-17 `sdkmanager` forwards to `android`; package names use `/` (`platforms/android-37.0`). `avdmanager` still uses `;`.
 - 2026-12-17 Java on this network cannot connect to `release-assets.githubusercontent.com` (curl can). If a Gradle wrapper or toolchain download from GitHub hangs, download it with `curl -4` into `~/.gradle/wrapper/dists/...` instead. Maven Central and Google Maven work from Java.
 - 2026-12-17 First Gradle run takes about 8 minutes on this connection (plugins, libraries and a JDK 17 toolchain download).
+- 2026-12-18 The hub refuses two channels with the same name per owner: direct chats are named `Direct · <creator> #<tag>`.
+- 2026-12-18 OPPO phones blank screenshots while a password field is focused; read the screen with `adb shell uiautomator dump` instead.
 - 2026-12-18 Compose 1.13 (BOM 2026.12) needs compileSdk 37.1+; the app uses `compileSdk { version = release(37) { minorApiLevel = 2 } }` and platform `android-37.2` is installed.
 - 2026-12-18 On the emulator under memory pressure the Pixel Launcher and System UI show "isn't responding" dialogs. Disabling the launcher on the test AVD helped (`adb shell pm disable-user --user 0 com.google.android.apps.nexuslauncher`); launch the app with `adb shell am start -n com.linkwell.app.debug/com.linkwell.app.MainActivity`.
 
 ## Now
-- v0.1 done and tested on the emulator against the local hub (2026-12-18): sign in, new direct chat + QR, join (via tools/peer.py), encrypted send/receive both ways, reply, react, edit, delete for everyone, read ticks, new group, add-a-device QR redeemed via the hub. 18 core tests pass.
-- Not yet tested: real camera QR scanning and in-app pairing on a physical phone (owner offered their phone: ask them to connect it), sign-up with invite, leave chat, production hub over HTTPS.
-- Open items: see [app open items](./app/_CONTEXT.md#open-items).
+- Tested on the owner's phone (OPPO CPH2753, Android 16) over USB against the local hub: real camera QR join works, encrypted chat both ways, swipe-to-reply.
+- UI redesign done (2026-12-18): design system, all screens restyled; checked in dark mode on the phone. Not yet checked: light theme, new sign-in screen on a device.
+- Owner is changing the parent hub to be more mobile friendly and will report what changed; then adapt `core/hub` and `HubCapabilities`.
+- Open items: [app](./app/_CONTEXT.md#open-items), [ui](./app/src/main/kotlin/com/linkwell/app/ui/_CONTEXT.md#open-items).

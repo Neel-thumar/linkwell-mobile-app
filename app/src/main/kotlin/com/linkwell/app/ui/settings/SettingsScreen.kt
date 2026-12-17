@@ -1,42 +1,53 @@
 package com.linkwell.app.ui.settings
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavKey
 import com.linkwell.app.BuildConfig
 import com.linkwell.app.QrKey
 import com.linkwell.app.app
 import com.linkwell.app.ui.common.rememberRunner
+import com.linkwell.app.ui.components.Avatar
+import com.linkwell.app.ui.components.LwIcons
+import com.linkwell.app.ui.components.SectionCard
+import com.linkwell.app.ui.components.SettingRow
+import com.linkwell.app.ui.theme.LinkWellTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(open: (NavKey) -> Unit, back: () -> Unit) {
   val container = LocalContext.current.app.container
@@ -45,56 +56,72 @@ fun SettingsScreen(open: (NavKey) -> Unit, back: () -> Unit) {
   val snackbar = remember { SnackbarHostState() }
   val runner = rememberRunner(snackbar)
   var confirmSignOut by remember { mutableStateOf(false) }
+  val lw = LinkWellTheme.colors
 
-  Scaffold(
-    topBar = {
-      TopAppBar(
-        title = { Text("Settings") },
-        navigationIcon = { IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-      )
-    },
-    snackbarHost = { SnackbarHost(snackbar) },
-  ) { pad ->
-    Column(Modifier.fillMaxSize().padding(pad)) {
-      ListItem(headlineContent = { Text(id.username) }, supportingContent = { Text("Account") })
-      ListItem(headlineContent = { Text(id.deviceName) }, supportingContent = { Text("This phone on the server") })
-      ListItem(headlineContent = { Text(id.server) }, supportingContent = { Text("Server") })
-      HorizontalDivider()
-      if (id.canManage) {
-        ListItem(
-          headlineContent = { Text("Add a device") },
-          supportingContent = { Text("Show a QR code that signs another phone in to your account, with your chat keys.") },
-          modifier = Modifier.fillMaxWidth().clickable {
-            runner.run {
-              val qr = session.flows.addDeviceQr("LinkWell · added device")
-              withContext(Dispatchers.Main) {
-                open(QrKey("Add a device", "On the new phone open LinkWell and tap \"Scan QR from my other phone\". Works once, for 10 minutes.", qr))
+  Scaffold(snackbarHost = { SnackbarHost(snackbar) }, containerColor = MaterialTheme.colorScheme.background) { pad ->
+    Column(
+      Modifier.fillMaxSize().padding(bottom = pad.calculateBottomPadding()).statusBarsPadding().verticalScroll(rememberScrollState())
+        .padding(horizontal = 16.dp).navigationBarsPadding(),
+      verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+      Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+        IconButton(onClick = back) { Icon(LwIcons.ArrowBack, "Back") }
+        Text("Settings", style = MaterialTheme.typography.headlineMedium)
+      }
+      // Profile
+      Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Avatar(id.username, 88.dp)
+        Spacer(Modifier.height(14.dp))
+        Text(id.username, style = MaterialTheme.typography.headlineSmall)
+        Spacer(Modifier.height(4.dp))
+        Text(id.deviceName, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+      }
+      SectionCard {
+        if (id.canManage) {
+          SettingRow(
+            "Add a device", "Sign in another phone with a QR. Your chat keys go with it.", LwIcons.Devices,
+            onClick = {
+              runner.run {
+                val qr = session.flows.addDeviceQr("LinkWell · added device")
+                withContext(Dispatchers.Main) {
+                  open(QrKey("Add a device", "On the new phone open LinkWell and tap \"Scan from my other phone\". Works once, for 10 minutes.", qr, avatarName = id.username))
+                }
               }
-            }
-          },
-        )
-      } else {
-        ListItem(
-          headlineContent = { Text("Added by QR") },
-          supportingContent = { Text("This phone can chat. To create chats or invite people, sign out and sign in with your password.") },
+            },
+            trailing = { Icon(LwIcons.ArrowForward, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+          )
+        } else {
+          SettingRow("Added by QR", "This phone can chat. To create chats or invite people, sign out and sign in with your password.", LwIcons.Devices)
+        }
+      }
+      SectionCard {
+        SettingRow("End-to-end encrypted", "Chat keys are shared only inside QR codes and never reach the server.", LwIcons.Shield)
+        HorizontalDivider(Modifier.padding(start = 70.dp), color = lw.divider)
+        SettingRow("Server", id.server.removePrefix("https://").removePrefix("http://"), LwIcons.Link)
+        HorizontalDivider(Modifier.padding(start = 70.dp), color = lw.divider)
+        SettingRow("Updates while open", "Messages arrive while LinkWell is on screen.", LwIcons.Info)
+      }
+      SectionCard {
+        SettingRow(
+          "Sign out", "Removes chats, history and keys from this phone.", LwIcons.Logout,
+          tint = lw.danger, titleColor = lw.danger, onClick = { confirmSignOut = true },
         )
       }
-      ListItem(
-        headlineContent = { Text("Sign out", color = MaterialTheme.colorScheme.error) },
-        supportingContent = { Text("Removes your chats, history and keys from this phone.") },
-        modifier = Modifier.fillMaxWidth().clickable { confirmSignOut = true },
+      Text(
+        "LinkWell ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp),
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
       )
-      HorizontalDivider()
-      ListItem(headlineContent = { Text("LinkWell ${BuildConfig.VERSION_NAME}") }, supportingContent = { Text("Messages are fetched while the app is open.") })
     }
   }
 
   if (confirmSignOut) {
     AlertDialog(
       onDismissRequest = { confirmSignOut = false },
+      shape = RoundedCornerShape(28.dp),
       title = { Text("Sign out?") },
-      text = { Text("History and chat keys on this phone will be deleted. Encrypted chats can only be read again by scanning their QR codes, or by adding this phone from another of your devices.") },
-      confirmButton = { TextButton(onClick = { confirmSignOut = false; runner.run { container.signOut() } }) { Text("Sign out") } },
+      text = { Text("History and chat keys on this phone will be deleted. Encrypted chats can be read again only by scanning their QR codes, or by adding this phone from another of your devices.") },
+      confirmButton = { TextButton(onClick = { confirmSignOut = false; runner.run { container.signOut() } }) { Text("Sign out", color = lw.danger) } },
       dismissButton = { TextButton(onClick = { confirmSignOut = false }) { Text("Cancel") } },
     )
   }

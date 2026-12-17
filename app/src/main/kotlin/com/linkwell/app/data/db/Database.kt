@@ -84,6 +84,9 @@ data class ChatRow(
   val lastDeleted: Boolean?,
   val lastContent: String?,
   val lastAt: String?,
+  val lastState: String?,
+  val lastCursor: Long?,
+  val othersReadCursor: Long,
   val unread: Int,
 )
 
@@ -105,6 +108,9 @@ interface ChatDao {
       (SELECT m.deleted $LAST) AS lastDeleted,
       (SELECT m.content $LAST) AS lastContent,
       (SELECT m.createdAt $LAST) AS lastAt,
+      (SELECT m.state $LAST) AS lastState,
+      (SELECT m.cursor $LAST) AS lastCursor,
+      c.othersReadCursor AS othersReadCursor,
       (SELECT COUNT(*) FROM messages m WHERE m.chatId = c.id AND m.mine = 0 AND m.hidden = 0 AND m.cursor > c.readCursor) AS unread
     FROM chats c ORDER BY c.gone ASC, COALESCE(lastAt, '') DESC, c.title""",
   )

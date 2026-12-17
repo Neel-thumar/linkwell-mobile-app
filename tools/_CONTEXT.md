@@ -3,7 +3,7 @@
 
 Purpose: Dev-only helpers for testing the app without a second phone. Not part of the app build.
 Connects to: [root note](../_CONTEXT.md), [dev and testing](../_context/dev-and-testing.md), [message protocol](../_context/message-protocol.md).
-Verified: 2026-12-17
+Verified: 2026-12-18
 
 ## Files
 ### [peer.py](./peer.py)
@@ -13,3 +13,7 @@ Verified: 2026-12-17
 ### [QrDecode.java](./QrDecode.java)
 - Does: prints the text of a QR code in a PNG (for example an emulator screenshot of the invite screen).
 - How: `java -cp <zxing core jar from ~/.gradle/caches> tools/QrDecode.java shot.png`.
+### [fetch_icons.py](./fetch_icons.py)
+- Does: downloads Material Symbols Rounded SVGs and writes `app/src/main/res/drawable/ic_<name>.xml` (`name:fill` for filled). Then add a line to `LwIcons`.
+### [QrEncode.java](./QrEncode.java)
+- Does: writes text as a QR PNG to show on the laptop screen for a real phone to scan (`java -cp <zxing jar> tools/QrEncode.java "<text>" out.png`). `peer.py create direct` prints a join QR text for it.

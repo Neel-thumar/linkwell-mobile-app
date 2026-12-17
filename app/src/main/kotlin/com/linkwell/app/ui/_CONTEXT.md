@@ -1,23 +1,32 @@
 # app/.../ui
 > Context note. Follows the Context Notes Protocol: read `AGENTS.md` in the project root before editing this file or the code it describes.
 
-Purpose: Compose screens. Each subfolder is one screen; shared helpers in `common`.
-Connects to: [app package](../_CONTEXT.md).
-Verified: 2026-12-17
+Purpose: Compose screens and the LinkWell design system. Each screen folder is one screen; shared pieces live in `theme` and `components`.
+Connects to: [app package](../_CONTEXT.md), [design topic](../../../../../../../../_context/design-system.md).
+Verified: 2026-12-18
 
 ## Files
-### [auth/SignInScreen.kt](./auth/SignInScreen.kt)
-- Does: sign in, sign up with invite link, "Scan QR from my other phone" (pairing), server field (hidden by default).
-### [chats/ChatListScreen.kt](./chats/ChatListScreen.kt)
-- Does: chat list (Room `chatRows`), sync status in the top bar, + sheet: New chat, New group, Scan QR (join with preview), Add a device.
-- Careful: `showInvite` is a suspend function called inside `runner.run`; a nested `run` would be dropped by the busy guard.
-### [chat/ChatScreen.kt](./chat/ChatScreen.kt)
-- Does: messages (reverse list), bubbles with reply quote, edited, ticks (🕓, ✓, ✓✓, failed/retry), reactions; long press: react, reply, copy, edit, delete for everyone, delete for me; menu: invite QR, members, leave. Sets `openChatId` while visible; loads older at the top.
-### [qr/Qr.kt](./qr/Qr.kt), [qr/QrScreen.kt](./qr/QrScreen.kt)
-- Does: `QrCode` composable (ZXing), `scanQr` (Google code scanner), full-screen QR with hint and Done/Open chat.
-### [settings/SettingsScreen.kt](./settings/SettingsScreen.kt)
-- Does: account/device/server info, Add a device, Sign out (wipes the phone).
-### [common/Ui.kt](./common/Ui.kt)
-- Does: `AppScope` (work that outlives a screen), `friendlyError`, `Runner`/`rememberRunner`, time formatting.
 ### [theme/](./theme/Theme.kt)
-- Does: Material 3 theme from the template (`LinkWellTheme`).
+- Does: `Color.kt` palette (Iris brand, neutrals, `BrandGradient`, `HeroGradient`, avatar and sender colours), `Type.kt` (Inter variable font, `res/font/inter.ttf`), `Theme.kt` (`LinkWellTheme`, light/dark schemes, shapes, extra colours via `LinkWellTheme.colors`).
+- Careful: no dynamic colour on purpose (brand look). Every colour comes from here.
+### [components/](./components/Components.kt)
+- Does: `Icons.kt` (`LwIcons`, Material Symbols Rounded vectors `res/drawable/ic_*.xml`), `Components.kt` (`Avatar`, `LinkWellMark`, `GradientButton`, `TonalButton`, `LwTextField`, `StatusPill`, `EmptyState`, `BubbleArt`, `ActionTile`, `SectionCard`, `SettingRow`).
+- Careful: add icons with `tools/fetch_icons.py <name>`; do not add material-icons-extended (heavy build).
+### [auth/SignInScreen.kt](./auth/SignInScreen.kt)
+- Does: gradient hero + card: Sign in / Join with invite tabs, password toggle, "Scan from my other phone" (pairing), editable server row.
+### [chats/ChatListScreen.kt](./chats/ChatListScreen.kt)
+- Does: large title, scan + settings actions, sync status pill, search, rows (gradient avatar, lock, ticks, unread badge), extended "New" FAB, 2x2 action sheet, empty state, group-name and join dialogs.
+- Careful: `showInvite` is a suspend function called inside `runner.run`; a nested `run` would be dropped by the busy guard.
+### [chat/](./chat/ChatScreen.kt)
+- Does: `ChatScreen.kt` (top bar with avatar and members, list, jump-to-latest, composer with reply/edit banner, long-press sheet with reactions, members sheet, leave), `MessageBubble.kt` (`MessageRow`: grouped bubble shapes, gradient own bubbles, reply quote, ticks, reactions, swipe-right-to-reply with haptics; `DayChip`, `EncryptedNotice`), `ChatItems.kt` (`buildChatItems`: day headers and sender runs, pure and unit tested).
+- Careful: the list is `reverseLayout`; items are built oldest-first then reversed. Auto-scroll only when already at the bottom or when I sent.
+### [qr/Qr.kt](./qr/Qr.kt), [qr/QrScreen.kt](./qr/QrScreen.kt)
+- Does: `QrCode` (ZXing), `scanQr` (Google code scanner); QR screen on the hero gradient, white card with avatar, max screen brightness while shown.
+### [settings/SettingsScreen.kt](./settings/SettingsScreen.kt)
+- Does: profile header, Add a device, security/server/info rows, sign out.
+### [common/Ui.kt](./common/Ui.kt)
+- Does: `AppScope`, `friendlyError`, `Runner`/`rememberRunner`, time formatting.
+
+## Open items
+- Light theme and the sign-in screen redesign are not yet checked on a device (the owner's phone uses dark mode).
+- Ideas not built: typing indicators (need WebSocket), message search inside a chat, media.

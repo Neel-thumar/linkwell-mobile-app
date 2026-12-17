@@ -3,7 +3,7 @@
 
 Purpose: The Android app (Jetpack Compose UI, Room storage, Keystore secrets, foreground polling). Logic lives in [core](../core/_CONTEXT.md); this module wires it to Android.
 Connects to: [root note](../_CONTEXT.md), [core](../core/_CONTEXT.md), topics: [sync](../_context/sync.md), [QR links](../_context/qr-links.md), [dev and testing](../_context/dev-and-testing.md).
-Verified: 2026-12-17
+Verified: 2026-12-18
 
 ## Files
 ### [build.gradle.kts](./build.gradle.kts)
@@ -18,7 +18,8 @@ Verified: 2026-12-17
 - [com.linkwell.app](./src/main/kotlin/com/linkwell/app/_CONTEXT.md): Application, wiring, navigation.
 - [data](./src/main/kotlin/com/linkwell/app/data/_CONTEXT.md) and [data/db](./src/main/kotlin/com/linkwell/app/data/db/_CONTEXT.md): secrets and Room.
 - [sync](./src/main/kotlin/com/linkwell/app/sync/_CONTEXT.md): foreground polling.
-- [ui](./src/main/kotlin/com/linkwell/app/ui/_CONTEXT.md): all screens.
+- [ui](./src/main/kotlin/com/linkwell/app/ui/_CONTEXT.md): all screens and the design system.
+- [src/test](./src/test/kotlin/com/linkwell/app/ui/chat/ChatItemsTest.kt): JVM unit tests (`./gradlew :app:testDebugUnitTest`).
 
 ## Decisions
 - 2026-12-17 Manual DI (`AppContainer`) instead of Hilt: less build time and memory, easy for agents to follow.
