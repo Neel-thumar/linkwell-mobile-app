@@ -47,7 +47,7 @@ class AccountFlows(
   /** Creates an encrypted chat with our protocol and returns its id. */
   suspend fun createChat(name: String, direct: Boolean): String {
     val id = identity() ?: throw HubException.Unauthorized("Not signed in")
-    val channelName = if (direct) Chat.DIRECT_PREFIX + id.username else name.trim()
+    val channelName = if (direct) Chat.directName(id.username) else name.trim()
     return withSession { api ->
       val ch = api.createChannel(ChannelFormat.TYPE_JSON, channelName, caps.maxRetention, caps.maxPayloadBytes)
       // Save the key before turning encryption on, so a crash cannot leave a chat nobody can read.

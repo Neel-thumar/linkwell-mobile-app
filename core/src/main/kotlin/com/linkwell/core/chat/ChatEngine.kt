@@ -43,12 +43,12 @@ class ChatEngine(
     for (ch in session.channels) {
       val old = known[ch.id]
       val direct = ch.name.startsWith(Chat.DIRECT_PREFIX)
-      // Direct chats are named "Direct · <creator>": right for the person who joined,
+      // Direct chats are named "Direct · <creator> #tag": right for the person who joined,
       // but the creator must look up the other member to title it.
       val title = when {
         !direct -> ch.name
         old != null && old.title != me().displayName && old.title != old.name -> old.title
-        else -> ch.name.removePrefix(Chat.DIRECT_PREFIX)
+        else -> Chat.directCreator(ch.name)
       }
       val updated = (old ?: Chat(ch.id, ch.type, ch.name, ch.encrypted)).copy(
         type = ch.type, name = ch.name, encrypted = ch.encrypted, readOnly = ch.readOnly == true,

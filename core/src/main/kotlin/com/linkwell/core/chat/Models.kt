@@ -29,6 +29,17 @@ data class Chat(
   companion object {
     /** Name prefix for one-to-one chats, so every device can tell them apart. */
     const val DIRECT_PREFIX = "Direct · "
+
+    /**
+     * Hub channel name for a new direct chat: "Direct · alice #3f9a". The tag keeps
+     * names unique, because the hub refuses two channels with the same name per owner.
+     */
+    fun directName(creator: String): String =
+      DIRECT_PREFIX + creator + " #" + java.util.UUID.randomUUID().toString().take(4)
+
+    /** The creator's name from a direct chat's channel name (works with and without the tag). */
+    fun directCreator(channelName: String): String =
+      channelName.removePrefix(DIRECT_PREFIX).replace(Regex(" #[0-9a-f]{4}$"), "")
   }
 }
 

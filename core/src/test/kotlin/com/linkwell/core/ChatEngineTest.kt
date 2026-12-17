@@ -111,8 +111,15 @@ class ChatEngineTest {
     assertEquals("secret", noKey.store.visible("c1").single().body)
   }
 
+  @Test fun `direct chat names are unique and give back the creator`() {
+    val a = Chat.directName("alice"); val b = Chat.directName("alice")
+    assertTrue(a != b && a.startsWith(Chat.DIRECT_PREFIX))
+    assertEquals("alice", Chat.directCreator(a))
+    assertEquals("alice", Chat.directCreator(Chat.DIRECT_PREFIX + "alice")) // chats made before the tag existed
+  }
+
   @Test fun `direct chats are titled with the other member`() = runTest {
-    hub.channels += ChannelDto("d1", "json", Chat.DIRECT_PREFIX + "alice", encrypted = false)
+    hub.channels += ChannelDto("d1", "json", Chat.directName("alice"), encrypted = false)
     hub.members["d1"] = listOf(MemberDto("a", "alice", "owner"), MemberDto("b", "bob", "member"))
     val alice = Phone("dA", "alice"); val bob = Phone("dB", "bob")
     alice.engine.refreshChats(); bob.engine.refreshChats()

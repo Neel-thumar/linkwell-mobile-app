@@ -10,6 +10,7 @@ Acts as a hub user with its own device. State (device token, chat keys) is kept 
   tools/peer.py --user bob_test react <chatId> <hubMessageId> "👍"
   tools/peer.py --user bob_test read <chatId>          # prints decoded messages, marks read
   tools/peer.py --user bob_test chats
+  tools/peer.py --user alice_test create direct|"Group name"   # new encrypted chat; prints its join QR text
 
 Password: --password, or TEST_PASSWORD from .local/test-accounts.env. Server: --server or HUB_URL there.
 """
@@ -110,6 +111,25 @@ class Peer:
             self.save()
         print(json.dumps({"joined": cid, "status": r["status"]}))
 
+    def create(self, name):
+        """Same steps as AccountFlows.createChat + inviteQr in the app."""
+        self.ensure_device()
+        self.login()
+        direct = name == "direct"
+        ch = self.call("POST", "channels", {"type": "json", "name": f"Direct · {self.user} #{os.urandom(2).hex()}" if direct else name,
+                                             "retentionCount": 1000, "maxPayloadBytes": 65536})
+        key = os.urandom(32)
+        self.state["keys"][ch["id"]] = b64u(key)
+        self.save()
+        self.call("PATCH", f"channels/{ch['id']}", {"encrypted": True})
+        self.call("PUT", f"devices/{self.state['deviceId']}/channels/{ch['id']}")
+        inv = self.call("POST", f"channels/{ch['id']}/invites", {"audience": "account", "role": "member", "ttlDays": 7,
+                                                                "history": "all", "maxUses": 1 if direct else None})
+        q = {"v": "1", "s": self.server, "t": inv["token"], "k": b64u(key)}
+        if direct:
+            q["d"] = "1"
+        print(json.dumps({"chatId": ch["id"], "qr": "linkwell://join?" + urllib.parse.urlencode(q)}))
+
     def payload(self, chat_id, env):
         ch = self.channel(chat_id)
         env = {"lw": 1, "from": self.user, **env}
@@ -153,13 +173,15 @@ def main():
     ap.add_argument("--server", default=e.get("HUB_URL", "http://127.0.0.1:3000"))
     ap.add_argument("--user", required=True)
     ap.add_argument("--password", default=e.get("TEST_PASSWORD"))
-    ap.add_argument("cmd", choices=["join", "send", "edit", "delete", "react", "read", "chats"])
+    ap.add_argument("cmd", choices=["join", "create", "send", "edit", "delete", "react", "read", "chats"])
     ap.add_argument("args", nargs="*")
     ap.add_argument("--reply")
     a = ap.parse_args()
     p = Peer(a.server, a.user, a.password)
     if a.cmd == "join":
         return p.join(a.args[0])
+    if a.cmd == "create":
+        return p.create(a.args[0])
     p.ensure_device()
     if a.cmd == "chats":
         for c in p.call("GET", "devices/me/channels", bearer=True)["channels"]:

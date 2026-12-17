@@ -6,6 +6,7 @@ Verified: 2026-12-17
 ## Project
 Android chat app, client side only, built entirely by AI agents. Sign in, see chats, tap + to start a chat or group and show its QR, scan someone's QR to join, add your other devices by QR. App-to-app chats are end-to-end encrypted and support replies, edit, delete for everyone, reactions and read ticks. History is stored on the phone.
 Backend: the owner's Linkwell hub. Source at `/home/neel/commut` (read its root `_CONTEXT.md`; agents may browse it, use its local server and admin tools; never copy values from `commut/neel/` credential files into this repo). Production: https://communication-hub.onrender.com. Give every agent `<hub>/llms.txt` first.
+Hub bridge (local, outside this repo): read `/home/neel/commut/mobile-bridge/HUB-UPDATES.md` before hub-related work (changes, current hub facts); put needs for the hub (features, bugs, questions) in `/home/neel/commut/mobile-bridge/REQUESTS.md` in its format. Never edit hub code or HUB-UPDATES.md from here.
 
 ## Backend facts that shape the app (checked 2026-12-17)
 - Hub = relay with short memory: channels keep the newest `retentionCount` messages (max 1000). The phone is the real history.
@@ -45,6 +46,7 @@ Backend: the owner's Linkwell hub. Source at `/home/neel/commut` (read its root 
 - Logic that is not Android-specific goes in `core` with a JVM test.
 - Never commit tokens, passwords or chat keys; local test secrets live in `.local/` (git-ignored). QR contents hold secrets: never log them or offer them as share text.
 - Admin accounts cannot own chats on the hub; test with `user` accounts.
+- Hub missing something? Ask in the hub bridge's `REQUESTS.md`; don't work around it silently. Note the workaround there too.
 - GitHub: same account as the parent project (`Neel-thumar`); this repo is `Neel-thumar/linkwell-mobile-app`.
 
 ## Decisions
