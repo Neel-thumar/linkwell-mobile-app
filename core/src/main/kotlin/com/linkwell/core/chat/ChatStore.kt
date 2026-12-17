@@ -1,0 +1,33 @@
+package com.linkwell.core.chat
+
+import com.linkwell.core.crypto.Enc1Key
+
+/** Local storage the sync logic needs. The app implements it with Room; tests use a fake. */
+interface ChatStore {
+  suspend fun chats(): List<Chat>
+  suspend fun chat(id: String): Chat?
+  suspend fun upsertChat(chat: Chat)
+
+  suspend fun message(serverId: String): ChatMessage?
+  suspend fun messageByLocalId(localId: String): ChatMessage?
+  suspend fun upsertMessage(message: ChatMessage)
+  suspend fun lockedMessages(chatId: String): List<ChatMessage>
+
+  suspend fun savePendingOp(op: PendingOp)
+  suspend fun pendingOps(ref: String): List<PendingOp>
+  suspend fun deletePendingOps(ref: String)
+
+  suspend fun setReaction(reaction: Reaction)
+  suspend fun removeReaction(messageId: String, deviceId: String)
+
+  /** Hub device id to display name, learned from message lists. */
+  suspend fun saveDeviceNames(names: Map<String, String>)
+  suspend fun deviceName(deviceId: String): String?
+}
+
+/** Encryption keys per chat. The app keeps them encrypted with the Android Keystore. */
+interface ChatKeys {
+  suspend fun key(chatId: String): Enc1Key?
+  suspend fun save(chatId: String, key: Enc1Key)
+  suspend fun all(): Map<String, Enc1Key>
+}

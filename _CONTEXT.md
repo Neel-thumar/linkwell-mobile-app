@@ -1,0 +1,63 @@
+# LinkWell Mobile App
+> Context note. Follows the Context Notes Protocol: read `AGENTS.md` in the project root before editing this file or the code it describes.
+
+Verified: 2026-12-17
+
+## Project
+Android chat app, client side only, built entirely by AI agents. Sign in, see chats, tap + to start a chat or group and show its QR, scan someone's QR to join, add your other devices by QR. App-to-app chats are end-to-end encrypted and support replies, edit, delete for everyone, reactions and read ticks. History is stored on the phone.
+Backend: the owner's Linkwell hub. Source at `/home/neel/commut` (read its root `_CONTEXT.md`; agents may browse it, use its local server and admin tools; never copy values from `commut/neel/` credential files into this repo). Production: https://communication-hub.onrender.com. Give every agent `<hub>/llms.txt` first.
+
+## Backend facts that shape the app (checked 2026-12-17)
+- Hub = relay with short memory: channels keep the newest `retentionCount` messages (max 1000). The phone is the real history.
+- Production is REST-only (WebSocket off), sleeps when idle (cold start up to about a minute), asks for polling no faster than every 5 s. No push, no file uploads, no server-side delete. Account sessions last 8 h; device tokens up to 365 days.
+- The hub is in development and will grow (WebSocket, longer history, more features). Build for today's hub, but keep every hub limit in `HubCapabilities` and every hub call behind `core/hub` interfaces so changes stay local.
+
+## Stack and commands
+- Kotlin 2.3, AGP 9.5, Gradle 9.6 (wrapper), Jetpack Compose (Material 3), Navigation 3, Room 2.8, OkHttp 5, kotlinx.serialization, ZXing, Play services code scanner. Toolchain JDK 17 (auto-provisioned into `~/.gradle/jdks`); JDK 21 runs Gradle.
+- `./gradlew :core:test`: fast JVM tests. `./gradlew :app:assembleDebug`: debug APK. See [dev and testing](./_context/dev-and-testing.md) for local hub, test users, emulator, phone.
+- Machine (all in user home, paths in `~/.bashrc`): JDK 21 at `~/.local/jdk/current`; Android SDK at `~/Android/Sdk` (platform-tools, emulator, platforms/android-37.0, build-tools 37.0.0, system image android-37.0 google_apis x86_64); Maestro 2.14.0 at `~/.maestro/bin`; git, gh, Node 20 and 24 (nvm), curl, jq, python3.
+- `android` (Android CLI, in `cmdline-tools/latest/bin`) is Google's agent-oriented tool: `android screen capture -o x.png`, `android layout`, `android preview`, `android docs search "<q>"`, `android run`. Always pass `--no-metrics`.
+- Emulator: AVD `linkwell_api37`. `emulator -avd linkwell_api37 -no-window -no-audio -no-boot-anim -no-snapshot-save -gpu swiftshader_indirect &`, then `adb wait-for-device` and poll `adb shell getprop sys.boot_completed`. Stop with `adb emu kill`.
+
+## Folder map
+- [core/](./core/_CONTEXT.md): pure Kotlin: hub client, protocol, crypto, QR links, sync engine, account flows (+ tests).
+- [app/](./app/_CONTEXT.md): Android app: Compose UI, Room, Keystore secrets, foreground polling.
+- [_context/](./_context/): topic notes (below).
+- `.local/`: git-ignored local secrets (test account passwords).
+
+## Concepts
+- Hub, channel, device, token, invite, pairing code: the hub's terms, see `<hub>/llms.txt`.
+- Chat: a hub channel as the app sees it; `json` channels carry our protocol, `chat` channels plain text. Lives in [core/chat](./core/src/main/kotlin/com/linkwell/core/chat/_CONTEXT.md).
+- Direct chat: a channel named `Direct · <creator>`, titled with the other member.
+- Envelope: our message format inside a json channel, see [message protocol](./_context/message-protocol.md).
+- Identity: this phone's device token (+ password if it can manage chats), see [accounts and devices](./_context/accounts-and-devices.md).
+
+## Main flows
+- Sign in, device token, sessions: [accounts and devices](./_context/accounts-and-devices.md)
+- New chat, invite QR, join, add a device: [QR links](./_context/qr-links.md)
+- Fetching, sending, read receipts, future live delivery: [sync](./_context/sync.md)
+- Edit, delete for everyone, reactions, encryption: [message protocol](./_context/message-protocol.md)
+- Build, test, run against the local hub: [dev and testing](./_context/dev-and-testing.md)
+
+## Project rules
+- Build for the current hub; anything that depends on hub limits goes through `HubCapabilities` or `core/hub` so future hub upgrades are small changes.
+- Fetch only while the app is open (owner's rule for current hosting). No background work until the hub has push or WebSocket.
+- Logic that is not Android-specific goes in `core` with a JVM test.
+- Never commit tokens, passwords or chat keys; local test secrets live in `.local/` (git-ignored). QR contents hold secrets: never log them or offer them as share text.
+- Admin accounts cannot own chats on the hub; test with `user` accounts.
+- GitHub: same account as the parent project (`Neel-thumar`); this repo is `Neel-thumar/linkwell-mobile-app`.
+
+## Decisions
+- 2026-12-17 Native Kotlin + Compose (Android only), because the owner targets Android and Google's agent tooling (`android` CLI, previews) is strongest there.
+- 2026-12-17 App chats are json channels, encrypted, retention 1000, with our own envelope protocol, because the hub has no edit/delete/reactions and keeps few messages.
+- 2026-12-17 Chat keys travel only inside QR codes, never through the hub.
+- 2026-12-17 Store the password (Keystore-encrypted) to reopen 8-hour account sessions silently. Revisit when the hub has refresh tokens.
+
+## Lessons
+- 2026-12-17 Laptop has 7.2 GB RAM. The API 37 image forces at least 4 GB guest RAM (ignores `hw.ramSize` and `-memory 2048`) and uses about 2.5 GB of host RAM after boot. Stop Gradle daemons (`./gradlew --stop`) before the emulator if memory is short; prefer the owner's phone for device tests.
+- 2026-12-17 `sdkmanager` forwards to `android`; package names use `/` (`platforms/android-37.0`). `avdmanager` still uses `;`.
+- 2026-12-17 Java on this network cannot connect to `release-assets.githubusercontent.com` (curl can). If a Gradle wrapper or toolchain download from GitHub hangs, download it with `curl -4` into `~/.gradle/wrapper/dists/...` instead. Maven Central and Google Maven work from Java.
+- 2026-12-17 First Gradle run takes about 8 minutes on this connection (plugins, libraries and a JDK 17 toolchain download).
+
+## Now
+- v1 written: core (tested, 18 JVM tests pass) and app (all screens). Next: app build fixes if any, run on emulator against the local hub with alice_test/bob_test, push to GitHub.

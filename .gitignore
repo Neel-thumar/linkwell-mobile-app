@@ -1,0 +1,14 @@
+*.iml
+.gradle/
+.kotlin/
+build/
+/captures
+.externalNativeBuild
+.cxx
+.idea/
+.DS_Store
+# machine-specific and secrets
+local.properties
+/.local/
+*.keystore
+*.jks

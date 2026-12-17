@@ -1,0 +1,22 @@
+# Developing and testing
+> Context note. Follows the Context Notes Protocol: read `AGENTS.md` in the project root before editing this file or the code it describes.
+
+Summary: How to build, test and run the app against the local hub on this laptop (7 GB RAM: run one heavy thing at a time).
+Verified: 2026-12-17
+
+## How it works
+1. Local hub (parent project): `cd /home/neel/commut && PATH=~/.nvm/versions/node/v24.24.0/bin:$PATH pnpm dev` (API on http://127.0.0.1:3000; Postgres runs in Docker). Health: `curl http://127.0.0.1:3000/api/v1/ready`.
+2. Test users on the local hub: `alice_test`, `bob_test`; password in git-ignored `.local/test-accounts.env`. Create more with `pnpm --silent accounts create <name>` in commut (password from stdin).
+3. Fast checks (no Android): `./gradlew :core:test` (protocol, crypto, sync rules, HTTP client).
+4. App build: `./gradlew :app:assembleDebug`, APK at `app/build/outputs/apk/debug/app-debug.apk`. The debug build is `com.linkwell.app.debug` ("LinkWell Dev") and defaults to server `http://127.0.0.1:3000`.
+5. Device: emulator `linkwell_api37` (see root note) or the owner's phone over USB. Run `adb reverse tcp:3000 tcp:3000` so `127.0.0.1:3000` on the device reaches the laptop's hub. Install: `adb install -r app/build/outputs/apk/debug/app-debug.apk`.
+6. Look at the app: `android --no-metrics screen capture -o shot.png`, `android --no-metrics layout` (UI tree), `adb shell input tap X Y` / `input text`.
+
+## Careful
+- Release builds allow only HTTPS; the debug build may talk plain HTTP to 127.0.0.1, localhost and 10.0.2.2 only ([debug network config](../app/src/debug/res/xml/network_security_config.xml)).
+- Gradle daemons are capped in `gradle.properties` for memory. Stop them with `./gradlew --stop` before starting the emulator if RAM is short.
+- QR scanning needs Google Play services (the emulator's google_apis image has them) and a camera. On the emulator, test joins by putting the QR text through the same code path, or use a real phone.
+- The owner offered their phone for testing: ask them to connect it when real-camera or real-device tests are needed.
+
+## Related
+- [sync](./sync.md), [QR links](./qr-links.md)

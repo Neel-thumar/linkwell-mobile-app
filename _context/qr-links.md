@@ -1,0 +1,26 @@
+# QR codes and links
+> Context note. Follows the Context Notes Protocol: read `AGENTS.md` in the project root before editing this file or the code it describes.
+
+Summary: Everything that joins people or devices goes through a QR code. Our codes use the `linkwell://` scheme and carry secrets (invite token, chat keys) that only the scanning app reads, never a server.
+Verified: 2026-12-17
+
+## How it works
+1. Formats, built and parsed by [QrLinks.kt](../core/src/main/kotlin/com/linkwell/core/links/QrLinks.kt):
+   - Join a chat: `linkwell://join?v=1&s=<server>&t=<invite token>&k=<enc1 key>&d=1` (`d=1` = direct chat).
+   - Add a device: `linkwell://pair?v=1&s=<server>&c=<pairing code>&u=<username>&keys=<chatId>:<key>,...`
+   - Also accepted: the hub's web links `https://host/join#<token>` (no key) and `https://host/linkwell-chat#pair=CODE`.
+2. Join flow: owner taps Invite, [AccountFlows.inviteQr](../core/src/main/kotlin/com/linkwell/core/account/AccountFlows.kt) creates a hub invite (direct: 1 use; group: unlimited; 7 days; history "all"). The other phone scans, previews (`POST /invites/preview`), accepts with its account, saves the key, assigns its device.
+3. Pair flow: [AccountFlows.addDeviceQr](../core/src/main/kotlin/com/linkwell/core/account/AccountFlows.kt) creates a hub device, assigns it all the account's chats, gets a pairing code (10 min, one use). The new phone redeems it (`POST /pair`) and becomes that device, without a password.
+4. Scanning uses Google's code scanner (Play services, no camera permission): [Qr.kt](../app/src/main/kotlin/com/linkwell/app/ui/qr/Qr.kt).
+
+## Why it is this way
+- QR in person = the key exchange happens face to face, so the server never holds chat keys.
+- `v=1` lets a future format change keep old codes readable.
+
+## Careful
+- A pairing QR with many chat keys gets dense; around 25+ chats it may be hard to scan. Future: send keys over an encrypted channel instead.
+- A phone added by pairing has no password, so it cannot create chats or invites (`Identity.canManage`).
+- QR text is never offered as a share or copy action, because it holds secrets.
+
+## Related
+- [message protocol](./message-protocol.md), [accounts and devices](./accounts-and-devices.md)

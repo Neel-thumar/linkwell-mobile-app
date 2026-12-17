@@ -1,0 +1,15 @@
+# tools/
+> Context note. Follows the Context Notes Protocol: read `AGENTS.md` in the project root before editing this file or the code it describes.
+
+Purpose: Dev-only helpers for testing the app without a second phone. Not part of the app build.
+Connects to: [root note](../_CONTEXT.md), [dev and testing](../_context/dev-and-testing.md), [message protocol](../_context/message-protocol.md).
+Verified: 2026-12-17
+
+## Files
+### [peer.py](./peer.py)
+- Does: a second chat participant from the laptop: join from QR text, send/edit/delete/react, read (decrypts), list chats. Speaks protocol v1 with enc1.
+- Needs: Python `cryptography`; `.local/test-accounts.env` (HUB_URL, TEST_PASSWORD). Keeps its device token and chat keys in `.local/peer-<user>.json`.
+- Careful: keep it in step with [PayloadCodec](../core/src/main/kotlin/com/linkwell/core/protocol/PayloadCodec.kt) when the protocol changes; it doubles as an independent check of the wire format.
+### [QrDecode.java](./QrDecode.java)
+- Does: prints the text of a QR code in a PNG (for example an emulator screenshot of the invite screen).
+- How: `java -cp <zxing core jar from ~/.gradle/caches> tools/QrDecode.java shot.png`.
