@@ -10,9 +10,11 @@ Verified: 2026-12-17
 3. Fast checks (no Android): `./gradlew :core:test` (protocol, crypto, sync rules, HTTP client).
 4. App build: `./gradlew :app:assembleDebug`, APK at `app/build/outputs/apk/debug/app-debug.apk`. The debug build is `com.linkwell.app.debug` ("LinkWell Dev") and defaults to server `http://127.0.0.1:3000`.
 5. Device: emulator `linkwell_api37` (see root note) or the owner's phone over USB. Run `adb reverse tcp:3000 tcp:3000` so `127.0.0.1:3000` on the device reaches the laptop's hub. Install: `adb install -r app/build/outputs/apk/debug/app-debug.apk`.
-6. Look at the app: `android --no-metrics screen capture -o shot.png`, `android --no-metrics layout` (UI tree), `adb shell input tap X Y` / `input text`.
+6. Second participant without a second phone: [tools/peer.py](../tools/peer.py) (join from QR text, send, edit, delete, react, read). Read a QR on screen with [tools/QrDecode.java](../tools/QrDecode.java) from a screenshot.
+7. Look at the app: `android --no-metrics screen capture -o shot.png`, `android --no-metrics layout` (UI tree), `adb shell input tap X Y` / `input text`.
 
 ## Careful
+- Find tap targets by text with `android --no-metrics layout --flat` (JSON with `text`, `content-desc`, `center`) instead of guessing coordinates; the keyboard moves things.
 - Release builds allow only HTTPS; the debug build may talk plain HTTP to 127.0.0.1, localhost and 10.0.2.2 only ([debug network config](../app/src/debug/res/xml/network_security_config.xml)).
 - Gradle daemons are capped in `gradle.properties` for memory. Stop them with `./gradlew --stop` before starting the emulator if RAM is short.
 - QR scanning needs Google Play services (the emulator's google_apis image has them) and a camera. On the emulator, test joins by putting the QR text through the same code path, or use a real phone.

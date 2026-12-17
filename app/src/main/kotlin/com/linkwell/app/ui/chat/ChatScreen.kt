@@ -51,7 +51,9 @@ import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -175,7 +177,8 @@ fun ChatScreen(chatId: String, open: (NavKey) -> Unit, back: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(pad).imePadding()) {
       LazyColumn(
         state = listState, reverseLayout = true, modifier = Modifier.weight(1f).fillMaxWidth().testTag("messages"),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        // Bottom-aligned so a short chat sits above the composer, like other chat apps.
+        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.Bottom),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp),
       ) {
         items(shown, key = { it.localId }) { m ->
@@ -289,6 +292,8 @@ private fun Bubble(
   onTap: () -> Unit,
 ) {
   val colors = MaterialTheme.colorScheme
+  // Secondary text follows the bubble's text colour so it stays readable on both bubble colours.
+  val meta = if (m.mine) colors.onPrimaryContainer.copy(alpha = 0.75f) else colors.outline
   Column(Modifier.fillMaxWidth(), horizontalAlignment = if (m.mine) Alignment.End else Alignment.Start) {
     Surface(
       shape = RoundedCornerShape(16.dp),
@@ -310,27 +315,27 @@ private fun Bubble(
           }
         }
         when {
-          m.deleted -> Text("This message was deleted", fontStyle = FontStyle.Italic, color = colors.outline)
+          m.deleted -> Text("This message was deleted", fontStyle = FontStyle.Italic, color = meta)
           m.content == Content.LOCKED -> Text("🔒 Encrypted message. Scan this chat's QR to read it.", fontStyle = FontStyle.Italic, color = colors.outline)
           m.content == Content.TOO_NEW -> Text("Update LinkWell to see this message.", fontStyle = FontStyle.Italic, color = colors.outline)
           m.content == Content.OTHER -> Text(m.body.orEmpty(), style = MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace))
           else -> Text(m.body.orEmpty(), style = MaterialTheme.typography.bodyLarge)
         }
         Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-          if (m.edited && !m.deleted) Text("edited", style = MaterialTheme.typography.labelSmall, color = colors.outline)
-          Text(clockTime(m.createdAt), style = MaterialTheme.typography.labelSmall, color = colors.outline)
+          if (m.edited && !m.deleted) Text("edited", style = MaterialTheme.typography.labelSmall, color = meta)
+          Text(clockTime(m.createdAt), style = MaterialTheme.typography.labelSmall, color = meta)
           if (m.mine) {
             val tick = when (m.state) {
               SendState.SENDING -> "🕓"
               SendState.FAILED -> "Not sent · tap to retry"
               SendState.SENT -> if (read) "✓✓" else "✓"
             }
-            Text(tick, style = MaterialTheme.typography.labelSmall, color = if (m.state == SendState.FAILED) colors.error else if (read) colors.primary else colors.outline)
+            Text(tick, style = MaterialTheme.typography.labelSmall, color = if (m.state == SendState.FAILED) colors.error else if (read) colors.onPrimaryContainer else meta)
           }
         }
       }
     }
-    if (reactions.isNotEmpty()) {
+    if (reactions.isNotEmpty() && !m.deleted) {
       Surface(shape = RoundedCornerShape(12.dp), color = colors.secondaryContainer, modifier = Modifier.padding(top = 2.dp)) {
         Text(
           reactions.groupBy { it.emoji }.entries.joinToString("  ") { (e, l) -> if (l.size > 1) "$e ${l.size}" else e },
@@ -366,8 +371,11 @@ private fun Composer(
         }
       }
       Row(verticalAlignment = Alignment.CenterVertically) {
+        // TextFieldValue so text set from outside (Edit) puts the cursor at the end.
+        var field by remember { mutableStateOf(TextFieldValue(draft, TextRange(draft.length))) }
+        if (field.text != draft) field = TextFieldValue(draft, TextRange(draft.length))
         OutlinedTextField(
-          value = draft, onValueChange = { onDraft(it.take(4000)) }, placeholder = { Text("Message") },
+          value = field, onValueChange = { field = it; onDraft(it.text.take(4000)) }, placeholder = { Text("Message") },
           modifier = Modifier.weight(1f).testTag("composer"), maxLines = 5,
         )
         IconButton(onClick = onSend, enabled = draft.isNotBlank(), modifier = Modifier.testTag("send")) {

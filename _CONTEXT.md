@@ -58,6 +58,10 @@ Backend: the owner's Linkwell hub. Source at `/home/neel/commut` (read its root 
 - 2026-12-17 `sdkmanager` forwards to `android`; package names use `/` (`platforms/android-37.0`). `avdmanager` still uses `;`.
 - 2026-12-17 Java on this network cannot connect to `release-assets.githubusercontent.com` (curl can). If a Gradle wrapper or toolchain download from GitHub hangs, download it with `curl -4` into `~/.gradle/wrapper/dists/...` instead. Maven Central and Google Maven work from Java.
 - 2026-12-17 First Gradle run takes about 8 minutes on this connection (plugins, libraries and a JDK 17 toolchain download).
+- 2026-12-18 Compose 1.13 (BOM 2026.12) needs compileSdk 37.1+; the app uses `compileSdk { version = release(37) { minorApiLevel = 2 } }` and platform `android-37.2` is installed.
+- 2026-12-18 On the emulator under memory pressure the Pixel Launcher and System UI show "isn't responding" dialogs. Disabling the launcher on the test AVD helped (`adb shell pm disable-user --user 0 com.google.android.apps.nexuslauncher`); launch the app with `adb shell am start -n com.linkwell.app.debug/com.linkwell.app.MainActivity`.
 
 ## Now
-- v1 written: core (tested, 18 JVM tests pass) and app (all screens). Next: app build fixes if any, run on emulator against the local hub with alice_test/bob_test, push to GitHub.
+- v0.1 done and tested on the emulator against the local hub (2026-12-18): sign in, new direct chat + QR, join (via tools/peer.py), encrypted send/receive both ways, reply, react, edit, delete for everyone, read ticks, new group, add-a-device QR redeemed via the hub. 18 core tests pass.
+- Not yet tested: real camera QR scanning and in-app pairing on a physical phone (owner offered their phone: ask them to connect it), sign-up with invite, leave chat, production hub over HTTPS.
+- Open items: see [app open items](./app/_CONTEXT.md#open-items).

@@ -23,3 +23,10 @@ Verified: 2026-12-17
 ## Decisions
 - 2026-12-17 Manual DI (`AppContainer`) instead of Hilt: less build time and memory, easy for agents to follow.
 - 2026-12-17 Google code scanner instead of CameraX + ML Kit: no camera permission and no camera code; needs Play services.
+
+## Open items
+- Test on a real phone: QR scanning with the camera, pairing a second phone, sign-up with invite link, production hub (HTTPS, cold start).
+- Every sign-in creates a new hub device; old ones pile up in the account (limit 50). Reuse or clean up later.
+- Compiler deprecation warnings: `ListItem` overload and `PasswordVisualTransformation` (Compose 1.13). Harmless; migrate when convenient.
+- No notifications (by design, app-open polling only). Add when the hub has push or WebSocket.
+- Text-only messages. Photos and voice notes (each up to 64 KB) are the next protocol kinds to add; see [message protocol](../_context/message-protocol.md).
