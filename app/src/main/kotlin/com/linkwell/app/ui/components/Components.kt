@@ -295,3 +295,26 @@ fun SettingRow(
 
 /** Standard screen padding for scrolling content. */
 val ScreenPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)
+
+/** A moving highlight for loading placeholders. */
+@Composable
+fun shimmerBrush(): Brush {
+  val base = MaterialTheme.colorScheme.surfaceVariant
+  val hi = MaterialTheme.colorScheme.surfaceContainerHigh
+  val t = rememberInfiniteTransition(label = "shimmer")
+  val x by t.animateFloat(-400f, 1400f, infiniteRepeatable(tween(1300)), label = "x")
+  return Brush.linearGradient(listOf(base, hi, base), start = Offset(x, 0f), end = Offset(x + 400f, 200f))
+}
+
+/** Placeholder chat row shown while the first sync runs. */
+@Composable
+fun SkeletonChatRow(brush: Brush, titleWidth: Dp = 140.dp) {
+  Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Box(Modifier.size(54.dp).clip(CircleShape).background(brush))
+    Spacer(Modifier.width(14.dp))
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+      Box(Modifier.size(width = titleWidth, height = 14.dp).clip(CircleShape).background(brush))
+      Box(Modifier.size(width = 210.dp, height = 12.dp).clip(CircleShape).background(brush))
+    }
+  }
+}

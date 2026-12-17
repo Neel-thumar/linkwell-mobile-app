@@ -1,5 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Window theme. Compose draws everything; the brand background avoids a white flash on launch. -->
+    <style name="Theme.LinkWell" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/brand_launch</item>
+    </style>
 
-    <style name="Theme.LinkWell" parent="android:Theme.Material.Light.NoActionBar" />
+    <!-- System splash (androidx core-splashscreen): brand colour + the ring mark, then Theme.LinkWell. -->
+    <style name="Theme.LinkWell.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/brand_launch</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="postSplashScreenTheme">@style/Theme.LinkWell</item>
+    </style>
 </resources>

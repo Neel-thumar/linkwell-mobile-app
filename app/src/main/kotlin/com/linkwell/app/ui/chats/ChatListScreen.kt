@@ -172,7 +172,13 @@ fun ChatListScreen(open: (NavKey) -> Unit) {
       if (rows.isNotEmpty()) {
         SearchBox(query, { query = it }, Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
       }
-      if (rows.isEmpty()) {
+      if (rows.isEmpty() && (status == SyncStatus.IDLE || status == SyncStatus.CONNECTING)) {
+        // First sync still running: placeholders instead of a misleading "no chats yet".
+        val brush = com.linkwell.app.ui.components.shimmerBrush()
+        Column(Modifier.padding(top = 8.dp)) {
+          listOf(150, 110, 170, 90, 130).forEach { com.linkwell.app.ui.components.SkeletonChatRow(brush, it.dp) }
+        }
+      } else if (rows.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
           EmptyState(
             "Start your first chat",

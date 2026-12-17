@@ -11,7 +11,10 @@ Verified: 2026-12-18
 4. Avatars: gradient circle with initials, colour stable per name; groups show a group icon.
 5. Chat: runs of messages from one sender within 5 min sit together, only the last bubble has a small "tail" corner; day chips; reply quote with a coloured bar; reactions as a pill overlapping the bubble; ticks: clock, check, double check (cyan when read), error.
 6. Interaction: swipe right to reply (haptic at threshold), long press for reactions and actions sheet, tap failed message to retry, jump-to-latest button, slide transitions between screens, QR screen raises brightness.
-7. Icons: Material Symbols Rounded only, fetched as vectors ([tools/fetch_icons.py](../tools/fetch_icons.py)).
+7. Launch: system splash (brand colour + ring mark) → [LaunchAnimation](../app/src/main/kotlin/com/linkwell/app/ui/intro/LaunchAnimation.kt) (rings link, wordmark rises) → first-open [WelcomeScreen](../app/src/main/kotlin/com/linkwell/app/ui/intro/WelcomeScreen.kt). Launcher icon: vector rings on the gradient, adaptive and themed (`res/drawable/ic_launcher_*.xml`).
+8. Loading: shimmer skeleton rows (`shimmerBrush`, `SkeletonChatRow`) while the first sync runs; never show an empty state before the first sync.
+9. Check looks without a device: `android --no-metrics preview render :app --fqn=<preview>` (see [intro notes](../app/src/main/kotlin/com/linkwell/app/ui/intro/_CONTEXT.md)).
+10. Icons: Material Symbols Rounded only, fetched as vectors ([tools/fetch_icons.py](../tools/fetch_icons.py)).
 
 ## Why it is this way
 - One gradient accent keeps the app recognisable; everything else stays quiet so messages stand out.
