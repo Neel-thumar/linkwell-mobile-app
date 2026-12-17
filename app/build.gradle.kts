@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.compose.compiler)
@@ -16,10 +18,24 @@ android {
     minSdk = 26
     targetSdk = 37
     versionCode = 1
-    versionName = "0.1.0"
+    versionName = "1.0.0"
     // Server the app suggests on the sign-in screen. Debug builds point at the
     // local hub (adb reverse tcp:3000 tcp:3000 makes it reachable on any device).
     buildConfigField("String", "DEFAULT_HUB_URL", "\"https://communication-hub.onrender.com\"")
+  }
+
+  // Release key lives in the git-ignored .local/ folder (see _context/release.md). Without it, release builds are unsigned.
+  val signingProps = rootProject.file(".local/release-signing.properties")
+  signingConfigs {
+    if (signingProps.exists()) {
+      create("release") {
+        val p = Properties().apply { signingProps.inputStream().use { load(it) } }
+        storeFile = rootProject.file(".local/" + p.getProperty("storeFile"))
+        storePassword = p.getProperty("storePassword")
+        keyAlias = p.getProperty("keyAlias")
+        keyPassword = p.getProperty("keyPassword")
+      }
+    }
   }
 
   buildTypes {
@@ -28,6 +44,7 @@ android {
       buildConfigField("String", "DEFAULT_HUB_URL", "\"http://127.0.0.1:3000\"")
     }
     release {
+      signingConfigs.findByName("release")?.let { signingConfig = it }
       isMinifyEnabled = false
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
     }
@@ -40,6 +57,8 @@ android {
     compose = true
     buildConfig = true
   }
+  // Lint's release check runs out of memory under the laptop's 1.5 GB Gradle heap; run `./gradlew :app:lint` separately when needed.
+  lint { checkReleaseBuilds = false }
   packaging {
     resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" }
   }

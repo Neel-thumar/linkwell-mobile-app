@@ -1,16 +1,17 @@
 # LinkWell Mobile App
 > Context note. Follows the Context Notes Protocol: read `AGENTS.md` in the project root before editing this file or the code it describes.
 
-Verified: 2026-12-17
+Verified: 2026-12-18
 
 ## Project
 Android chat app, client side only, built entirely by AI agents. Sign in, see chats, tap + to start a chat or group and show its QR, scan someone's QR to join, add your other devices by QR. App-to-app chats are end-to-end encrypted and support replies, edit, delete for everyone, reactions and read ticks. History is stored on the phone.
 Backend: the owner's Linkwell hub. Source at `/home/neel/commut` (read its root `_CONTEXT.md`; agents may browse it, use its local server and admin tools; never copy values from `commut/neel/` credential files into this repo). Production: https://communication-hub.onrender.com. Give every agent `<hub>/llms.txt` first.
 Hub bridge (local, outside this repo): read `/home/neel/commut/mobile-bridge/HUB-UPDATES.md` before hub-related work (changes, current hub facts); put needs for the hub (features, bugs, questions) in `/home/neel/commut/mobile-bridge/REQUESTS.md` in its format. Never edit hub code or HUB-UPDATES.md from here.
 
-## Backend facts that shape the app (checked 2026-12-17)
+## Backend facts that shape the app (checked 2026-12-18)
 - Hub = relay with short memory: channels keep the newest `retentionCount` messages (max 1000). The phone is the real history.
-- Production is REST-only (WebSocket off), sleeps when idle (cold start up to about a minute), asks for polling no faster than every 5 s. No push, no file uploads, no server-side delete. Account sessions last 8 h; device tokens up to 365 days.
+- Production is REST-only (WebSocket off), sleeps when idle (cold start up to about a minute), asks for polling no faster than every 5 s. No push, no file uploads, no server-side delete. Device tokens up to 365 days.
+- New hub features (2026-12-18, local hub only until the owner releases): `GET /capabilities`, app sign-in tokens (365 d, 60 d idle), `devices/me/changes` long-poll, device sign-out. The app feature-detects them via `HubCapabilities`; old hubs keep 8-hour cookie sessions and timer polling.
 - The hub is in development and will grow (WebSocket, longer history, more features). Build for today's hub, but keep every hub limit in `HubCapabilities` and every hub call behind `core/hub` interfaces so changes stay local.
 
 ## Stack and commands
@@ -31,15 +32,16 @@ Hub bridge (local, outside this repo): read `/home/neel/commut/mobile-bridge/HUB
 - Chat: a hub channel as the app sees it; `json` channels carry our protocol, `chat` channels plain text. Lives in [core/chat](./core/src/main/kotlin/com/linkwell/core/chat/_CONTEXT.md).
 - Direct chat: a channel named `Direct · <creator>`, titled with the other member.
 - Envelope: our message format inside a json channel, see [message protocol](./_context/message-protocol.md).
-- Identity: this phone's device token (+ password if it can manage chats), see [accounts and devices](./_context/accounts-and-devices.md).
+- Identity: this phone's device token (+ app session token, or password on old hubs, if it can manage chats), see [accounts and devices](./_context/accounts-and-devices.md).
 
 ## Main flows
 - Sign in, device token, sessions: [accounts and devices](./_context/accounts-and-devices.md)
 - New chat, invite QR, join, add a device: [QR links](./_context/qr-links.md)
-- Fetching, sending, read receipts, future live delivery: [sync](./_context/sync.md)
+- Fetching (change feed or timer), sending, read receipts, future live delivery: [sync](./_context/sync.md)
 - Edit, delete for everyone, reactions, encryption: [message protocol](./_context/message-protocol.md)
 - Build, test, run against the local hub: [dev and testing](./_context/dev-and-testing.md)
 - Look and feel, components, interaction rules: [design system](./_context/design-system.md)
+- Build, sign and publish an APK: [releases](./_context/release.md)
 
 ## Project rules
 - Build for the current hub; anything that depends on hub limits goes through `HubCapabilities` or `core/hub` so future hub upgrades are small changes.
@@ -55,7 +57,9 @@ Hub bridge (local, outside this repo): read `/home/neel/commut/mobile-bridge/HUB
 - 2026-12-17 App chats are json channels, encrypted, retention 1000, with our own envelope protocol, because the hub has no edit/delete/reactions and keeps few messages.
 - 2026-12-17 Chat keys travel only inside QR codes, never through the hub.
 - 2026-12-18 Own design system (Iris gradient brand, Inter, Material Symbols Rounded as fetched vectors), because the owner wants a top-class chat UI; no dynamic colour.
-- 2026-12-17 Store the password (Keystore-encrypted) to reopen 8-hour account sessions silently. Revisit when the hub has refresh tokens.
+- 2026-12-17 Store the password (Keystore-encrypted) to reopen 8-hour account sessions silently. Now only for hubs without `app-sessions`.
+- 2026-12-18 On hubs with `app-sessions`, store only the app token; a 401 asks to sign in again; stored passwords are swapped for a token on next start (replaces 2026-12-17 store the password, for new hubs).
+- 2026-12-18 Each new hub feature is used only when `/capabilities` lists it; the old flow stays for production until release.
 
 ## Lessons
 - 2026-12-17 Laptop has 7.2 GB RAM. The API 37 image forces at least 4 GB guest RAM (ignores `hw.ramSize` and `-memory 2048`) and uses about 2.5 GB of host RAM after boot. Stop Gradle daemons (`./gradlew --stop`) before the emulator if memory is short; prefer the owner's phone for device tests.
@@ -68,7 +72,8 @@ Hub bridge (local, outside this repo): read `/home/neel/commut/mobile-bridge/HUB
 - 2026-12-18 On the emulator under memory pressure the Pixel Launcher and System UI show "isn't responding" dialogs. Disabling the launcher on the test AVD helped (`adb shell pm disable-user --user 0 com.google.android.apps.nexuslauncher`); launch the app with `adb shell am start -n com.linkwell.app.debug/com.linkwell.app.MainActivity`.
 
 ## Now
-- Tested on the owner's phone (OPPO CPH2753, Android 16) over USB against the local hub: real camera QR join works, encrypted chat both ways, swipe-to-reply.
-- UI redesign done (2026-12-18): design system, all screens restyled; checked in dark mode on the phone. Not yet checked: light theme, new sign-in screen on a device.
-- Owner is changing the parent hub to be more mobile friendly and will report what changed; then adapt `core/hub` and `HubCapabilities`.
+- v1.0.0 released 2026-12-18: signed APK in `releases/v1.0.0/` and GitHub release `v1.0.0`. Includes the hub-update work (app sessions, changes feed, device sign-out, capabilities) and the UI redesign + launch/welcome.
+- Checked on the owner's phone: release app installs, welcome and sign-in screens render, points to production. Production answers `/capabilities` (200), so it already runs the new flows.
+- Not yet tested on a phone: a full sign-in / chat / sign-out against production (needs a production user account; agents may not read the owner's production credentials), and the new flows end to end on a phone (only the JVM live test covers them).
+- Future: in-app update check (APKs hosted on the LinkWell website or similar).
 - Open items: [app](./app/_CONTEXT.md#open-items), [ui](./app/src/main/kotlin/com/linkwell/app/ui/_CONTEXT.md#open-items).
