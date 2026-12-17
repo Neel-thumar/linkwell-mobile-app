@@ -4,6 +4,7 @@ import com.linkwell.core.chat.Chat
 import com.linkwell.core.chat.ChatKeys
 import com.linkwell.core.crypto.Enc1Key
 import com.linkwell.core.hub.AccountApi
+import com.linkwell.core.hub.AppSessionDto
 import com.linkwell.core.hub.DeviceApi
 import com.linkwell.core.hub.HubCapabilities
 import com.linkwell.core.hub.HubException
@@ -22,18 +23,29 @@ typealias Hub = OkHttpHub
 
 /**
  * Setup and management flows that need the account (not just the device token).
- * Opens the account session lazily and once more on 401 (sessions last 8 h).
+ * With an app token (hubs with `app-sessions`) every account call sends it as bearer;
+ * a 401 means the app session ended, so [onAccountSignedOut] asks the user to sign in again.
+ * Older hubs: opens the 8-hour cookie session lazily with the stored password and once more on 401.
  */
 class AccountFlows(
   private val hub: Hub,
   private val identity: () -> Identity?,
   private val keys: ChatKeys,
-  private val caps: HubCapabilities = HubCapabilities.CURRENT,
+  private val caps: () -> HubCapabilities = { HubCapabilities.CURRENT },
+  private val onAccountSignedOut: () -> Unit = {},
 ) {
   private val sessionLock = Mutex()
 
   private suspend fun <T> withSession(block: suspend (AccountApi) -> T): T {
     val id = identity() ?: throw HubException.Unauthorized("Not signed in")
+    if (id.appToken != null) {
+      return try {
+        block(hub)
+      } catch (e: HubException.Unauthorized) {
+        onAccountSignedOut()
+        throw e
+      }
+    }
     val password = id.password ?: throw NeedsAccountException()
     sessionLock.withLock { if (!hub.hasAccountSession) hub.login(id.username, password) }
     return try {
@@ -49,7 +61,8 @@ class AccountFlows(
     val id = identity() ?: throw HubException.Unauthorized("Not signed in")
     val channelName = if (direct) Chat.directName(id.username) else name.trim()
     return withSession { api ->
-      val ch = api.createChannel(ChannelFormat.TYPE_JSON, channelName, caps.maxRetention, caps.maxPayloadBytes)
+      val c = caps()
+      val ch = api.createChannel(ChannelFormat.TYPE_JSON, channelName, c.maxRetention, c.maxPayloadBytes)
       // Save the key before turning encryption on, so a crash cannot leave a chat nobody can read.
       keys.save(ch.id, Enc1Key.generate())
       api.setChannelEncrypted(ch.id, true)
@@ -61,7 +74,7 @@ class AccountFlows(
   /** QR text that lets one person (direct) or anyone with it (group) join the chat. */
   suspend fun inviteQr(chat: Chat): String {
     val id = identity() ?: throw HubException.Unauthorized("Not signed in")
-    val token = withSession { it.createInvite(chat.id, maxUses = if (chat.direct) 1 else null, ttlDays = caps.inviteDays, history = "all") }
+    val token = withSession { it.createInvite(chat.id, maxUses = if (chat.direct) 1 else null, ttlDays = caps().inviteDays, history = "all") }
     return QrLink.join(id.server, token, keys.key(chat.id)?.encoded, chat.direct)
   }
 
@@ -91,19 +104,63 @@ class AccountFlows(
 
   suspend fun leave(chatId: String) = withSession { it.leaveChannel(chatId) }
 
-  suspend fun signOut() = runCatching { hub.logout() }
+  /** The account's signed-in phones (app sessions); `current` is this one. Needs `app-sessions`. */
+  suspend fun appSessions(): List<AppSessionDto> = withSession { it.appSessions() }
+
+  /** Signs another phone's app session out (it can no longer manage chats). */
+  suspend fun revokeAppSession(sessionId: String) = withSession { it.revokeAppSession(sessionId) }
+
+  /**
+   * Hub side of signing out, in the hub's order: disable this device (frees its slot
+   * in the 50-device limit), then end the account session. Best effort: the caller
+   * wipes local data even when the hub cannot be reached.
+   */
+  suspend fun signOut() {
+    if (caps().deviceSignOut) runCatching { hub.signOutDevice() }
+    runCatching { hub.logout() }
+  }
+
+  /**
+   * Older identities kept the password for 8-hour cookie sessions. Once the hub has
+   * `app-sessions`, trade it for an app token and forget the password.
+   * Returns the new identity, or null when there is nothing to do.
+   */
+  suspend fun upgradeToAppToken(): Identity? {
+    val id = identity() ?: return null
+    if (!caps().appSessions || id.appToken != null) return null
+    val password = id.password ?: return null
+    val r = hub.appLogin(id.username, password, label(id.deviceName))
+    return id.copy(appToken = r.token, password = null)
+  }
 
   companion object {
-    /** Signs in with a password and registers this phone as a device. */
-    suspend fun signIn(hub: Hub, server: String, username: String, password: String, deviceName: String): Identity {
+    /** The hub accepts 1-60 chars as an app session label. */
+    fun label(deviceName: String): String? = deviceName.trim().take(60).ifBlank { null }
+
+    /**
+     * Signs in with a password and registers this phone as a device. Uses an app
+     * session when the hub has one (only the token is kept), else the cookie session
+     * (the password is kept to reopen it).
+     */
+    suspend fun signIn(hub: Hub, server: String, username: String, password: String, deviceName: String, caps: HubCapabilities): Identity {
+      if (caps.appSessions) {
+        val r = hub.appLogin(username, password, label(deviceName))
+        return endSessionOnFailure(hub) { registerDevice(hub, server, username, deviceName, caps, password = null, appToken = r.token) }
+      }
       hub.login(username, password)
-      return registerDevice(hub, server, username, password, deviceName)
+      return registerDevice(hub, server, username, deviceName, caps, password = password, appToken = null)
     }
 
     /** Creates an account from an admin's signup invite, then registers this phone. */
-    suspend fun signUp(hub: Hub, server: String, invite: String, username: String, password: String, deviceName: String): Identity {
+    suspend fun signUp(hub: Hub, server: String, invite: String, username: String, password: String, deviceName: String, caps: HubCapabilities): Identity {
       hub.signup(invite, username, password)
-      return registerDevice(hub, server, username, password, deviceName)
+      if (caps.appSessions) {
+        // Signup opens a cookie session; end it and continue with an app session.
+        runCatching { hub.logout() }
+        val r = hub.appLogin(username, password, label(deviceName))
+        return endSessionOnFailure(hub) { registerDevice(hub, server, username, deviceName, caps, password = null, appToken = r.token) }
+      }
+      return registerDevice(hub, server, username, deviceName, caps, password = password, appToken = null)
     }
 
     /** Becomes a device of someone's account by redeeming a pairing QR. */
@@ -114,12 +171,19 @@ class AccountFlows(
       return Identity(server, session.device.id, r.deviceName, r.token, link.username ?: r.deviceName, password = null)
     }
 
-    private suspend fun registerDevice(hub: Hub, server: String, username: String, password: String, deviceName: String): Identity {
+    /** A failed sign-in must not leave an app session nobody holds the token of. */
+    private suspend fun endSessionOnFailure(hub: Hub, block: suspend () -> Identity): Identity =
+      try { block() } catch (e: Exception) { runCatching { hub.logout() }; throw e }
+
+    private suspend fun registerDevice(
+      hub: Hub, server: String, username: String, deviceName: String, caps: HubCapabilities,
+      password: String?, appToken: String?,
+    ): Identity {
       val device = hub.createDevice(deviceName)
-      val token = hub.issueDeviceToken(device.id, HubCapabilities.CURRENT.deviceTokenDays, "LinkWell app")
+      val token = hub.issueDeviceToken(device.id, caps.deviceTokenDays, "LinkWell app")
       // Give the new device every chat this account is already in.
       for (ch in hub.channels()) runCatching { hub.assignDevice(device.id, ch.id) }
-      return Identity(server, device.id, device.name, token, username, password)
+      return Identity(server, device.id, device.name, token, username, password, appToken)
     }
   }
 }

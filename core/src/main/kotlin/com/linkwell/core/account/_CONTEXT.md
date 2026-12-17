@@ -3,12 +3,12 @@
 
 Purpose: Identity, sign-in/sign-up/pairing, and chat management that needs the account session.
 Connects to: [core note](../../../../../../../_CONTEXT.md), topic: [accounts and devices](../../../../../../../../_context/accounts-and-devices.md), [QR links](../../../../../../../../_context/qr-links.md).
-Verified: 2026-12-17
+Verified: 2026-12-18
 
 ## Files
 ### [Identity.kt](./Identity.kt)
-- Does: server, deviceId, deviceName, token, username, password (null when added by QR); `canManage`.
+- Does: server, deviceId, deviceName, token (device), username, appToken (new hubs) or password (old hubs; neither when added by QR); `canManage`.
 ### [AccountFlows.kt](./AccountFlows.kt)
-- Does: companion `signIn`, `signUp`, `pair`; instance `createChat` (json, retention 1000, enc on, own device assigned), `inviteQr`, `join`, `addDeviceQr`, `leave`, `signOut`.
-- How: `withSession` logs in lazily with the stored password and once more after a 401.
+- Does: companion `signIn`/`signUp` (app-login when `caps.appSessions`, else cookie login), `pair`; instance `createChat` (json, retention 1000, enc on, own device assigned), `inviteQr`, `join`, `addDeviceQr`, `leave`, `appSessions`, `revokeAppSession`, `signOut` (device sign-out, then logout), `upgradeToAppToken`.
+- How: `withSession`: app token → one call, 401 calls `onAccountSignedOut` and rethrows; old hubs → logs in lazily with the stored password and once more after a 401. Caps are read live through a lambda.
 - Careful: createChat saves the key before turning encryption on. `NeedsAccountException` when a QR-added phone tries to manage.

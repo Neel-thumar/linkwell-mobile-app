@@ -8,6 +8,8 @@ import com.linkwell.core.chat.Content
 import com.linkwell.core.chat.PendingOp
 import com.linkwell.core.chat.Reaction
 import com.linkwell.core.crypto.Enc1Key
+import com.linkwell.core.hub.ChangesResponse
+import com.linkwell.core.hub.ChannelChangeDto
 import com.linkwell.core.hub.ChannelDto
 import com.linkwell.core.hub.DeviceApi
 import com.linkwell.core.hub.DeviceDto
@@ -55,10 +57,21 @@ class FakeHub {
   val messages = mutableListOf<MessageDto>()
   private var cursor = 100L
   val members = mutableMapOf<String, List<MemberDto>>()
+  /** Channel ids of every message-list request, to check which chats were synced. */
+  val reads = mutableListOf<String>()
+  val signedOutDevices = mutableSetOf<String>()
+
+  /** Adds a message as if another device had sent it, with an explicit [cursor] (for out-of-order tests). */
+  fun inject(channelId: String, cursor: Long, payload: JsonElement, from: String = "dX") {
+    messages += MessageDto("m$cursor", channelId, from, "json.message", payload, "2026-12-17T00:00:00Z", cursor.toString())
+    messages.sortBy { it.cursor.toLong() }
+    this.cursor = maxOf(this.cursor, cursor)
+  }
 
   fun device(deviceId: String): DeviceApi = object : DeviceApi {
     override suspend fun session() = DeviceSessionResponse(DeviceDto(deviceId, deviceId), channels = channels.toList())
     override suspend fun messages(channelId: String, limit: Int, before: String?, after: String?, peek: Boolean): MessageListResponse {
+      reads += channelId
       val all = messages.filter { it.channelId == channelId }
       if (after != null) {
         return MessageListResponse(all.filter { it.cursor.toLong() > after.toLong() }.take(limit))
@@ -71,5 +84,16 @@ class FakeHub {
       MessageDto("m${++cursor}", channelId, deviceId, "json.message", payload, "2026-12-17T00:00:00Z", cursor.toString(), replyTo)
         .also { messages += it }
     override suspend fun members(channelId: String) = members[channelId].orEmpty()
+    // Like the hub: one global cursor; per channel the newest message after `after`.
+    override suspend fun changes(after: String?, waitSeconds: Int): ChangesResponse {
+      val ids = channels.map { it.id }
+      val latest = ids.mapNotNull { id ->
+        messages.filter { it.channelId == id && (after == null || it.cursor.toLong() > after.toLong()) }
+          .maxByOrNull { it.cursor.toLong() }?.let { ChannelChangeDto(id, it.cursor) }
+      }
+      val cursor = (latest.map { it.latestCursor.toLong() } + listOfNotNull(after?.toLong())).maxOrNull()?.toString()
+      return ChangesResponse(cursor, latest, ids)
+    }
+    override suspend fun signOutDevice() { signedOutDevices += deviceId }
   }
 }

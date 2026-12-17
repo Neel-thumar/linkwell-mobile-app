@@ -1,5 +1,6 @@
 package com.linkwell.core
 
+import com.linkwell.core.chat.ChangeCheck
 import com.linkwell.core.chat.Chat
 import com.linkwell.core.chat.ChatEngine
 import com.linkwell.core.chat.Content
@@ -9,6 +10,9 @@ import com.linkwell.core.crypto.Enc1Key
 import com.linkwell.core.hub.ChannelDto
 import com.linkwell.core.hub.HubCapabilities
 import com.linkwell.core.hub.MemberDto
+import com.linkwell.core.protocol.ChannelFormat
+import com.linkwell.core.protocol.Envelope
+import com.linkwell.core.protocol.PayloadCodec
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -129,5 +133,58 @@ class ChatEngineTest {
     hub.channels.removeAll { it.id == "d1" }
     alice.engine.refreshChats()
     assertTrue(alice.store.chat("d1")!!.gone)
+  }
+
+  private fun plain(text: String) =
+    PayloadCodec.encode(Envelope(kind = Envelope.Kind.MESSAGE, body = text, from = "xavier"), ChannelFormat("json", false), null)
+
+  @Test fun `change feed syncs only the chats that changed`() = runTest {
+    hub.channels += ChannelDto("c2", "json", "Work")
+    val alice = Phone("dA", "alice"); val bob = Phone("dB", "bob")
+    listOf(alice, bob).forEach { it.engine.refreshChats(); it.engine.sync("c1"); it.engine.sync("c2") }
+    var cursor = bob.engine.catchUp()
+    alice.engine.send("c1", "only c1")
+    hub.reads.clear()
+    val check = bob.engine.awaitChanges(cursor, waitSeconds = 25)
+    assertEquals(listOf("c1"), check.synced)
+    assertEquals(listOf("c1"), hub.reads) // c2 was not read at all
+    assertEquals("only c1", bob.store.visible("c1").single().body)
+    cursor = check.cursor
+    assertEquals(hub.messages.last().cursor, cursor)
+    // Nothing new: nothing synced, cursor unchanged.
+    hub.reads.clear()
+    assertEquals(ChangeCheck(cursor, emptyList()), bob.engine.awaitChanges(cursor, 25))
+    assertTrue(hub.reads.isEmpty())
+  }
+
+  @Test fun `a new chat id in the feed refreshes the chat list`() = runTest {
+    val bob = Phone("dB", "bob")
+    bob.engine.refreshChats(); bob.engine.sync("c1")
+    val cursor = bob.engine.catchUp()
+    hub.channels += ChannelDto("c3", "json", "New")
+    hub.inject("c3", 500, plain("welcome"))
+    val check = bob.engine.awaitChanges(cursor, 25)
+    assertEquals(listOf("c3"), check.synced)
+    assertEquals("New", bob.store.chat("c3")!!.title)
+    assertEquals("welcome", bob.store.visible("c3").single().body)
+  }
+
+  @Test fun `catch-up finds a message committed behind the global cursor`() = runTest {
+    hub.channels += ChannelDto("c2", "json", "Work")
+    val bob = Phone("dB", "bob")
+    bob.engine.refreshChats(); bob.engine.sync("c1"); bob.engine.sync("c2")
+    hub.inject("c1", 300, plain("late"))
+    hub.inject("c2", 301, plain("first"))
+    // Bob's loop saw only c2's message (cursor 301) because c1's 300 committed later.
+    val c1Late = hub.messages.first { it.cursor == "300" }
+    hub.messages.remove(c1Late)
+    val cursor = bob.engine.awaitChanges(null, 25).cursor
+    assertEquals("301", cursor)
+    hub.messages.add(0, c1Late)
+    // Waiting after 301 will never report 300 ...
+    assertTrue(bob.engine.awaitChanges(cursor, 25).synced.isEmpty())
+    // ... but the full catch-up compares each chat with its own syncCursor.
+    bob.engine.catchUp()
+    assertEquals("late", bob.store.visible("c1").single().body)
   }
 }

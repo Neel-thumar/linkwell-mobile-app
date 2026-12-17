@@ -3,14 +3,17 @@
 
 Purpose: JVM tests for core. Run `./gradlew :core:test`.
 Connects to: [core note](../../../../../../_CONTEXT.md).
-Verified: 2026-12-17
+Verified: 2026-12-18
 
 ## Files
 ### [CodecTest.kt](./CodecTest.kt)
 - Does: enc1 test vector and round trips, payload encode/decode for all channel kinds, QR link round trips.
 ### [ChatEngineTest.kt](./ChatEngineTest.kt)
-- Does: two simulated phones on a fake hub: delivery, dedupe, edit/delete same-device rule, reactions, pending ops, paging, unlock, direct titles, gone chats.
+- Does: two simulated phones on a fake hub: delivery, dedupe, edit/delete same-device rule, reactions, pending ops, paging, unlock, direct titles, gone chats, change feed (only changed chats synced, new chat id refreshes list, catch-up finds out-of-order commits).
 ### [OkHttpHubTest.kt](./OkHttpHubTest.kt)
-- Does: MockWebServer checks for cookie + CSRF, body-less PUT, bearer + peek, error mapping.
+- Does: MockWebServer checks for cookie + CSRF, body-less PUT, bearer + peek, error mapping, capabilities flags, app sign-in (bearer, no CSRF/cookie, no password kept), app-token 401 without re-login, sign-out order, changes query.
+### [LiveHubTest.kt](./LiveHubTest.kt)
+- Does: end-to-end run against the real local hub; skipped unless `LINKWELL_LIVE_HUB=1`. See [dev and testing](../../../../../../../_context/dev-and-testing.md).
+- Careful: never point it at production; it signs in test user A twice and disables both devices at the end.
 ### [Fakes.kt](./Fakes.kt)
-- Does: `FakeStore`, `FakeKeys`, `FakeHub` (cursor rules like the real hub).
+- Does: `FakeStore`, `FakeKeys`, `FakeHub` (cursor rules like the real hub, global-cursor `changes`, `inject` for out-of-order messages, `reads` log).

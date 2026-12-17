@@ -1,5 +1,8 @@
 package com.linkwell.core
 
+import com.linkwell.core.account.AccountFlows
+import com.linkwell.core.account.Identity
+import com.linkwell.core.hub.HubCapabilities
 import com.linkwell.core.hub.HubException
 import com.linkwell.core.hub.OkHttpHub
 import kotlinx.coroutines.test.runTest
@@ -7,6 +10,7 @@ import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -65,4 +69,88 @@ class OkHttpHubTest {
     try { hub.createDevice("x"); fail() } catch (e: HubException.Unauthorized) { }
     assertEquals(0, server.requestCount)
   }
+
+  private val caps = """{"apiVersion":1,"features":["app-sessions","changes-wait","changes","device-sign-out","pairing"],
+    "liveWebSocket":false,"limits":{"minPollIntervalSeconds":5,"changesMaxWaitSeconds":25,"retentionMax":1000,
+    "jsonPayloadMaxBytes":65536,"messagePageMax":100,"deviceTokenMaxDays":365,"newLimit":1}}"""
+
+  @Test fun `capabilities turn on the new flows`() = runTest {
+    server.enqueue(json(200, caps))
+    val c = HubCapabilities.from(hub.capabilities())
+    assertTrue(c.appSessions && c.changesFeed && c.deviceSignOut && c.fromHub)
+    assertEquals(25, c.changesWaitSeconds)
+    assertEquals(5_000, c.openChatPollMs)
+    // An old hub (no /capabilities) keeps every new flow off.
+    assertFalse(HubCapabilities.CURRENT.appSessions || HubCapabilities.CURRENT.changesFeed || HubCapabilities.CURRENT.deviceSignOut)
+    // changes without changes-wait is not enough for the long-poll loop.
+    server.enqueue(json(200, """{"features":["changes"],"limits":{"changesMaxWaitSeconds":0}}"""))
+    assertFalse(HubCapabilities.from(hub.capabilities()).changesFeed)
+  }
+
+  @Test fun `app sign-in keeps only the token and sends it as bearer without csrf`() = runTest {
+    val accountHub = OkHttpHub(server.url("/").toString(), deviceToken = { null })
+    server.enqueue(json(200, """{"account":{"id":"a","username":"u","role":"user"},"token":"hubs_T",
+      "session":{"id":"s1","label":"Phone","createdAt":"x","lastSeenAt":"x","expiresAt":"x","current":true},"idleTimeoutSeconds":5184000}"""))
+    server.enqueue(json(201, """{"id":"d1","name":"Phone","status":"active"}"""))
+    server.enqueue(json(201, """{"token":"hubt_D"}"""))
+    server.enqueue(json(200, """{"channels":[{"id":"c1","type":"json","name":"x"}]}"""))
+    server.enqueue(MockResponse.Builder().code(204).build())
+    val id = AccountFlows.signIn(accountHub, "srv", "u", "pw", "Phone", HubCapabilities.from(HubJsonCaps.parse(caps)))
+    assertEquals("hubs_T", id.appToken)
+    assertNull(id.password)
+    assertTrue(id.canManage)
+    val login = server.takeRequest()
+    assertEquals("/api/v1/auth/app-login", login.url.encodedPath)
+    assertTrue(login.body!!.utf8().contains("\"label\":\"Phone\""))
+    repeat(4) {
+      val r = server.takeRequest()
+      assertEquals("Bearer hubs_T", r.headers["Authorization"])
+      assertNull(r.headers["X-CSRF-Token"])
+      assertNull(r.headers["Cookie"])
+    }
+  }
+
+  @Test fun `app token 401 asks to sign in again instead of re-login`() = runTest {
+    var signedOut = false
+    val id = Identity("srv", "d1", "Phone", "hubt_D", "u", password = null, appToken = "hubs_T")
+    val appHub = OkHttpHub(server.url("/").toString(), deviceToken = { id.token }, appToken = { id.appToken })
+    val flows = AccountFlows(appHub, { id }, FakeKeys(), onAccountSignedOut = { signedOut = true })
+    server.enqueue(json(401, """{"error":{"code":"unauthorized","message":"expired"}}"""))
+    try { flows.leave("c1"); fail() } catch (e: HubException.Unauthorized) { }
+    assertTrue(signedOut)
+    assertEquals(1, server.requestCount) // no login attempt
+  }
+
+  @Test fun `sign-out disables the device, then ends the app session`() = runTest {
+    val id = Identity("srv", "d1", "Phone", "hubt_D", "u", password = null, appToken = "hubs_T")
+    val appHub = OkHttpHub(server.url("/").toString(), deviceToken = { id.token }, appToken = { id.appToken })
+    val c = HubCapabilities.from(HubJsonCaps.parse(caps))
+    server.enqueue(MockResponse.Builder().code(204).build())
+    server.enqueue(MockResponse.Builder().code(204).build())
+    AccountFlows(appHub, { id }, FakeKeys(), caps = { c }).signOut()
+    val first = server.takeRequest()
+    assertEquals("/api/v1/devices/me/sign-out", first.url.encodedPath)
+    assertEquals("Bearer hubt_D", first.headers["Authorization"])
+    val second = server.takeRequest()
+    assertEquals("/api/v1/auth/logout", second.url.encodedPath)
+    assertEquals("Bearer hubs_T", second.headers["Authorization"])
+  }
+
+  @Test fun `changes sends after and wait with the device token`() = runTest {
+    server.enqueue(json(200, """{"cursor":"77","channels":[{"channelId":"c1","latestCursor":"77","latestAt":"x"}],"channelIds":["c1","c2"]}"""))
+    val r = hub.changes("70", 25)
+    assertEquals("77", r.cursor); assertEquals("c1", r.channels.single().channelId); assertEquals(listOf("c1", "c2"), r.channelIds)
+    val req = server.takeRequest()
+    assertEquals("/api/v1/devices/me/changes", req.url.encodedPath)
+    assertEquals("70", req.url.queryParameter("after")); assertEquals("25", req.url.queryParameter("wait"))
+    assertEquals("Bearer tok", req.headers["Authorization"])
+    server.enqueue(json(200, """{"cursor":null,"channels":[],"channelIds":[]}"""))
+    hub.changes(null, 0)
+    val bare = server.takeRequest()
+    assertNull(bare.url.queryParameter("after")); assertNull(bare.url.queryParameter("wait"))
+  }
+}
+
+private object HubJsonCaps {
+  fun parse(text: String) = com.linkwell.core.hub.HubJson.decodeFromString<com.linkwell.core.hub.CapabilitiesResponse>(text)
 }

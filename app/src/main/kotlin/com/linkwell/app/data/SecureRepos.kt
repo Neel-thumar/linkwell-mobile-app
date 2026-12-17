@@ -15,6 +15,7 @@ class IdentityRepository(private val secure: SecureStore) {
       token = token,
       username = secure.get("username").orEmpty(),
       password = secure.get("password"),
+      appToken = secure.get("appToken"),
     )
   }
 
@@ -24,7 +25,9 @@ class IdentityRepository(private val secure: SecureStore) {
     secure.put("deviceName", id.deviceName)
     secure.put("token", id.token)
     secure.put("username", id.username)
+    // With an app token the password is never kept (null removes an old one).
     secure.put("password", id.password)
+    secure.put("appToken", id.appToken)
   }
 }
 

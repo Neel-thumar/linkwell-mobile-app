@@ -2,10 +2,12 @@ package com.linkwell.core.account
 
 /**
  * This phone's identity on one hub. [token] is the long-lived device token used
- * for messages. [password] is kept (encrypted on the phone) only for accounts that
- * signed in with a password, so the app can reopen the 8-hour account session
- * when the user creates a chat or adds a device. A phone added by pairing QR has
- * no password and cannot manage chats (see [canManage]).
+ * for messages. Managing chats needs the account:
+ * - [appToken]: the app session token (`hubs_`, 365 days, 60 days idle) on hubs
+ *   with `app-sessions`. The password is then never stored.
+ * - [password]: only on older hubs without app sessions, to reopen the 8-hour
+ *   cookie session. Swapped for an [appToken] once the hub supports it.
+ * A phone added by pairing QR has neither and cannot manage chats (see [canManage]).
  */
 data class Identity(
   val server: String,
@@ -14,6 +16,7 @@ data class Identity(
   val token: String,
   val username: String,
   val password: String?,
+  val appToken: String? = null,
 ) {
-  val canManage: Boolean get() = password != null
+  val canManage: Boolean get() = appToken != null || password != null
 }

@@ -4,23 +4,32 @@ import kotlinx.serialization.json.JsonElement
 
 /**
  * What the app needs from the hub, split by credential.
- * The hub has two identities: an account (cookie session, 8 h, needs CSRF) for
- * managing chats and devices, and a device token (bearer, up to 365 days) for
- * reading and sending messages. A phone keeps its device token long term and
- * only opens an account session when it manages something.
+ * The hub has two identities: an account for managing chats and devices, and a
+ * device token (bearer `hubt_`, up to 365 days) for reading and sending messages.
+ * The account is either an app session (bearer `hubs_` token from [AccountApi.appLogin],
+ * 365 days, 60 days idle; hubs with the `app-sessions` feature) or, on older hubs,
+ * a browser cookie session (8 h, needs CSRF).
  */
 interface PublicApi {
   suspend fun publicConfig(): PublicConfig
+  /** What this hub supports. 404 on hubs older than 2026-12-18. */
+  suspend fun capabilities(): CapabilitiesResponse
   suspend fun previewInvite(token: String): InvitePreview
   /** Redeems a pairing code (one use, 10 min). Returns the new device token. */
   suspend fun pair(code: String): PairResponse
 }
 
-/** Calls made with the account session. [login] must succeed first. */
+/** Calls made with the account session. [appLogin] or [login] must succeed first. */
 interface AccountApi {
+  /** Long app session (feature `app-sessions`). Account calls then use its token as bearer. */
+  suspend fun appLogin(username: String, password: String, label: String?): AppLoginResponse
+  /** Browser-style cookie session (8 h). Only for hubs without `app-sessions`. */
   suspend fun login(username: String, password: String): AccountSessionResponse
   suspend fun signup(inviteToken: String, username: String, password: String): AccountSessionResponse
+  /** Ends the account session on the hub (app token or cookie) and forgets it here. */
   suspend fun logout()
+  suspend fun appSessions(): List<AppSessionDto>
+  suspend fun revokeAppSession(sessionId: String)
   suspend fun createDevice(name: String): DeviceDto
   suspend fun issueDeviceToken(deviceId: String, ttlDays: Int, label: String): String
   suspend fun channels(): List<ChannelDto>
@@ -46,4 +55,11 @@ interface DeviceApi {
   ): MessageListResponse
   suspend fun publish(channelId: String, payload: JsonElement, replyTo: String? = null): MessageDto
   suspend fun members(channelId: String): List<MemberDto>
+  /**
+   * Which chats have messages after [after] (feature `changes`). With [waitSeconds] > 0
+   * (feature `changes-wait`) an empty answer is held until a message lands or time runs out.
+   */
+  suspend fun changes(after: String?, waitSeconds: Int = 0): ChangesResponse
+  /** Disables this device on the hub (feature `device-sign-out`); its tokens stop working. */
+  suspend fun signOutDevice()
 }

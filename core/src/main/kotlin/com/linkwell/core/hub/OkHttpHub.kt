@@ -2,14 +2,17 @@ package com.linkwell.core.hub
 
 import java.io.IOException
 import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
@@ -19,18 +22,23 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 
 /** Lenient on input (unknown fields), exact on output. */
 val HubJson = Json { ignoreUnknownKeys = true; explicitNulls = false; encodeDefaults = true }
 
 /**
  * OkHttp implementation of all hub APIs for one server.
- * Keeps the account session (cookie + CSRF) in memory only: it lasts 8 hours
- * on the hub and is re-opened by [com.linkwell.core.account.AccountSessions].
+ * Account calls carry the app token (`hubs_`, from [appToken] or the last [appLogin])
+ * as bearer when there is one; otherwise the cookie session + CSRF from [login]
+ * (older hubs; kept in memory only, re-opened by AccountFlows).
+ * Calls are cancellable: cancelling the coroutine aborts the HTTP call, which
+ * matters for the 25 s changes long-poll.
  */
 class OkHttpHub(
   baseUrl: String,
   private val deviceToken: () -> String?,
+  private val appToken: () -> String? = { null },
   client: OkHttpClient = defaultClient(),
 ) : PublicApi, AccountApi, DeviceApi {
 
@@ -38,16 +46,32 @@ class OkHttpHub(
   private val cookies = MemoryCookieJar()
   private val http = client.newBuilder().cookieJar(cookies).build()
   @Volatile private var csrfToken: String? = null
+  /** Token from [appLogin] during sign-in, before an Identity holds it. */
+  @Volatile private var loginAppToken: String? = null
 
-  val hasAccountSession: Boolean get() = csrfToken != null
+  private fun currentAppToken(): String? = loginAppToken ?: appToken()
+
+  val hasAccountSession: Boolean get() = currentAppToken() != null || csrfToken != null
 
   // ---- public ----
   override suspend fun publicConfig(): PublicConfig = call(get("public-config"))
+  override suspend fun capabilities(): CapabilitiesResponse = call(get("capabilities"))
   override suspend fun previewInvite(token: String): InvitePreview =
     call(post("invites/preview", obj { put("token", token) }))
   override suspend fun pair(code: String): PairResponse = call(post("pair", obj { put("code", code) }))
 
   // ---- account ----
+  override suspend fun appLogin(username: String, password: String, label: String?): AppLoginResponse {
+    val r: AppLoginResponse = call(
+      post("auth/app-login", obj { put("username", username); put("password", password); label?.let { put("label", it) } }),
+    )
+    // Bearer only from now on: drop any cookie session so the hub never sees two identities.
+    loginAppToken = r.token
+    csrfToken = null
+    cookies.clear()
+    return r
+  }
+
   override suspend fun login(username: String, password: String): AccountSessionResponse {
     val r: AccountSessionResponse = call(post("auth/login", obj { put("username", username); put("password", password) }))
     csrfToken = r.csrfToken
@@ -63,12 +87,22 @@ class OkHttpHub(
   }
 
   override suspend fun logout() {
-    runCatching { callUnit(post("auth/logout", null).csrf()) }
-    csrfToken = null
-    cookies.clear()
+    try {
+      if (hasAccountSession) callUnit(post("auth/logout", null).account())
+    } finally {
+      loginAppToken = null
+      csrfToken = null
+      cookies.clear()
+    }
   }
 
-  override suspend fun createDevice(name: String): DeviceDto = call(post("devices", obj { put("name", name) }).csrf())
+  override suspend fun appSessions(): List<AppSessionDto> =
+    call<AppSessionListResponse>(get("auth/app-sessions").account()).sessions
+
+  override suspend fun revokeAppSession(sessionId: String) =
+    callUnit(request("auth/app-sessions/$sessionId", "DELETE", null).account())
+
+  override suspend fun createDevice(name: String): DeviceDto = call(post("devices", obj { put("name", name) }).account())
 
   override suspend fun issueDeviceToken(deviceId: String, ttlDays: Int, label: String): String {
     val body = buildJsonObject {
@@ -77,40 +111,40 @@ class OkHttpHub(
       put("ttlDays", ttlDays)
       put("label", label)
     }
-    return call<IssueCredentialResponse>(post("credentials", body).csrf()).token
+    return call<IssueCredentialResponse>(post("credentials", body).account()).token
   }
 
-  override suspend fun channels(): List<ChannelDto> = call<ChannelListResponse>(get("channels?limit=100")).channels
+  override suspend fun channels(): List<ChannelDto> = call<ChannelListResponse>(get("channels?limit=100").account()).channels
 
   override suspend fun createChannel(type: String, name: String, retentionCount: Int, maxPayloadBytes: Int): ChannelDto =
     call(
       post("channels", obj {
         put("type", type); put("name", name); put("retentionCount", retentionCount); put("maxPayloadBytes", maxPayloadBytes)
-      }).csrf(),
+      }).account(),
     )
 
   override suspend fun setChannelEncrypted(channelId: String, encrypted: Boolean): ChannelDto =
-    call(request("channels/$channelId", "PATCH", obj { put("encrypted", encrypted) }).csrf())
+    call(request("channels/$channelId", "PATCH", obj { put("encrypted", encrypted) }).account())
 
   // The hub rejects an empty JSON body here, so send no body and no content type.
   override suspend fun assignDevice(deviceId: String, channelId: String) =
-    callUnit(request("devices/$deviceId/channels/$channelId", "PUT", null).csrf())
+    callUnit(request("devices/$deviceId/channels/$channelId", "PUT", null).account())
 
   override suspend fun createInvite(channelId: String, maxUses: Int?, ttlDays: Int, history: String): String {
     val body = buildJsonObject {
       put("audience", "account"); put("role", "member"); put("ttlDays", ttlDays); put("history", history)
       put("maxUses", maxUses?.let(::JsonPrimitive) ?: kotlinx.serialization.json.JsonNull)
     }
-    return call<CreateInviteResponse>(post("channels/$channelId/invites", body).csrf()).token
+    return call<CreateInviteResponse>(post("channels/$channelId/invites", body).account()).token
   }
 
   override suspend fun acceptInvite(token: String): AcceptInviteResponse =
-    call(post("invites/accept", obj { put("token", token) }).csrf())
+    call(post("invites/accept", obj { put("token", token) }).account())
 
-  override suspend fun leaveChannel(channelId: String) = callUnit(post("channels/$channelId/leave", null).csrf())
+  override suspend fun leaveChannel(channelId: String) = callUnit(post("channels/$channelId/leave", null).account())
 
   override suspend fun pairingCode(deviceId: String): PairingCodeResponse =
-    call(post("devices/$deviceId/pairing-code", JsonObject(emptyMap())).csrf())
+    call(post("devices/$deviceId/pairing-code", JsonObject(emptyMap())).account())
 
   // ---- device ----
   override suspend fun session(): DeviceSessionResponse = call(get("devices/me/channels").bearer())
@@ -132,6 +166,17 @@ class OkHttpHub(
   override suspend fun members(channelId: String): List<MemberDto> =
     call<MemberListResponse>(get("channels/$channelId/members").bearer()).members
 
+  override suspend fun changes(after: String?, waitSeconds: Int): ChangesResponse {
+    val url = api.resolve("devices/me/changes")!!.newBuilder()
+      .apply {
+        after?.let { addQueryParameter("after", it) }
+        if (waitSeconds > 0) addQueryParameter("wait", waitSeconds.toString())
+      }.build()
+    return call(Request.Builder().url(url).get().bearer())
+  }
+
+  override suspend fun signOutDevice() = callUnit(post("devices/me/sign-out", null).bearer())
+
   // ---- plumbing ----
   private fun obj(block: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit) = buildJsonObject(block)
   private fun get(path: String) = Request.Builder().url(api.resolve(path)!!).get()
@@ -139,8 +184,15 @@ class OkHttpHub(
   private fun request(path: String, method: String, body: JsonElement?): Request.Builder =
     Request.Builder().url(api.resolve(path)!!).method(method, body?.toString()?.toRequestBody(JSON) ?: EMPTY)
 
-  private fun Request.Builder.csrf() = apply {
-    header("X-CSRF-Token", csrfToken ?: throw HubException.Unauthorized("No account session"))
+  /** App token as bearer if we have one, else the cookie session's CSRF header. */
+  private fun Request.Builder.account() = apply {
+    val token = currentAppToken()
+    val csrf = csrfToken
+    when {
+      token != null -> header("Authorization", "Bearer $token")
+      csrf != null -> header("X-CSRF-Token", csrf)
+      else -> throw HubException.Unauthorized("No account session")
+    }
   }
 
   private fun Request.Builder.bearer() = apply {
@@ -152,24 +204,34 @@ class OkHttpHub(
 
   private suspend fun callUnit(builder: Request.Builder) { execute(builder) }
 
-  private suspend fun execute(builder: Request.Builder): String = withContext(Dispatchers.IO) {
-    val response = try {
-      http.newCall(builder.build()).execute()
-    } catch (e: IOException) {
-      throw HubException.Network(e)
-    }
-    response.use { r ->
-      val text = r.body.string()
-      if (r.isSuccessful) return@use text
-      val message = runCatching { HubJson.decodeFromString<ErrorBody>(text).error.message }.getOrNull() ?: "HTTP ${r.code}"
-      throw when (r.code) {
-        400 -> HubException.BadRequest(message)
-        401 -> HubException.Unauthorized(message).also { if (r.request.header("X-CSRF-Token") != null) csrfToken = null }
-        403 -> HubException.Forbidden(message)
-        404 -> HubException.NotFound(message)
-        429 -> HubException.RateLimited(r.header("Retry-After")?.toLongOrNull() ?: 5)
-        else -> HubException.Server(r.code, message)
+  // enqueue + cancel instead of a blocking execute(), so a cancelled coroutine
+  // (app left the screen) also ends a waiting changes request on the hub.
+  private suspend fun execute(builder: Request.Builder): String = suspendCancellableCoroutine { cont ->
+    val call = http.newCall(builder.build())
+    cont.invokeOnCancellation { call.cancel() }
+    call.enqueue(object : Callback {
+      override fun onFailure(call: Call, e: IOException) {
+        if (cont.isActive) cont.resumeWithException(HubException.Network(e))
       }
+
+      override fun onResponse(call: Call, response: Response) {
+        val result = runCatching { read(response) }
+        if (cont.isActive) result.fold({ cont.resume(it) }, { cont.resumeWithException(it) })
+      }
+    })
+  }
+
+  private fun read(response: Response): String = response.use { r ->
+    val text = try { r.body.string() } catch (e: IOException) { throw HubException.Network(e) }
+    if (r.isSuccessful) return@use text
+    val message = runCatching { HubJson.decodeFromString<ErrorBody>(text).error.message }.getOrNull() ?: "HTTP ${r.code}"
+    throw when (r.code) {
+      400 -> HubException.BadRequest(message)
+      401 -> HubException.Unauthorized(message).also { if (r.request.header("X-CSRF-Token") != null) csrfToken = null }
+      403 -> HubException.Forbidden(message)
+      404 -> HubException.NotFound(message)
+      429 -> HubException.RateLimited(r.header("Retry-After")?.toLongOrNull() ?: 5)
+      else -> HubException.Server(r.code, message)
     }
   }
 

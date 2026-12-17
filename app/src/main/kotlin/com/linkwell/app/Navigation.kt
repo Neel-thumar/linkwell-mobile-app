@@ -56,7 +56,7 @@ fun AppNavigation() {
     AlertDialog(
       onDismissRequest = {},
       title = { Text("Signed out") },
-      text = { Text("The server no longer accepts this phone (its access was removed or expired). Sign in again to keep chatting.") },
+      text = { Text("The server no longer accepts this phone's sign-in (it was signed out, expired, or the password changed). Sign in again to keep chatting.") },
       confirmButton = { TextButton(onClick = { AppScope.launch { container.signOut() } }) { Text("Sign in again") } },
     )
   }

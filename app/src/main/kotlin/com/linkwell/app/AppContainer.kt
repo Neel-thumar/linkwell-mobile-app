@@ -10,7 +10,11 @@ import com.linkwell.app.data.db.RoomChatStore
 import com.linkwell.core.account.AccountFlows
 import com.linkwell.core.account.Identity
 import com.linkwell.core.chat.ChatEngine
+import com.linkwell.core.chat.ChatKeys
+import com.linkwell.core.chat.ChatStore
 import com.linkwell.core.chat.Me
+import com.linkwell.core.hub.HubCapabilities
+import com.linkwell.core.hub.HubException
 import com.linkwell.core.hub.OkHttpHub
 import com.linkwell.core.links.QrLink
 import kotlinx.coroutines.Dispatchers
@@ -19,8 +23,26 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 
-/** Everything that exists while signed in, built for one server and identity. */
-class Session(val identity: Identity, val hub: OkHttpHub, val engine: ChatEngine, val flows: AccountFlows)
+/**
+ * Everything that exists while signed in, built for one server and identity.
+ * [identity] changes only when an old password identity is upgraded to an app token;
+ * [caps] when the hub's `/capabilities` is read. Hub, engine and flows read both live.
+ */
+class Session(
+  identity: Identity,
+  caps: HubCapabilities,
+  store: ChatStore,
+  keys: ChatKeys,
+  onAccountSignedOut: () -> Unit,
+) {
+  @Volatile var identity: Identity = identity
+    internal set
+  @Volatile var caps: HubCapabilities = caps
+    internal set
+  val hub = OkHttpHub(identity.server, deviceToken = { this.identity.token }, appToken = { this.identity.appToken })
+  val engine = ChatEngine(hub, store, keys, { Me(this.identity.deviceId, this.identity.username) }, { this.caps })
+  val flows = AccountFlows(hub, { this.identity }, keys, { this.caps }, onAccountSignedOut)
+}
 
 /**
  * Manual dependency wiring (no DI framework on purpose: easy to read and change).
@@ -33,53 +55,88 @@ class AppContainer(context: Context) {
   val db = AppDatabase.open(context)
   val store = RoomChatStore(db.chats())
 
-  private val _session = MutableStateFlow(identities.load()?.let(::buildSession))
+  private val _session = MutableStateFlow(identities.load()?.let { buildSession(it, HubCapabilities.CURRENT) })
   val session: StateFlow<Session?> = _session.asStateFlow()
 
   /** Chat on screen right now (polled faster and marked read). */
   val openChatId = MutableStateFlow<String?>(null)
 
-  /** Set when the hub rejected our device token; the UI explains and signs out. */
+  /** Set when the hub rejected our device token or app session; the UI explains and signs out. */
   val signedOutByHub = MutableStateFlow(false)
 
   val defaultDeviceName: String = "LinkWell · ${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}"
 
-  private fun buildSession(id: Identity): Session {
-    val hub = OkHttpHub(id.server, deviceToken = { id.token })
-    val engine = ChatEngine(hub, store, keys, { Me(id.deviceId, id.username) })
-    return Session(id, hub, engine, AccountFlows(hub, { id }, keys))
+  private fun buildSession(id: Identity, caps: HubCapabilities) =
+    Session(id, caps, store, keys, onAccountSignedOut = { signedOutByHub.value = true })
+
+  suspend fun signIn(server: String, username: String, password: String) = start(server) { hub, caps ->
+    AccountFlows.signIn(hub, server, username.trim(), password, defaultDeviceName, caps)
   }
 
-  suspend fun signIn(server: String, username: String, password: String) = start(server) { hub ->
-    AccountFlows.signIn(hub, server, username.trim(), password, defaultDeviceName)
-  }
-
-  suspend fun signUp(server: String, invite: String, username: String, password: String) = start(server) { hub ->
-    AccountFlows.signUp(hub, server, invite.trim(), username.trim(), password, defaultDeviceName)
+  suspend fun signUp(server: String, invite: String, username: String, password: String) = start(server) { hub, caps ->
+    AccountFlows.signUp(hub, server, invite.trim(), username.trim(), password, defaultDeviceName, caps)
   }
 
   suspend fun pair(link: QrLink.Pair, fallbackServer: String) {
     val server = normalize(link.server ?: fallbackServer)
     val publicHub = OkHttpHub(server, deviceToken = { null })
+    val caps = fetchCapabilities(publicHub) ?: HubCapabilities.CURRENT
     val id = AccountFlows.pair(publicHub, { token -> OkHttpHub(server, deviceToken = { token }) }, link, server, keys)
-    finish(id)
+    finish(id, caps)
   }
 
-  private suspend fun start(server: String, block: suspend (OkHttpHub) -> Identity) {
+  private suspend fun start(server: String, block: suspend (OkHttpHub, HubCapabilities) -> Identity) {
     val s = normalize(server)
     val hub = OkHttpHub(s, deviceToken = { null })
-    finish(block(hub))
+    // Unknown (offline, odd error): old flow. A later refreshHub upgrades it to an app token.
+    val caps = fetchCapabilities(hub) ?: HubCapabilities.CURRENT
+    finish(block(hub, caps), caps)
   }
 
-  private suspend fun finish(id: Identity) = withContext(Dispatchers.IO) {
+  private suspend fun finish(id: Identity, caps: HubCapabilities) = withContext(Dispatchers.IO) {
     identities.save(id)
     signedOutByHub.value = false
-    _session.value = buildSession(id)
+    _session.value = buildSession(id, caps)
   }
 
-  /** Forgets everything on this phone: identity, keys and local history. */
+  /**
+   * Reads the hub's features and limits into [Session.caps] (sync calls this on every
+   * app start/resume). On a hub with app sessions, also trades an old stored password
+   * for an app token. Keeps the old values when the hub cannot be reached.
+   */
+  suspend fun refreshHub(s: Session) {
+    fetchCapabilities(s.hub)?.let { s.caps = it } ?: return
+    try {
+      s.flows.upgradeToAppToken()?.let { upgraded ->
+        identities.save(upgraded)
+        s.identity = upgraded
+      }
+    } catch (e: HubException.Unauthorized) {
+      // The stored password no longer works (changed elsewhere): sign in again.
+      signedOutByHub.value = true
+    } catch (e: HubException) {
+      // Try again on the next start.
+    }
+  }
+
+  /** The hub's capabilities; an old hub without the endpoint gives the defaults; null if unknown. */
+  private suspend fun fetchCapabilities(hub: OkHttpHub): HubCapabilities? = try {
+    HubCapabilities.from(hub.capabilities())
+  } catch (e: HubException.NotFound) {
+    HubCapabilities.CURRENT.copy(fromHub = true)
+  } catch (e: HubException) {
+    null
+  }
+
+  /**
+   * Forgets everything on this phone: identity, keys and local history. On the hub,
+   * first disables this device and ends the app session (best effort, see AccountFlows.signOut).
+   */
   suspend fun signOut() = withContext(Dispatchers.IO) {
-    _session.value?.flows?.signOut()
+    _session.value?.let { s ->
+      if (!s.caps.fromHub) fetchCapabilities(s.hub)?.let { s.caps = it }
+      s.flows.signOut()
+    }
     _session.value = null
     openChatId.value = null
     secure.clear()

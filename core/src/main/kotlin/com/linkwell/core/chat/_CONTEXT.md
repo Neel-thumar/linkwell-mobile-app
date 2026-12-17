@@ -3,7 +3,7 @@
 
 Purpose: Chat models, the storage contract, and the engine that syncs and sends.
 Connects to: [core note](../../../../../../../_CONTEXT.md), topics: [sync](../../../../../../../../_context/sync.md), [protocol](../../../../../../../../_context/message-protocol.md).
-Verified: 2026-12-17
+Verified: 2026-12-18
 
 ## Files
 ### [Models.kt](./Models.kt)
@@ -15,7 +15,7 @@ Verified: 2026-12-17
 ### [MessageApplier.kt](./MessageApplier.kt)
 - Does: hub message to local state; same-device rule for edit/del; pending ops; `unlock` re-reads LOCKED messages when a key arrives.
 ### [ChatEngine.kt](./ChatEngine.kt)
-- Does: `refreshChats`, `sync`, `loadOlder`, `markRead`, `send`/`retry`, `edit`, `deleteForEveryone`, `react`, `deleteForMe`, `unlock`.
+- Does: `refreshChats`, `sync`, `catchUp` / `awaitChanges` (change feed → sync only changed chats; refresh list when `channelIds` changes), `loadOlder`, `markRead`, `send`/`retry`, `edit`, `deleteForEveryone`, `react`, `deleteForMe`, `unlock`.
 - How: one Mutex per chat; sync never advances past messages it has not stored; own sent messages are deduped by serverId.
 - Used by: app [ForegroundSync](../../../../../../../../app/src/main/kotlin/com/linkwell/app/sync/ForegroundSync.kt) and screens.
 - Careful: ops are applied locally right after publish and again when synced (idempotent).

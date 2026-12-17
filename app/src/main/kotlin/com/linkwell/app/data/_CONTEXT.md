@@ -3,11 +3,12 @@
 
 Purpose: Secrets on the phone.
 Connects to: [app package](../_CONTEXT.md), [db](./db/_CONTEXT.md), [accounts topic](../../../../../../../../_context/accounts-and-devices.md).
-Verified: 2026-12-17
+Verified: 2026-12-18
 
 ## Files
 ### [SecureStore.kt](./SecureStore.kt)
 - Does: SharedPreferences "secure" whose values are AES-GCM encrypted with an Android Keystore key (`linkwell_secure_store`).
 - Careful: values cannot be read after an uninstall or on another phone; backups are off for this reason.
 ### [SecureRepos.kt](./SecureRepos.kt)
-- Does: `IdentityRepository` (load/save `Identity`), `SecureChatKeys` (core `ChatKeys`, entries `chatkey:<chatId>`).
+- Does: `IdentityRepository` (load/save `Identity`: server, deviceId, deviceName, token, username, appToken, password), `SecureChatKeys` (core `ChatKeys`, entries `chatkey:<chatId>`).
+- Careful: saving an identity with an app token writes `password` as null, which deletes a stored password.

@@ -13,7 +13,7 @@ import javax.crypto.spec.GCMParameterSpec
 /**
  * Small key-value store whose values are encrypted with an AES key that lives
  * in the Android Keystore (it never leaves the secure hardware). Holds the
- * device token, the account password and chat keys. Excluded from backups
+ * device token, the app session token (or, for older hubs, the password) and chat keys. Excluded from backups
  * (res/xml/backup_rules.xml), because the Keystore key cannot be restored.
  */
 class SecureStore(context: Context) {

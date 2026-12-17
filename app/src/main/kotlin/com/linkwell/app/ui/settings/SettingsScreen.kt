@@ -26,7 +26,9 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -39,12 +41,16 @@ import androidx.navigation3.runtime.NavKey
 import com.linkwell.app.BuildConfig
 import com.linkwell.app.QrKey
 import com.linkwell.app.app
+import com.linkwell.app.Session
+import com.linkwell.app.ui.common.Runner
 import com.linkwell.app.ui.common.rememberRunner
+import com.linkwell.app.ui.common.shortTime
 import com.linkwell.app.ui.components.Avatar
 import com.linkwell.app.ui.components.LwIcons
 import com.linkwell.app.ui.components.SectionCard
 import com.linkwell.app.ui.components.SettingRow
 import com.linkwell.app.ui.theme.LinkWellTheme
+import com.linkwell.core.hub.AppSessionDto
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -94,6 +100,7 @@ fun SettingsScreen(open: (NavKey) -> Unit, back: () -> Unit) {
           SettingRow("Added by QR", "This phone can chat. To create chats or invite people, sign out and sign in with your password.", LwIcons.Devices)
         }
       }
+      if (id.appToken != null) SignedInPhones(session, runner)
       SectionCard {
         SettingRow("End-to-end encrypted", "Chat keys are shared only inside QR codes and never reach the server.", LwIcons.Shield)
         HorizontalDivider(Modifier.padding(start = 70.dp), color = lw.divider)
@@ -124,5 +131,30 @@ fun SettingsScreen(open: (NavKey) -> Unit, back: () -> Unit) {
       confirmButton = { TextButton(onClick = { confirmSignOut = false; runner.run { container.signOut() } }) { Text("Sign out", color = lw.danger) } },
       dismissButton = { TextButton(onClick = { confirmSignOut = false }) { Text("Cancel") } },
     )
+  }
+}
+
+/** The account's app sign-ins (hub `app-sessions`); other phones can be signed out from here. */
+@Composable
+private fun SignedInPhones(session: Session, runner: Runner) {
+  var phones by remember { mutableStateOf<List<AppSessionDto>?>(null) }
+  var reload by remember { mutableIntStateOf(0) }
+  LaunchedEffect(reload) { runCatching { session.flows.appSessions() }.onSuccess { phones = it } }
+  val list = phones ?: return
+  val lw = LinkWellTheme.colors
+  SectionCard {
+    Text(
+      "Signed-in phones", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+      modifier = Modifier.padding(start = 16.dp, top = 10.dp, bottom = 2.dp),
+    )
+    list.sortedByDescending { it.current }.forEachIndexed { i, p ->
+      if (i > 0) HorizontalDivider(Modifier.padding(start = 70.dp), color = lw.divider)
+      SettingRow(
+        p.label ?: "Phone", if (p.current) "This phone" else "Last used ${shortTime(p.lastSeenAt)}", LwIcons.Devices,
+        trailing = if (p.current) null else {
+          { TextButton(onClick = { runner.run(onDone = { reload++ }) { session.flows.revokeAppSession(p.id) } }) { Text("Sign out", color = lw.danger) } }
+        },
+      )
+    }
   }
 }

@@ -12,6 +12,8 @@ Verified: 2026-12-18
 ### [components/](./components/Components.kt)
 - Does: `Icons.kt` (`LwIcons`, Material Symbols Rounded vectors `res/drawable/ic_*.xml`), `Components.kt` (`Avatar`, `LinkWellMark`, `GradientButton`, `TonalButton`, `LwTextField`, `StatusPill`, `EmptyState`, `BubbleArt`, `ActionTile`, `SectionCard`, `SettingRow`).
 - Careful: add icons with `tools/fetch_icons.py <name>`; do not add material-icons-extended (heavy build).
+### [intro/](./intro/_CONTEXT.md)
+- Does: launch animation and first-open welcome pages (`IntroGate` wraps the app in MainActivity).
 ### [auth/SignInScreen.kt](./auth/SignInScreen.kt)
 - Does: gradient hero + card: Sign in / Join with invite tabs, password toggle, "Scan from my other phone" (pairing), editable server row.
 ### [chats/ChatListScreen.kt](./chats/ChatListScreen.kt)
@@ -23,7 +25,7 @@ Verified: 2026-12-18
 ### [qr/Qr.kt](./qr/Qr.kt), [qr/QrScreen.kt](./qr/QrScreen.kt)
 - Does: `QrCode` (ZXing), `scanQr` (Google code scanner); QR screen on the hero gradient, white card with avatar, max screen brightness while shown.
 ### [settings/SettingsScreen.kt](./settings/SettingsScreen.kt)
-- Does: profile header, Add a device, security/server/info rows, sign out.
+- Does: profile header, Add a device, "Signed-in phones" (app sessions; sign another phone out; shown only with an app token), security/server/info rows, sign out.
 ### [common/Ui.kt](./common/Ui.kt)
 - Does: `AppScope`, `friendlyError`, `Runner`/`rememberRunner`, time formatting.
 

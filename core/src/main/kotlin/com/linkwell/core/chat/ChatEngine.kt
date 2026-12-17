@@ -1,5 +1,6 @@
 package com.linkwell.core.chat
 
+import com.linkwell.core.hub.ChangesResponse
 import com.linkwell.core.hub.DeviceApi
 import com.linkwell.core.hub.HubCapabilities
 import com.linkwell.core.hub.HubException
@@ -14,26 +15,79 @@ import kotlinx.coroutines.sync.withLock
 /** Who this phone is on the hub. */
 data class Me(val deviceId: String, val displayName: String)
 
+/** One answer of the hub's change feed: the cursor to wait after next, and the chats that were synced. */
+data class ChangeCheck(val cursor: String?, val synced: List<String>)
+
 /**
  * Fetches and sends messages with the device token, following the hub's sync
  * recipe (/llms.txt "Sync recipe"): first load newest 100, then only `after=`
  * the highest stored cursor, always with peek=true; [markRead] tells the hub
  * separately. One lock per chat keeps send and sync from racing.
  *
- * Today this is driven by polling (see the app's ForegroundSync). When the hub
- * offers WebSocket delivery, feed its messages to [receive] instead; nothing
- * else here needs to change.
+ * Driven by the app's ForegroundSync: on hubs with `changes`, [catchUp] and
+ * [awaitChanges] tell which chats to [sync]; on older hubs it syncs every chat
+ * on a timer. Per-chat `syncCursor` is always the source of truth; the feed's
+ * global cursor is only a hint of where to wait next.
  */
 class ChatEngine(
   private val api: DeviceApi,
   private val store: ChatStore,
   private val keys: ChatKeys,
   private val me: () -> Me,
-  private val caps: HubCapabilities = HubCapabilities.CURRENT,
+  private val capsOf: () -> HubCapabilities = { HubCapabilities.CURRENT },
 ) {
+  constructor(api: DeviceApi, store: ChatStore, keys: ChatKeys, me: () -> Me, caps: HubCapabilities) :
+    this(api, store, keys, me, { caps })
+
+  private val caps get() = capsOf()
   private val applier = MessageApplier(store)
   private val locks = ConcurrentHashMap<String, Mutex>()
   private fun lock(chatId: String) = locks.getOrPut(chatId) { Mutex() }
+
+  /** Chat ids the change feed reported last; a difference means the chat list changed. */
+  @Volatile private var feedChatIds: Set<String>? = null
+
+  /**
+   * Full check (app open/resume, and every few minutes): asks the change feed WITHOUT
+   * `after` and syncs every chat whose newest message is past its local syncCursor.
+   * This also catches messages committed out of cursor order, which a feed loop
+   * that only waits `after` the global cursor can step over. Returns the cursor to wait after.
+   */
+  suspend fun catchUp(): String? {
+    val r = api.changes(after = null, waitSeconds = 0)
+    feedChatIds = null // always refresh the list on a full check
+    applyChanges(r)
+    return r.cursor
+  }
+
+  /**
+   * Waits (up to [waitSeconds]) for messages after the global [after] cursor and syncs
+   * the chats that got some. The caller stores the returned cursor only after this
+   * returns, so a failed sync is retried next time.
+   */
+  suspend fun awaitChanges(after: String?, waitSeconds: Int): ChangeCheck {
+    val r = api.changes(after, waitSeconds)
+    return ChangeCheck(r.cursor ?: after, applyChanges(r))
+  }
+
+  private suspend fun applyChanges(r: ChangesResponse): List<String> {
+    val ids = r.channelIds.toSet()
+    if (ids != feedChatIds) {
+      refreshChats()
+      feedChatIds = ids
+    }
+    val synced = mutableListOf<String>()
+    for (change in r.channels) {
+      val chat = store.chat(change.channelId) ?: continue
+      if (chat.gone) continue
+      val local = chat.syncCursor?.toLongOrNull()
+      val latest = change.latestCursor.toLongOrNull() ?: continue
+      if (local != null && latest <= local) continue
+      sync(chat.id)
+      synced += chat.id
+    }
+    return synced
+  }
 
   /** Refreshes the chat list from the hub. Chats no longer listed are marked gone. */
   suspend fun refreshChats(): List<Chat> {
