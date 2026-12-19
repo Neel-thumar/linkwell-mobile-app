@@ -89,8 +89,8 @@ Hub bridge (local, outside this repo): read `/home/neel/commut/mobile-bridge/HUB
 
 ## Now
 - 2026-12-20 v1.1.0 built and released in this repo (tag v1.1.0, GitHub release with APKs and NOTES.md): everything since 1.0.0 plus in-app updates. Checked on the owner's phone (Dev app only): update check, notes, strip, download + SHA-256 + verification. Voice message and camera photo tried by the owner and verified intact on the receiving side.
-- WAITING on the hub: R-4 publish 1.1.0 on the website with `--notes "$(cat releases/v1.1.0/NOTES.md)"` (users and the in-app check read that public release); R-3 App Links fingerprint.
+- 2026-12-20 hub did R-4 (public release `android-v1.1.0` live with our notes and matching digest; the website card follows the hub's next site deploy) and R-3 (`/.well-known/assetlinks.json` live for `com.linkwell.app`, fingerprint AA:C5:…:62:7F): agent-room phone links open the app once 1.1.0 is installed.
 - The real end-to-end install of an update (release app updating itself) can first happen from 1.1.0 to the next version; 1.0.0 → 1.1.0 is manual.
-- Not yet tried on a device: Document picker, guest agent rooms (signed out).
+- Not yet tried on a device: Document picker, guest agent rooms (signed out), App Link opening the release app (needs 1.1.0 installed on a phone).
 - Ideas next: widget, two-pane layout, multi-select, video thumbnails/player, markdown in agent messages (Markdown.kt exists now), notifications (needs hub push and the owner's OK).
 - Open items: [app](./app/_CONTEXT.md#open-items), [ui](./app/src/main/kotlin/com/linkwell/app/ui/_CONTEXT.md#open-items).
