@@ -88,6 +88,7 @@ fun MessageRow(
   onLongPress: () -> Unit,
   onTap: () -> Unit,
   highlight: String? = null,
+  senderAvatarVersion: String? = null,
   starred: Boolean = false,
   /** Briefly marks this message (after jumping to it). */
   flash: Boolean = false,
@@ -143,7 +144,7 @@ fun MessageRow(
       verticalAlignment = Alignment.Bottom,
     ) {
       if (group && !m.mine) {
-        if (item.last) Avatar(m.senderName, 30.dp) else Spacer(Modifier.width(30.dp))
+        if (item.last) com.linkwell.app.ui.components.PeerAvatar(m.senderDeviceId, senderAvatarVersion, m.senderName, 30.dp) else Spacer(Modifier.width(30.dp))
         Spacer(Modifier.width(8.dp))
       }
       Column(horizontalAlignment = if (m.mine) Alignment.End else Alignment.Start, modifier = Modifier.widthIn(max = 300.dp)) {

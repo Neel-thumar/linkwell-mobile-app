@@ -45,6 +45,11 @@ class AppPrefs(context: Context) {
   val enterSends: StateFlow<Boolean> = _enterSends.asStateFlow()
   fun setEnterSends(v: Boolean) { sp.edit().putBoolean(ENTER_SENDS, v).apply(); _enterSends.value = v }
 
+  /** Version of the profile photo this device uploaded (the hub does not list me among my peers). Cleared on sign-out. */
+  private val _myAvatar = MutableStateFlow(sp.getString(MY_AVATAR, null))
+  val myAvatarVersion: StateFlow<String?> = _myAvatar.asStateFlow()
+  fun setMyAvatarVersion(v: String?) { sp.edit().putString(MY_AVATAR, v).apply(); _myAvatar.value = v }
+
   private inline fun <reified E : Enum<E>> enumOr(name: String?, default: E): E =
     name?.let { n -> enumValues<E>().firstOrNull { it.name == n } } ?: default
 
@@ -54,5 +59,6 @@ class AppPrefs(context: Context) {
     const val LOCK_AFTER = "lock_after"
     const val SECURE_SCREEN = "secure_screen"
     const val ENTER_SENDS = "enter_sends"
+    const val MY_AVATAR = "my_avatar_version"
   }
 }

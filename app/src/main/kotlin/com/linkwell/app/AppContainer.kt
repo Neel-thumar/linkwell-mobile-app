@@ -55,6 +55,8 @@ class AppContainer(context: Context) {
   val db = AppDatabase.open(context)
   val store = RoomChatStore(db.chats())
   val prefs = com.linkwell.app.data.AppPrefs(context)
+  /** Profile photos (mine and my peers'), fetched through the current session. */
+  val avatars = com.linkwell.app.data.AvatarCache(context) { _session.value?.hub }
   /** Agent rooms (no account needed; they work signed in or out). */
   val agents = com.linkwell.core.agent.AgentRooms(
     com.linkwell.core.agent.OkHttpAgentApi(), com.linkwell.app.data.db.RoomAgentStore(db.agents()), com.linkwell.app.data.SecureAgentTokens(secure),
@@ -158,6 +160,8 @@ class AppContainer(context: Context) {
     openChatId.value = null
     pendingShare.value = null
     pendingOpenChat.value = null
+    prefs.setMyAvatarVersion(null)
+    avatars.clear()
     secure.clear()
     db.clearAllTables()
     com.linkwell.app.ui.share.ChatShortcuts.clear(appContext)

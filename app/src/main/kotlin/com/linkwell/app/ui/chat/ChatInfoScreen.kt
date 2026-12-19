@@ -110,7 +110,9 @@ fun ChatInfoScreen(chatId: String, open: (NavKey) -> Unit, back: () -> Unit, clo
       ScreenHeader(if (group) "Group info" else "Chat info", back)
       Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-          Avatar(title, 96.dp, icon = if (group) LwIcons.Group else null)
+          val peers by session.engine.peers.collectAsStateWithLifecycle()
+          val photo = if (group) null else peers.inChat(chatId).firstOrNull { it.avatarVersion != null }
+          com.linkwell.app.ui.components.PeerAvatar(photo?.deviceId, photo?.avatarVersion, title, 96.dp, icon = if (group) LwIcons.Group else null)
           Spacer(Modifier.height(14.dp))
           Text(title, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
           val sub = buildList {

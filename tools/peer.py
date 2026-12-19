@@ -8,6 +8,7 @@ Acts as a hub user with its own device. State (device token, chat keys) is kept 
   tools/peer.py --user bob_test send <chatId> "hello" [--reply <hubMessageId>]
   tools/peer.py --user bob_test edit|delete <chatId> <hubMessageId> [text]
   tools/peer.py --user bob_test react <chatId> <hubMessageId> "👍"
+  tools/peer.py --user bob_test avatar <image.png|jpg|webp>        # set this peer's profile photo
   tools/peer.py --user bob_test rename <chatId> "New group name"   # protocol `name` op
   tools/peer.py --user bob_test read <chatId>          # prints decoded messages, marks read
   tools/peer.py --user bob_test chats
@@ -21,6 +22,9 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LOCAL = os.path.join(ROOT, ".local")
+
+
+SCOPES = ["device:read", "device:write", "channel:read", "channel:publish"]
 
 
 def env_file():
@@ -91,9 +95,29 @@ class Peer:
         self.login()
         dev = self.call("POST", "devices", {"name": f"peer.py ({self.user})"})
         tok = self.call("POST", "credentials", {"deviceId": dev["id"], "ttlDays": 30, "label": "peer.py",
-                                                "scopes": ["device:read", "channel:read", "channel:publish"]})
-        self.state.update(deviceId=dev["id"], token=tok["token"])
+                                                "scopes": SCOPES})
+        self.state.update(deviceId=dev["id"], token=tok["token"], scopes=SCOPES)
         self.save()
+
+    def ensure_scopes(self):
+        """Peers made before avatars existed lack device:write: issue a new token for the same device."""
+        self.ensure_device()
+        if "device:write" in self.state.get("scopes", []):
+            return
+        self.login()
+        tok = self.call("POST", "credentials", {"deviceId": self.state["deviceId"], "ttlDays": 30, "label": "peer.py", "scopes": SCOPES})
+        self.state.update(token=tok["token"], scopes=SCOPES)
+        self.save()
+
+    def put_bytes(self, path, data, content_type):
+        req = urllib.request.Request(f"{self.server}/api/v1/{path}", data=data, method="PUT")
+        req.add_header("Content-Type", content_type)
+        req.add_header("Authorization", "Bearer " + self.state["token"])
+        try:
+            with urllib.request.urlopen(req, timeout=90) as r:
+                return json.loads(r.read().decode())
+        except urllib.error.HTTPError as e:
+            sys.exit(f"PUT {path} -> {e.code} {e.read().decode()}")
 
     def channel(self, chat_id):
         chans = self.call("GET", "devices/me/channels", bearer=True)["channels"]
@@ -174,7 +198,7 @@ def main():
     ap.add_argument("--server", default=e.get("HUB_URL", "http://127.0.0.1:3000"))
     ap.add_argument("--user", required=True)
     ap.add_argument("--password", default=e.get("TEST_PASSWORD"))
-    ap.add_argument("cmd", choices=["join", "create", "send", "edit", "delete", "react", "rename", "read", "chats"])
+    ap.add_argument("cmd", choices=["join", "create", "send", "edit", "delete", "react", "rename", "read", "chats", "avatar"])
     ap.add_argument("args", nargs="*")
     ap.add_argument("--reply")
     a = ap.parse_args()
@@ -193,6 +217,10 @@ def main():
         p.publish(a.args[0], {"k": "edit", "ref": a.args[1], "b": a.args[2]})
     elif a.cmd == "delete":
         p.publish(a.args[0], {"k": "del", "ref": a.args[1]})
+    elif a.cmd == "avatar":
+        p.ensure_scopes()
+        ct = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "webp": "image/webp"}[a.args[0].rsplit(".", 1)[-1].lower()]
+        print(json.dumps(p.put_bytes("devices/me/avatar", open(a.args[0], "rb").read(), ct)))
     elif a.cmd == "rename":
         p.publish(a.args[0], {"k": "name", "b": a.args[1]})
     elif a.cmd == "react":

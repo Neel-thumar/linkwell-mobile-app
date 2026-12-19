@@ -55,6 +55,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.linkwell.app.app
+import androidx.compose.runtime.getValue
 import com.linkwell.app.ui.theme.AvatarGradients
 import com.linkwell.app.ui.theme.BrandGradient
 import com.linkwell.app.ui.theme.stableIndex
@@ -316,5 +318,32 @@ fun SkeletonChatRow(brush: Brush, titleWidth: Dp = 140.dp) {
       Box(Modifier.size(width = titleWidth, height = 14.dp).clip(CircleShape).background(brush))
       Box(Modifier.size(width = 210.dp, height = 12.dp).clip(CircleShape).background(brush))
     }
+  }
+}
+
+/**
+ * Avatar that shows the person's profile photo when they have one ([version] is the hub's
+ * `avatarVersion`), else the gradient initials. Photos load once and are cached by version.
+ */
+@Composable
+fun PeerAvatar(
+  deviceId: String?,
+  version: String?,
+  name: String,
+  size: Dp = 52.dp,
+  icon: Painter? = null,
+  modifier: Modifier = Modifier,
+) {
+  val cache = androidx.compose.ui.platform.LocalContext.current.app.container.avatars
+  val image by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, deviceId, version) {
+    value = if (deviceId != null && version != null) runCatching { cache.get(deviceId, version) }.getOrNull() else null
+  }
+  val img = image
+  if (img != null) {
+    androidx.compose.foundation.Image(
+      img, name, modifier.size(size).clip(CircleShape), contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+    )
+  } else {
+    Avatar(name, size, icon, modifier)
   }
 }

@@ -262,6 +262,7 @@ fun ChatListScreen(open: (NavKey) -> Unit, archived: Boolean = false, back: () -
           items(shown, key = { it.id }) { row ->
             ChatRowItem(
               row, Modifier.animateItem(), online = row.direct && peers.inChat(row.id).any { it.online },
+              photoOf = if (row.direct) peers.inChat(row.id).firstOrNull { it.avatarVersion != null } else null,
               onLongClick = { rowActions = row },
             ) { open(ChatKey(row.id)) }
           }
@@ -435,7 +436,7 @@ private fun SearchBox(value: String, onChange: (String) -> Unit, modifier: Modif
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ChatRowItem(row: ChatRow, modifier: Modifier = Modifier, online: Boolean = false, onLongClick: () -> Unit, onClick: () -> Unit) {
+private fun ChatRowItem(row: ChatRow, modifier: Modifier = Modifier, online: Boolean = false, photoOf: com.linkwell.core.chat.Peer? = null, onLongClick: () -> Unit, onClick: () -> Unit) {
   val colors = MaterialTheme.colorScheme
   val unread = row.unread > 0
   val preview = when {
@@ -452,7 +453,8 @@ private fun ChatRowItem(row: ChatRow, modifier: Modifier = Modifier, online: Boo
     verticalAlignment = Alignment.CenterVertically,
   ) {
     Box {
-      Avatar(row.title, 54.dp, icon = if (row.direct) null else LwIcons.Group)
+      val photo = if (row.direct) photoOf else null
+      com.linkwell.app.ui.components.PeerAvatar(photo?.deviceId, photo?.avatarVersion, row.title, 54.dp, icon = if (row.direct) null else LwIcons.Group)
       if (online) com.linkwell.app.ui.components.OnlineDot(Modifier.align(Alignment.BottomEnd))
     }
     Spacer(Modifier.width(14.dp))

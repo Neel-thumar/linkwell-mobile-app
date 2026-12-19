@@ -261,7 +261,8 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
             Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable { open(ChatInfoKey(chatId)) }.padding(vertical = 6.dp, horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
           ) {
-            Avatar(title, 40.dp, icon = if (group) LwIcons.Group else null)
+            val photo = if (group) null else chatPeers.firstOrNull { it.avatarVersion != null }
+            com.linkwell.app.ui.components.PeerAvatar(photo?.deviceId, photo?.avatarVersion, title, 40.dp, icon = if (group) LwIcons.Group else null)
             Spacer(Modifier.width(12.dp))
             Column {
               Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -320,6 +321,7 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
                 Box(Modifier.animateItem()) {
                   MessageRow(
                     item = item, group = group,
+                    senderAvatarVersion = if (m.mine) null else peers.byDevice(m.senderDeviceId)?.avatarVersion,
                     highlight = searchQuery.takeIf { searching },
                     starred = m.localId in starredIds,
                     flash = flashId == m.localId || (searching && hits.getOrNull(hitIndex) == m.localId),

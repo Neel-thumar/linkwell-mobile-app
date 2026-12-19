@@ -1,5 +1,7 @@
 package com.linkwell.app.ui.settings
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -67,7 +69,8 @@ import kotlinx.coroutines.withContext
 
 @Composable
 fun SettingsScreen(open: (NavKey) -> Unit, back: () -> Unit) {
-  val container = LocalContext.current.app.container
+  val context = LocalContext.current
+  val container = context.app.container
   val session = container.session.collectAsStateWithLifecycle().value ?: return
   val id = session.identity
   val snackbar = remember { SnackbarHostState() }
@@ -87,11 +90,38 @@ fun SettingsScreen(open: (NavKey) -> Unit, back: () -> Unit) {
       }
       // Profile
       Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Avatar(id.username, 88.dp)
+        val myPhoto by container.prefs.myAvatarVersion.collectAsStateWithLifecycle()
+        val picker = androidx.activity.compose.rememberLauncherForActivityResult(
+          androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia(),
+        ) { uri ->
+          uri ?: return@rememberLauncherForActivityResult
+          runner.run {
+            val max = session.caps.avatarMaxBytes
+            val bytes = withContext(Dispatchers.Default) {
+              val square = com.linkwell.app.ui.common.ImageTools.centerSquare(com.linkwell.app.ui.common.ImageTools.decode(context, uri, 1024), 512)
+              com.linkwell.app.ui.common.ImageTools.jpegWithin(square, max)
+            }
+            val saved = session.hub.setAvatar(bytes, "image/jpeg")
+            container.avatars.put(id.deviceId, saved.avatarVersion, bytes)
+            container.prefs.setMyAvatarVersion(saved.avatarVersion)
+          }
+        }
+        val canPhoto = session.caps.avatars
+        Box(contentAlignment = Alignment.BottomEnd) {
+          com.linkwell.app.ui.components.PeerAvatar(id.deviceId, myPhoto, id.username, 88.dp,
+            modifier = if (canPhoto) Modifier.clickable { picker.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly)) } else Modifier)
+          if (canPhoto) Box(
+            Modifier.size(30.dp).clip(androidx.compose.foundation.shape.CircleShape).background(MaterialTheme.colorScheme.primary),
+            contentAlignment = Alignment.Center,
+          ) { Icon(LwIcons.Edit, "Change photo", Modifier.size(16.dp), tint = androidx.compose.ui.graphics.Color.White) }
+        }
         Spacer(Modifier.height(14.dp))
         Text(id.username, style = MaterialTheme.typography.headlineSmall)
         Spacer(Modifier.height(4.dp))
         Text(id.deviceName, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (session.caps.avatars && container.prefs.myAvatarVersion.collectAsStateWithLifecycle().value != null) TextButton(onClick = {
+          runner.run { session.hub.removeAvatar(); container.prefs.setMyAvatarVersion(null) }
+        }) { Text("Remove photo", color = lw.danger) }
       }
       SectionCard {
         if (id.canManage) {
