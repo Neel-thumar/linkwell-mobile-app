@@ -98,9 +98,9 @@ class ChatEngine(
       val old = known[ch.id]
       val direct = ch.name.startsWith(Chat.DIRECT_PREFIX)
       // Direct chats are named "Direct · <creator> #tag": right for the person who joined,
-      // but the creator must look up the other member to title it.
+      // but the creator must learn the other member's name (see resolveDirectTitle).
       val title = when {
-        !direct -> ch.name
+        !direct -> old?.sharedName ?: ch.name
         old != null && old.title != me().displayName && old.title != old.name -> old.title
         else -> Chat.directCreator(ch.name)
       }
@@ -115,6 +115,9 @@ class ChatEngine(
     return store.chats()
   }
 
+  /** True while a direct chat still shows my own name: I created it and nobody else is known yet. */
+  fun waitingForOther(chat: Chat): Boolean = chat.direct && chat.title == me().displayName
+
   /** A direct chat is titled with the other member's name. */
   suspend fun refreshDirectTitle(chat: Chat) {
     val mine = me().displayName
@@ -122,8 +125,32 @@ class ChatEngine(
     store.upsertChat((store.chat(chat.id) ?: chat).copy(title = other.username))
   }
 
+  /**
+   * The creator of a direct chat sees their own name until they learn who joined. The
+   * chat list does not change when the other person joins, so check on every sync:
+   * first the name on their messages (free), else the hub's member list.
+   */
+  private suspend fun resolveDirectTitle(chatId: String, gotMessages: Boolean) {
+    val chat = store.chat(chatId) ?: return
+    if (!waitingForOther(chat)) return
+    val fromMessage = store.otherSenderName(chatId)
+    if (fromMessage != null && fromMessage != me().displayName) {
+      store.upsertChat(chat.copy(title = fromMessage))
+      return
+    }
+    // Members call only when something happened (new messages) or on the first sync, to stay cheap.
+    if (gotMessages || chat.syncCursor == null) runCatching { refreshDirectTitle(chat) }
+  }
+
   /** Fetches everything new in one chat. Returns how many hub messages arrived. */
-  suspend fun sync(chatId: String): Int = lock(chatId).withLock {
+  suspend fun sync(chatId: String): Int {
+    val first = store.chat(chatId)?.syncCursor == null
+    val count = syncLocked(chatId)
+    resolveDirectTitle(chatId, count > 0 || first)
+    return count
+  }
+
+  private suspend fun syncLocked(chatId: String): Int = lock(chatId).withLock {
     val chat = store.chat(chatId) ?: return 0
     val key = keys.key(chatId)
     var count = 0
@@ -133,9 +160,11 @@ class ChatEngine(
       page.messages.asReversed().forEach { applier.apply(it, me().deviceId, key) }
       count = page.messages.size
       val newest = page.messages.maxOfOrNull { it.cursor.toLong() } ?: 0
-      store.upsertChat(chat.copy(
+      // Re-read: applying the page may have changed the chat (a group rename).
+      val now = store.chat(chatId) ?: chat
+      store.upsertChat(now.copy(
         syncCursor = newest.toString(), olderCursor = page.nextCursor,
-        othersReadCursor = othersRead(page.readers, chat.othersReadCursor),
+        othersReadCursor = othersRead(page.readers, now.othersReadCursor),
       ))
       return count
     }
@@ -212,6 +241,23 @@ class ChatEngine(
 
   /** Empty [emoji] removes this device's reaction. */
   suspend fun react(message: ChatMessage, emoji: String) = sendOp(message, Envelope(kind = Envelope.Kind.REACT, ref = message.serverId, emoji = emoji))
+
+  /**
+   * Renames a group for every member (protocol `name` op). Any member may; the newest wins.
+   * Applied here at once; sync brings the same op back and changes nothing.
+   */
+  suspend fun renameGroup(chatId: String, newName: String) {
+    val name = newName.trim().take(MessageApplier.MAX_NAME)
+    require(name.isNotEmpty()) { "Enter a name" }
+    val chat = requireNotNull(store.chat(chatId)) { "Unknown chat" }
+    require(!chat.direct) { "Only groups have a shared name" }
+    require(chat.format.supportsProtocol) { "This chat can't be renamed from the app" }
+    lock(chatId).withLock {
+      val e = Envelope(kind = Envelope.Kind.RENAME, body = name, from = me().displayName)
+      val sent = api.publish(chatId, PayloadCodec.encode(e, chat.format, keys.key(chatId)))
+      applier.apply(sent, me().deviceId, keys.key(chatId))
+    }
+  }
 
   /** Hides a message on this phone only. */
   suspend fun deleteForMe(message: ChatMessage) = store.upsertMessage(message.copy(hidden = true))

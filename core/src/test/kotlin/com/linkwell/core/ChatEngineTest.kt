@@ -135,6 +135,45 @@ class ChatEngineTest {
     assertTrue(alice.store.chat("d1")!!.gone)
   }
 
+  @Test fun `creator learns the other name when they join after the chat was listed`() = runTest {
+    hub.channels += ChannelDto("d2", "json", Chat.directName("alice"), encrypted = false)
+    hub.members["d2"] = listOf(MemberDto("a", "alice", "owner")) // nobody joined yet
+    val alice = Phone("dA", "alice")
+    alice.engine.refreshChats(); alice.engine.sync("d2")
+    assertEquals("alice", alice.store.chat("d2")!!.title)
+    assertTrue(alice.engine.waitingForOther(alice.store.chat("d2")!!))
+    // Bob joins and writes; the chat list does not change for Alice, but sync fixes the title.
+    hub.members["d2"] = listOf(MemberDto("a", "alice", "owner"), MemberDto("b", "bob", "member"))
+    val bob = Phone("dB", "bob")
+    bob.engine.refreshChats(); bob.engine.sync("d2"); bob.engine.send("d2", "hi")
+    alice.engine.sync("d2")
+    assertEquals("bob", alice.store.chat("d2")!!.title)
+    // A later list refresh keeps it.
+    alice.engine.refreshChats()
+    assertEquals("bob", alice.store.chat("d2")!!.title)
+  }
+
+  @Test fun `group rename reaches everyone, newest wins, survives list refresh`() = runTest {
+    val alice = Phone("dA", "alice"); val bob = Phone("dB", "bob")
+    listOf(alice, bob).forEach { it.engine.refreshChats(); it.engine.sync("c1") }
+    alice.engine.renameGroup("c1", "Weekend plans")
+    assertEquals("Weekend plans", alice.store.chat("c1")!!.title)
+    bob.engine.sync("c1")
+    assertEquals("Weekend plans", bob.store.chat("c1")!!.title)
+    val note = bob.store.visible("c1").single()
+    assertEquals(Content.SYSTEM, note.content)
+    assertTrue(note.body!!.contains("alice renamed the group"))
+    bob.engine.renameGroup("c1", "Trip")
+    alice.engine.sync("c1")
+    assertEquals("Trip", alice.store.chat("c1")!!.title)
+    alice.engine.refreshChats() // the hub still calls it "Friends"
+    assertEquals("Trip", alice.store.chat("c1")!!.title)
+    // A fresh phone reading the whole history ends with the newest name.
+    val carol = Phone("dC", "carol")
+    carol.engine.refreshChats(); carol.engine.sync("c1")
+    assertEquals("Trip", carol.store.chat("c1")!!.title)
+  }
+
   private fun plain(text: String) =
     PayloadCodec.encode(Envelope(kind = Envelope.Kind.MESSAGE, body = text, from = "xavier"), ChannelFormat("json", false), null)
 

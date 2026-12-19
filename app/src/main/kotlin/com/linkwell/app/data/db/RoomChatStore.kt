@@ -17,6 +17,7 @@ class RoomChatStore(private val dao: ChatDao) : ChatStore {
   override suspend fun messageByLocalId(localId: String) = dao.messageByLocalId(localId)?.toModel()
   override suspend fun upsertMessage(message: ChatMessage) = dao.upsertMessage(message.toEntity())
   override suspend fun lockedMessages(chatId: String) = dao.locked(chatId).map { it.toModel() }
+  override suspend fun otherSenderName(chatId: String) = dao.otherSenderName(chatId)
   override suspend fun savePendingOp(op: PendingOp) =
     dao.savePendingOp(PendingOpEntity(op.serverId, op.chatId, op.ref, op.kind, op.senderDeviceId, op.senderName, op.body, op.emoji))
   override suspend fun pendingOps(ref: String) =
@@ -31,9 +32,9 @@ class RoomChatStore(private val dao: ChatDao) : ChatStore {
   override suspend fun deviceName(deviceId: String) = dao.deviceName(deviceId)
 }
 
-fun ChatEntity.toModel() = Chat(id, type, name, encrypted, readOnly, direct, title, syncCursor, olderCursor, readCursor, othersReadCursor, gone)
+fun ChatEntity.toModel() = Chat(id, type, name, encrypted, readOnly, direct, title, syncCursor, olderCursor, readCursor, othersReadCursor, gone, sharedName, nameCursor)
 
-fun Chat.toEntity() = ChatEntity(id, type, name, encrypted, readOnly, direct, title, syncCursor, olderCursor, readCursor, othersReadCursor, gone)
+fun Chat.toEntity() = ChatEntity(id, type, name, encrypted, readOnly, direct, title, syncCursor, olderCursor, readCursor, othersReadCursor, gone, sharedName, nameCursor)
 
 fun MessageEntity.toModel() = ChatMessage(
   localId, serverId, chatId, cursor, senderDeviceId, senderName, mine, body,

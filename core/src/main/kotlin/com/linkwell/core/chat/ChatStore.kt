@@ -12,6 +12,8 @@ interface ChatStore {
   suspend fun messageByLocalId(localId: String): ChatMessage?
   suspend fun upsertMessage(message: ChatMessage)
   suspend fun lockedMessages(chatId: String): List<ChatMessage>
+  /** Sender name of the newest readable message from another device in [chatId], or null. */
+  suspend fun otherSenderName(chatId: String): String?
 
   suspend fun savePendingOp(op: PendingOp)
   suspend fun pendingOps(ref: String): List<PendingOp>

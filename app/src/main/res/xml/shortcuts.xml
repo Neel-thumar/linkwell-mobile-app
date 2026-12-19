@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Direct share: dynamic chat shortcuts (ui/share/ChatShortcuts.kt) with this category show in the share sheet. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <share-target android:targetClass="com.linkwell.app.MainActivity">
+        <data android:mimeType="text/plain" />
+        <category android:name="com.linkwell.app.category.SHARE_TARGET" />
+    </share-target>
+</shortcuts>

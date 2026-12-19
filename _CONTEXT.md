@@ -1,10 +1,11 @@
 # LinkWell Mobile App
 > Context note. Follows the Context Notes Protocol: read `AGENTS.md` in the project root before editing this file or the code it describes.
 
-Verified: 2026-12-18
+Verified: 2026-12-19
 
 ## Project
-Android chat app, client side only, built entirely by AI agents. Sign in, see chats, tap + to start a chat or group and show its QR, scan someone's QR to join, add your other devices by QR. App-to-app chats are end-to-end encrypted and support replies, edit, delete for everyone, reactions and read ticks. History is stored on the phone.
+Android chat app, client side only, built entirely by AI agents. Sign in, see chats, tap + to start a chat or group and show its QR, scan someone's QR to join, add your other devices by QR. App-to-app chats are end-to-end encrypted and support replies, edit, delete for everyone, reactions, read ticks and group rename. User controls on the phone: rename for me, pin, archive, filters, drafts, star, search everywhere, forward/share, export, clear, storage, app lock, screen privacy, theme, share-in and chat shortcuts. History is stored on the phone.
+Owner's goal: a WhatsApp/Signal/Telegram-class app with more user control; later channels with agents and the user's other devices. Media waits for the hub's temporary file relay (bridge R-2).
 Backend: the owner's Linkwell hub. Source at `/home/neel/commut` (read its root `_CONTEXT.md`; agents may browse it, use its local server and admin tools; never copy values from `commut/neel/` credential files into this repo). Production: https://communication-hub.onrender.com. Give every agent `<hub>/llms.txt` first.
 Hub bridge (local, outside this repo): read `/home/neel/commut/mobile-bridge/HUB-UPDATES.md` before hub-related work (changes, current hub facts); put needs for the hub (features, bugs, questions) in `/home/neel/commut/mobile-bridge/REQUESTS.md` in its format. Never edit hub code or HUB-UPDATES.md from here.
 
@@ -30,7 +31,8 @@ Hub bridge (local, outside this repo): read `/home/neel/commut/mobile-bridge/HUB
 ## Concepts
 - Hub, channel, device, token, invite, pairing code: the hub's terms, see `<hub>/llms.txt`.
 - Chat: a hub channel as the app sees it; `json` channels carry our protocol, `chat` channels plain text. Lives in [core/chat](./core/src/main/kotlin/com/linkwell/core/chat/_CONTEXT.md).
-- Direct chat: a channel named `Direct · <creator>`, titled with the other member.
+- Direct chat: a channel named `Direct · <creator>`, titled with the other member (the creator learns it on sync).
+- Group name: `name` protocol op, shared by all members; "rename for me" is a local custom name in `chat_prefs`. See [local chat features](./_context/local-chat-features.md).
 - Envelope: our message format inside a json channel, see [message protocol](./_context/message-protocol.md).
 - Identity: this phone's device token (+ app session token, or password on old hubs, if it can manage chats), see [accounts and devices](./_context/accounts-and-devices.md).
 
@@ -41,6 +43,7 @@ Hub bridge (local, outside this repo): read `/home/neel/commut/mobile-bridge/HUB
 - Edit, delete for everyone, reactions, encryption: [message protocol](./_context/message-protocol.md)
 - Build, test, run against the local hub: [dev and testing](./_context/dev-and-testing.md)
 - Look and feel, components, interaction rules: [design system](./_context/design-system.md)
+- Rename for me, pin, archive, drafts, stars, search, share in, shortcuts, app lock: [local chat features](./_context/local-chat-features.md)
 - Build, sign and publish an APK: [releases](./_context/release.md)
 
 ## Project rules
@@ -50,6 +53,7 @@ Hub bridge (local, outside this repo): read `/home/neel/commut/mobile-bridge/HUB
 - Never commit tokens, passwords or chat keys; local test secrets live in `.local/` (git-ignored). QR contents hold secrets: never log them or offer them as share text.
 - Admin accounts cannot own chats on the hub; test with `user` accounts.
 - Hub missing something? Ask in the hub bridge's `REQUESTS.md`; don't work around it silently. Note the workaround there too.
+- Commits: one short line, never author or co-author lines (owner's rule).
 - GitHub: same account as the parent project (`Neel-thumar`); this repo is `Neel-thumar/linkwell-mobile-app`.
 
 ## Decisions
@@ -60,6 +64,9 @@ Hub bridge (local, outside this repo): read `/home/neel/commut/mobile-bridge/HUB
 - 2026-12-17 Store the password (Keystore-encrypted) to reopen 8-hour account sessions silently. Now only for hubs without `app-sessions`.
 - 2026-12-18 On hubs with `app-sessions`, store only the app token; a 401 asks to sign in again; stored passwords are swapped for a token on next start (replaces 2026-12-17 store the password, for new hubs).
 - 2026-12-18 Each new hub feature is used only when `/capabilities` lists it; the old flow stays for production until release.
+- 2026-12-19 Group rename is a protocol op any member may send (newest wins), not the hub's owner-only channel rename, because every member should be able to and the app's device token cannot rename channels.
+- 2026-12-19 Files and media: the owner builds a temporary relay in the hub (kept until members fetch, then deleted); no permanent storage. App waits for it (bridge R-2) instead of chunking into messages.
+- 2026-12-19 App lock uses the platform BiometricPrompt (no androidx.biometric/Fragment dependency).
 
 ## Lessons
 - 2026-12-17 Laptop has 7.2 GB RAM. The API 37 image forces at least 4 GB guest RAM (ignores `hw.ramSize` and `-memory 2048`) and uses about 2.5 GB of host RAM after boot. Stop Gradle daemons (`./gradlew --stop`) before the emulator if memory is short; prefer the owner's phone for device tests.
@@ -69,11 +76,13 @@ Hub bridge (local, outside this repo): read `/home/neel/commut/mobile-bridge/HUB
 - 2026-12-18 The hub refuses two channels with the same name per owner: direct chats are named `Direct · <creator> #<tag>`.
 - 2026-12-18 OPPO phones blank screenshots while a password field is focused; read the screen with `adb shell uiautomator dump` instead.
 - 2026-12-18 Compose 1.13 (BOM 2026.12) needs compileSdk 37.1+; the app uses `compileSdk { version = release(37) { minorApiLevel = 2 } }` and platform `android-37.2` is installed.
+- 2026-12-19 Bug "chat shows my own name": the creator of a direct chat titled it with the other member only on a chat-list refresh, which does not happen when someone joins an existing chat. Now resolved on every sync (ChatEngine.resolveDirectTitle).
 - 2026-12-18 On the emulator under memory pressure the Pixel Launcher and System UI show "isn't responding" dialogs. Disabling the launcher on the test AVD helped (`adb shell pm disable-user --user 0 com.google.android.apps.nexuslauncher`); launch the app with `adb shell am start -n com.linkwell.app.debug/com.linkwell.app.MainActivity`.
 
 ## Now
-- v1.0.0 released 2026-12-18: signed APK in `releases/v1.0.0/` and GitHub release `v1.0.0`. Includes the hub-update work (app sessions, changes feed, device sign-out, capabilities) and the UI redesign + launch/welcome.
-- Checked on the owner's phone: release app installs, welcome and sign-in screens render, points to production. Production answers `/capabilities` (200), so it already runs the new flows.
-- Not yet tested on a phone: a full sign-in / chat / sign-out against production (needs a production user account; agents may not read the owner's production credentials), and the new flows end to end on a phone (only the JVM live test covers them).
-- Future: in-app update check (APKs hosted on the LinkWell website or similar).
+- 2026-12-19 user-side features round done and checked on the owner's phone (debug build, local hub, v1 → v2 database upgrade kept all data): chat-name fix, rename for me, group rename (both directions with tools/peer.py), pin, archive, filters, message search + in-chat search, star, forward/share, share-in, shortcuts, chat info, export, storage, theme, screen privacy. Committed 2026-12-19 (not pushed, no release); versionName still 1.0.0.
+- Next: owner tries App lock (needs their fingerprint); bump to 1.1.0 and release only when the owner asks (see [releases](./_context/release.md)). Production users upgrading get the same AutoMigration.
+- v1.0.0 (2026-12-18) is released. Still not tested on a phone: a full sign-in / chat / sign-out against production (needs a production user account; agents may not read the owner's production credentials).
+- Waiting on hub: R-2 file relay (media), R-1 read positions in the change feed.
+- Later ideas: widget, two-pane layout for tablets/foldables, profile name/avatar, multi-select, channels with agents, notifications (needs hub push and the owner's OK).
 - Open items: [app](./app/_CONTEXT.md#open-items), [ui](./app/src/main/kotlin/com/linkwell/app/ui/_CONTEXT.md#open-items).

@@ -54,6 +54,13 @@ class AppContainer(context: Context) {
   val keys = SecureChatKeys(secure)
   val db = AppDatabase.open(context)
   val store = RoomChatStore(db.chats())
+  val prefs = com.linkwell.app.data.AppPrefs(context)
+  private val appContext = context.applicationContext
+
+  /** Text shared into LinkWell from another app, waiting for the user to pick a chat. */
+  val pendingShare = MutableStateFlow<String?>(null)
+  /** Chat to open from outside (launcher shortcut, direct share). */
+  val pendingOpenChat = MutableStateFlow<String?>(null)
 
   private val _session = MutableStateFlow(identities.load()?.let { buildSession(it, HubCapabilities.CURRENT) })
   val session: StateFlow<Session?> = _session.asStateFlow()
@@ -139,8 +146,22 @@ class AppContainer(context: Context) {
     }
     _session.value = null
     openChatId.value = null
+    pendingShare.value = null
+    pendingOpenChat.value = null
     secure.clear()
     db.clearAllTables()
+    com.linkwell.app.ui.share.ChatShortcuts.clear(appContext)
+  }
+
+  /** Deletes one chat's history on this phone only (the hub copy is untouched; it is not fetched again). */
+  suspend fun clearHistory(chatId: String) = withContext(Dispatchers.IO) {
+    val dao = db.chats()
+    dao.deleteMessages(chatId)
+    dao.deleteReactions(chatId)
+    dao.deleteStarred(chatId)
+    dao.deletePendingOpsOf(chatId)
+    // No older paging, or scrolling up would bring the history back.
+    store.chat(chatId)?.let { store.upsertChat(it.copy(olderCursor = null)) }
   }
 
   companion object {

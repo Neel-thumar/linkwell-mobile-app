@@ -10,6 +10,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.ui.platform.LocalContext
@@ -21,6 +22,11 @@ import androidx.navigation3.ui.NavDisplay
 import com.linkwell.app.ui.auth.SignInScreen
 import com.linkwell.app.ui.chat.ChatScreen
 import com.linkwell.app.ui.chats.ChatListScreen
+import com.linkwell.app.ui.chat.ChatInfoScreen
+import com.linkwell.app.ui.chat.StarredScreen
+import com.linkwell.app.ui.settings.StorageScreen
+import com.linkwell.app.ui.share.SharePickerScreen
+import com.linkwell.app.data.db.updatePrefs
 import com.linkwell.app.ui.common.AppScope
 import com.linkwell.app.ui.qr.QrScreen
 import com.linkwell.app.ui.settings.SettingsScreen
@@ -29,7 +35,15 @@ import kotlinx.serialization.Serializable
 
 // Screens. Add a key here and an entry below to add a screen.
 @Serializable data object ChatsKey : NavKey
-@Serializable data class ChatKey(val chatId: String) : NavKey
+/** [focus]: local id of a message to scroll to and flash (from search or starred). */
+@Serializable data class ChatKey(val chatId: String, val focus: String? = null) : NavKey
+@Serializable data class ChatInfoKey(val chatId: String) : NavKey
+/** Starred messages of one chat, or of all chats when [chatId] is null. */
+@Serializable data class StarredKey(val chatId: String? = null) : NavKey
+@Serializable data object ArchivedKey : NavKey
+@Serializable data object StorageKey : NavKey
+/** Pick a chat for text shared from another app (or forwarded). The text becomes that chat's draft. */
+@Serializable data class ShareKey(val text: String, val title: String = "Send to…") : NavKey
 /** Shows a QR. [qr] holds secrets (invite token, keys); it lives only in this app's memory. */
 @Serializable data class QrKey(
   val title: String,
@@ -63,6 +77,23 @@ fun AppNavigation() {
   // A new back stack per signed-in identity.
   key(session!!.identity.deviceId) {
     val backStack = rememberNavBackStack(ChatsKey)
+    val share by container.pendingShare.collectAsStateWithLifecycle()
+    val openChat by container.pendingOpenChat.collectAsStateWithLifecycle()
+    // From outside the app: a launcher shortcut, a direct-share target, or plain shared text.
+    LaunchedEffect(share, openChat) {
+      val text = share
+      val chatId = openChat
+      if (text == null && chatId == null) return@LaunchedEffect
+      container.pendingShare.value = null
+      container.pendingOpenChat.value = null
+      if (chatId != null && container.store.chat(chatId) != null) {
+        if (text != null) container.db.chats().updatePrefs(chatId) { it.copy(draft = text) }
+        while (backStack.size > 1) backStack.removeLastOrNull()
+        backStack.add(ChatKey(chatId))
+      } else if (text != null) {
+        backStack.add(ShareKey(text))
+      }
+    }
     NavDisplay(
       backStack = backStack,
       onBack = { backStack.removeLastOrNull() },
@@ -81,7 +112,22 @@ fun AppNavigation() {
       },
       entryProvider = entryProvider {
         entry<ChatsKey> { ChatListScreen(open = { backStack.add(it) }) }
-        entry<ChatKey> { k -> ChatScreen(k.chatId, open = { backStack.add(it) }, back = { backStack.removeLastOrNull() }) }
+        entry<ChatKey> { k -> ChatScreen(k.chatId, k.focus, open = { backStack.add(it) }, back = { backStack.removeLastOrNull() }) }
+        entry<ChatInfoKey> { k ->
+          ChatInfoScreen(k.chatId, open = { backStack.add(it) }, back = { backStack.removeLastOrNull() }, closeChat = {
+            // Left the chat: go back to the list.
+            while (backStack.size > 1) backStack.removeLastOrNull()
+          })
+        }
+        entry<StarredKey> { k -> StarredScreen(k.chatId, open = { backStack.add(it) }, back = { backStack.removeLastOrNull() }) }
+        entry<ArchivedKey> { ChatListScreen(open = { backStack.add(it) }, archived = true, back = { backStack.removeLastOrNull() }) }
+        entry<StorageKey> { StorageScreen(open = { backStack.add(it) }, back = { backStack.removeLastOrNull() }) }
+        entry<ShareKey> { k ->
+          SharePickerScreen(k, back = { backStack.removeLastOrNull() }, picked = { chatId ->
+            backStack.removeLastOrNull()
+            backStack.add(ChatKey(chatId))
+          })
+        }
         entry<QrKey> { k ->
           QrScreen(k, done = {
             backStack.removeLastOrNull()

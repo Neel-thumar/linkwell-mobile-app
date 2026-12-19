@@ -88,6 +88,7 @@ object PayloadCodec {
     Envelope.Kind.MESSAGE -> e.body
     Envelope.Kind.EDIT -> "(edited) ${e.body.orEmpty()}"
     Envelope.Kind.DELETE -> "(deleted a message)"
+    Envelope.Kind.RENAME -> "(renamed the group to ${e.body.orEmpty()})"
     Envelope.Kind.REACT -> if (e.emoji.isNullOrEmpty()) "(removed a reaction)" else "(reacted ${e.emoji})"
     else -> null
   }

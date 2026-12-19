@@ -25,6 +25,15 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.RadioButton
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.runtime.rememberCoroutineScope
+import com.linkwell.app.data.LockAfter
+import com.linkwell.app.data.ThemeMode
+import com.linkwell.app.ui.lock.AppLock
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,6 +49,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavKey
 import com.linkwell.app.BuildConfig
 import com.linkwell.app.QrKey
+import com.linkwell.app.StarredKey
+import com.linkwell.app.StorageKey
 import com.linkwell.app.app
 import com.linkwell.app.Session
 import com.linkwell.app.ui.common.Runner
@@ -100,13 +111,19 @@ fun SettingsScreen(open: (NavKey) -> Unit, back: () -> Unit) {
           SettingRow("Added by QR", "This phone can chat. To create chats or invite people, sign out and sign in with your password.", LwIcons.Devices)
         }
       }
+      SectionCard {
+        SettingRow("Starred messages", "Messages you starred in any chat", LwIcons.Star, onClick = { open(StarredKey()) }, trailing = { Chevron() })
+        HorizontalDivider(Modifier.padding(start = 70.dp), color = lw.divider)
+        SettingRow("Storage", "Space used by chats on this phone", LwIcons.Storage, onClick = { open(StorageKey) }, trailing = { Chevron() })
+      }
+      AppearanceAndPrivacy(snackbar)
       if (id.appToken != null) SignedInPhones(session, runner)
       SectionCard {
         SettingRow("End-to-end encrypted", "Chat keys are shared only inside QR codes and never reach the server.", LwIcons.Shield)
         HorizontalDivider(Modifier.padding(start = 70.dp), color = lw.divider)
         SettingRow("Server", id.server.removePrefix("https://").removePrefix("http://"), LwIcons.Link)
         HorizontalDivider(Modifier.padding(start = 70.dp), color = lw.divider)
-        SettingRow("Updates while open", "Messages arrive while LinkWell is on screen.", LwIcons.Info)
+        SettingRow("Updates while open", "Messages arrive while LinkWell is on screen. Notifications come when the server supports push.", LwIcons.Info)
       }
       SectionCard {
         SettingRow(
@@ -157,4 +174,76 @@ private fun SignedInPhones(session: Session, runner: Runner) {
       )
     }
   }
+}
+
+@Composable
+private fun Chevron() = Icon(LwIcons.ArrowForward, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+
+/** Theme, app lock, screen privacy and typing settings (all stored on this phone, see AppPrefs). */
+@Composable
+private fun AppearanceAndPrivacy(snackbar: SnackbarHostState) {
+  val context = LocalContext.current
+  val prefs = context.app.container.prefs
+  val theme by prefs.theme.collectAsStateWithLifecycle()
+  val lock by prefs.appLock.collectAsStateWithLifecycle()
+  val lockAfter by prefs.lockAfter.collectAsStateWithLifecycle()
+  val secure by prefs.secureScreen.collectAsStateWithLifecycle()
+  val enterSends by prefs.enterSends.collectAsStateWithLifecycle()
+  val scope = rememberCoroutineScope()
+  val lw = LinkWellTheme.colors
+  var pickTheme by remember { mutableStateOf(false) }
+  var pickLockAfter by remember { mutableStateOf(false) }
+
+  SectionCard {
+    SettingRow("Theme", when (theme) { ThemeMode.SYSTEM -> "Same as the phone"; ThemeMode.LIGHT -> "Light"; ThemeMode.DARK -> "Dark" }, LwIcons.Contrast, onClick = { pickTheme = true })
+    HorizontalDivider(Modifier.padding(start = 70.dp), color = lw.divider)
+    SettingRow("Enter key sends", "Send with the keyboard's Enter key instead of adding a new line", LwIcons.EnterKey, trailing = {
+      Switch(enterSends, { prefs.setEnterSends(it) })
+    })
+  }
+  SectionCard {
+    SettingRow("App lock", "Ask for your fingerprint, face or screen lock to open LinkWell", LwIcons.Fingerprint, trailing = {
+      Switch(lock, { on ->
+        if (on && !AppLock.canLock(context)) scope.launch { snackbar.showSnackbar("Set a screen lock (PIN, pattern or password) on your phone first.") }
+        else prefs.setAppLock(on)
+      })
+    })
+    if (lock) {
+      HorizontalDivider(Modifier.padding(start = 70.dp), color = lw.divider)
+      SettingRow("Lock", lockAfter.label + " in the background", LwIcons.Schedule, onClick = { pickLockAfter = true })
+    }
+    HorizontalDivider(Modifier.padding(start = 70.dp), color = lw.divider)
+    SettingRow("Screen privacy", "Block screenshots and hide chats in Recent apps", LwIcons.ScreenPrivacy, trailing = {
+      Switch(secure, { prefs.setSecureScreen(it) })
+    })
+  }
+
+  if (pickTheme) ChoiceDialog("Theme", ThemeMode.entries, theme, {
+    when (it) { ThemeMode.SYSTEM -> "Same as the phone"; ThemeMode.LIGHT -> "Light"; ThemeMode.DARK -> "Dark" }
+  }, onDismiss = { pickTheme = false }) { prefs.setTheme(it) }
+  if (pickLockAfter) ChoiceDialog("Lock LinkWell", LockAfter.entries, lockAfter, { it.label }, onDismiss = { pickLockAfter = false }) { prefs.setLockAfter(it) }
+}
+
+@Composable
+private fun <T> ChoiceDialog(title: String, options: List<T>, selected: T, label: (T) -> String, onDismiss: () -> Unit, pick: (T) -> Unit) {
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    shape = RoundedCornerShape(28.dp),
+    title = { Text(title) },
+    text = {
+      Column {
+        options.forEach { o ->
+          Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { pick(o); onDismiss() }.padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            RadioButton(o == selected, { pick(o); onDismiss() })
+            Spacer(Modifier.width(8.dp))
+            Text(label(o), style = MaterialTheme.typography.bodyLarge)
+          }
+        }
+      }
+    },
+    confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+  )
 }

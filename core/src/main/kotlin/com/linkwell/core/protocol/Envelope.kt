@@ -17,7 +17,7 @@ data class Envelope(
   @SerialName("lw") val v: Int = VERSION,
   /** Kind of message, see [Kind]. */
   @SerialName("k") val kind: String,
-  /** Text body: the message (msg) or the new text (edit). */
+  /** Text body: the message (msg), the new text (edit) or the new group name (name). */
   @SerialName("b") val body: String? = null,
   /** Sender's display name (the hub only knows the sending device). */
   @SerialName("from") val from: String? = null,
@@ -33,6 +33,8 @@ data class Envelope(
     const val EDIT = "edit"
     const val DELETE = "del"
     const val REACT = "react"
+    /** Renames the group for everyone: `b` = new name. The newest (highest cursor) wins. */
+    const val RENAME = "name"
   }
 
   companion object {

@@ -33,6 +33,8 @@ class FakeStore : ChatStore {
   override suspend fun messageByLocalId(localId: String) = messages[localId]
   override suspend fun upsertMessage(message: ChatMessage) { messages[message.localId] = message }
   override suspend fun lockedMessages(chatId: String) = messages.values.filter { it.chatId == chatId && it.content == Content.LOCKED }
+  override suspend fun otherSenderName(chatId: String) =
+    messages.values.lastOrNull { it.chatId == chatId && !it.mine && it.content == Content.TEXT }?.senderName
   override suspend fun savePendingOp(op: PendingOp) { ops.removeAll { it.serverId == op.serverId }; ops += op }
   override suspend fun pendingOps(ref: String) = ops.filter { it.ref == ref }
   override suspend fun deletePendingOps(ref: String) { ops.removeAll { it.ref == ref } }

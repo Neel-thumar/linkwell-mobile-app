@@ -8,6 +8,7 @@ Acts as a hub user with its own device. State (device token, chat keys) is kept 
   tools/peer.py --user bob_test send <chatId> "hello" [--reply <hubMessageId>]
   tools/peer.py --user bob_test edit|delete <chatId> <hubMessageId> [text]
   tools/peer.py --user bob_test react <chatId> <hubMessageId> "👍"
+  tools/peer.py --user bob_test rename <chatId> "New group name"   # protocol `name` op
   tools/peer.py --user bob_test read <chatId>          # prints decoded messages, marks read
   tools/peer.py --user bob_test chats
   tools/peer.py --user alice_test create direct|"Group name"   # new encrypted chat; prints its join QR text
@@ -173,7 +174,7 @@ def main():
     ap.add_argument("--server", default=e.get("HUB_URL", "http://127.0.0.1:3000"))
     ap.add_argument("--user", required=True)
     ap.add_argument("--password", default=e.get("TEST_PASSWORD"))
-    ap.add_argument("cmd", choices=["join", "create", "send", "edit", "delete", "react", "read", "chats"])
+    ap.add_argument("cmd", choices=["join", "create", "send", "edit", "delete", "react", "rename", "read", "chats"])
     ap.add_argument("args", nargs="*")
     ap.add_argument("--reply")
     a = ap.parse_args()
@@ -192,6 +193,8 @@ def main():
         p.publish(a.args[0], {"k": "edit", "ref": a.args[1], "b": a.args[2]})
     elif a.cmd == "delete":
         p.publish(a.args[0], {"k": "del", "ref": a.args[1]})
+    elif a.cmd == "rename":
+        p.publish(a.args[0], {"k": "name", "b": a.args[1]})
     elif a.cmd == "react":
         p.publish(a.args[0], {"k": "react", "ref": a.args[1], "e": a.args[2]})
     elif a.cmd == "read":

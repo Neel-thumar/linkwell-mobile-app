@@ -1,0 +1,58 @@
+package com.linkwell.app.data
+
+import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+enum class ThemeMode { SYSTEM, LIGHT, DARK }
+
+/** When the app lock asks again after LinkWell went to the background. */
+enum class LockAfter(val seconds: Long, val label: String) {
+  IMMEDIATELY(0, "Immediately"),
+  ONE_MINUTE(60, "After 1 minute"),
+  FIVE_MINUTES(300, "After 5 minutes"),
+}
+
+/**
+ * App-wide settings of this phone (not secret, so plain SharedPreferences).
+ * Each setting is a StateFlow so the UI and MainActivity react at once.
+ * Kept across sign-out on purpose: they describe the phone, not the account.
+ */
+class AppPrefs(context: Context) {
+  private val sp = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+
+  private val _theme = MutableStateFlow(enumOr(sp.getString(THEME, null), ThemeMode.SYSTEM))
+  val theme: StateFlow<ThemeMode> = _theme.asStateFlow()
+  fun setTheme(v: ThemeMode) { sp.edit().putString(THEME, v.name).apply(); _theme.value = v }
+
+  /** Ask for fingerprint, face or screen lock when LinkWell opens. */
+  private val _appLock = MutableStateFlow(sp.getBoolean(APP_LOCK, false))
+  val appLock: StateFlow<Boolean> = _appLock.asStateFlow()
+  fun setAppLock(v: Boolean) { sp.edit().putBoolean(APP_LOCK, v).apply(); _appLock.value = v }
+
+  private val _lockAfter = MutableStateFlow(enumOr(sp.getString(LOCK_AFTER, null), LockAfter.ONE_MINUTE))
+  val lockAfter: StateFlow<LockAfter> = _lockAfter.asStateFlow()
+  fun setLockAfter(v: LockAfter) { sp.edit().putString(LOCK_AFTER, v.name).apply(); _lockAfter.value = v }
+
+  /** Blocks screenshots and screen recording, and blanks the app in Recents (FLAG_SECURE). */
+  private val _secureScreen = MutableStateFlow(sp.getBoolean(SECURE_SCREEN, false))
+  val secureScreen: StateFlow<Boolean> = _secureScreen.asStateFlow()
+  fun setSecureScreen(v: Boolean) { sp.edit().putBoolean(SECURE_SCREEN, v).apply(); _secureScreen.value = v }
+
+  /** Enter sends the message (instead of a new line). */
+  private val _enterSends = MutableStateFlow(sp.getBoolean(ENTER_SENDS, false))
+  val enterSends: StateFlow<Boolean> = _enterSends.asStateFlow()
+  fun setEnterSends(v: Boolean) { sp.edit().putBoolean(ENTER_SENDS, v).apply(); _enterSends.value = v }
+
+  private inline fun <reified E : Enum<E>> enumOr(name: String?, default: E): E =
+    name?.let { n -> enumValues<E>().firstOrNull { it.name == n } } ?: default
+
+  private companion object {
+    const val THEME = "theme"
+    const val APP_LOCK = "app_lock"
+    const val LOCK_AFTER = "lock_after"
+    const val SECURE_SCREEN = "secure_screen"
+    const val ENTER_SENDS = "enter_sends"
+  }
+}

@@ -1,0 +1,253 @@
+package com.linkwell.app.ui.chat
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation3.runtime.NavKey
+import com.linkwell.app.QrKey
+import com.linkwell.app.StarredKey
+import com.linkwell.app.app
+import com.linkwell.app.data.db.toModel
+import com.linkwell.app.data.db.updatePrefs
+import com.linkwell.app.ui.common.AppScope
+import com.linkwell.app.ui.common.rememberRunner
+import com.linkwell.app.ui.components.Avatar
+import com.linkwell.app.ui.components.LwIcons
+import com.linkwell.app.ui.components.ScreenHeader
+import com.linkwell.app.ui.components.SectionCard
+import com.linkwell.app.ui.components.SettingRow
+import com.linkwell.app.ui.components.TextInputDialog
+import com.linkwell.app.ui.theme.LinkWellTheme
+import com.linkwell.core.chat.format
+import com.linkwell.core.hub.MemberDto
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Everything about one chat: names (mine and the group's), encryption, members,
+ * starred messages, what this phone stores (export, clear), archive, pin, leave.
+ */
+@Composable
+fun ChatInfoScreen(chatId: String, open: (NavKey) -> Unit, back: () -> Unit, closeChat: () -> Unit) {
+  val context = LocalContext.current
+  val container = context.app.container
+  val session = container.session.collectAsStateWithLifecycle().value ?: return
+  val dao = container.db.chats()
+  val chat by remember(chatId) { dao.chatFlow(chatId).map { it?.toModel() } }.collectAsStateWithLifecycle(null)
+  val prefs by remember(chatId) { dao.prefsFlow(chatId) }.collectAsStateWithLifecycle(null)
+  val count by remember(chatId) { dao.messageCount(chatId) }.collectAsStateWithLifecycle(0)
+  val starred by remember(chatId) { dao.starredIds(chatId) }.collectAsStateWithLifecycle(emptyList())
+  val snackbar = remember { SnackbarHostState() }
+  val runner = rememberRunner(snackbar)
+  val lw = LinkWellTheme.colors
+
+  var members by remember { mutableStateOf<List<MemberDto>?>(null) }
+  var hasKey by remember { mutableStateOf(true) }
+  var renameMine by remember { mutableStateOf(false) }
+  var renameGroup by remember { mutableStateOf(false) }
+  var confirmClear by remember { mutableStateOf(false) }
+  var confirmLeave by remember { mutableStateOf(false) }
+  LaunchedEffect(chatId) { members = runCatching { withContext(Dispatchers.IO) { session.hub.members(chatId) } }.getOrNull() }
+  LaunchedEffect(chat?.encrypted) { hasKey = chat?.encrypted != true || container.keys.key(chatId) != null }
+
+  val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+    uri ?: return@rememberLauncherForActivityResult
+    runner.run(onDone = { snackbar.showSnackbar("Chat exported") }) {
+      val c = requireNotNull(chat)
+      val text = exportText(prefs?.customName ?: c.title, dao.allMessages(chatId).map { it.toModel() })
+      context.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) } ?: error("Couldn't write the file")
+    }
+  }
+
+  val c = chat ?: return
+  val title = prefs?.customName ?: c.title
+  val group = !c.direct
+  val canWrite = !c.gone && !c.readOnly && hasKey
+  val pinned = prefs?.pinnedAt != null
+  val archived = prefs?.archived == true
+
+  Scaffold(snackbarHost = { SnackbarHost(snackbar) }, containerColor = MaterialTheme.colorScheme.background) { pad ->
+    Column(
+      Modifier.fillMaxSize().padding(bottom = pad.calculateBottomPadding()).verticalScroll(rememberScrollState()).navigationBarsPadding(),
+    ) {
+      ScreenHeader(if (group) "Group info" else "Chat info", back)
+      Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+          Avatar(title, 96.dp, icon = if (group) LwIcons.Group else null)
+          Spacer(Modifier.height(14.dp))
+          Text(title, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+          val sub = buildList {
+            if (prefs?.customName != null) add("Named by you · \"${c.title}\" for others")
+            members?.let { add(if (group) "${it.size} members" else "Direct chat") }
+            if (session.engine.waitingForOther(c)) add("Waiting for someone to scan your code")
+          }.joinToString("\n")
+          if (sub.isNotEmpty()) {
+            Spacer(Modifier.height(4.dp))
+            Text(sub, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+          }
+        }
+
+        SectionCard {
+          SettingRow("Rename for me", prefs?.customName?.let { "Shown to you as \"$it\"" } ?: "Give this chat your own name. Only you see it.", LwIcons.Edit, onClick = { renameMine = true })
+          if (group && c.format.supportsProtocol && canWrite) {
+            HorizontalDivider(Modifier.padding(start = 70.dp), color = lw.divider)
+            SettingRow("Group name", "Change the name for everyone in the group", LwIcons.Group, onClick = { renameGroup = true })
+          }
+          HorizontalDivider(Modifier.padding(start = 70.dp), color = lw.divider)
+          SettingRow("Pin to top", null, LwIcons.Pin, trailing = {
+            Switch(pinned, { on -> AppScope.launch { dao.updatePrefs(chatId) { it.copy(pinnedAt = if (on) System.currentTimeMillis() else null) } } })
+          })
+          if (session.identity.canManage && !c.gone) {
+            HorizontalDivider(Modifier.padding(start = 70.dp), color = lw.divider)
+            SettingRow("Invite with QR", if (c.direct) "Works once, valid for 7 days" else "Anyone who scans it joins, for 7 days", LwIcons.QrCode, onClick = {
+              runner.run {
+                val qr = session.flows.inviteQr(c)
+                withContext(Dispatchers.Main) {
+                  open(QrKey(
+                    if (c.direct) "Scan to chat" else title,
+                    if (c.direct) "Works once, valid for 7 days." else "Anyone who scans this joins the group for 7 days.",
+                    qr, avatarName = if (c.direct) session.identity.username else title, group = group,
+                  ))
+                }
+              }
+            })
+          }
+        }
+
+        SectionCard {
+          SettingRow(
+            if (c.encrypted) "End-to-end encrypted" else "Not encrypted",
+            when {
+              c.encrypted && !hasKey -> "This phone has no key for this chat. Scan its QR code again to read it."
+              c.encrypted -> "Messages are locked with a key shared only inside QR codes. The server can't read them."
+              else -> "Messages in this chat are readable by the server."
+            },
+            if (c.encrypted) LwIcons.Lock else LwIcons.Info,
+          )
+        }
+
+        SectionCard {
+          Text(
+            if (group) "Members" else "People", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 16.dp, top = 10.dp, bottom = 4.dp),
+          )
+          val list = members
+          if (list == null) {
+            Text("Loading…", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
+          } else list.forEach { mem ->
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+              Avatar(mem.username, 40.dp)
+              Spacer(Modifier.width(14.dp))
+              Text(mem.username + if (mem.username == session.identity.username) " (you)" else "", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+              if (mem.role != "member") Text(mem.role, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            }
+          }
+        }
+
+        SectionCard {
+          SettingRow("Starred messages", if (starred.isEmpty()) "None yet. Long-press a message to star it." else "${starred.size} starred", LwIcons.Star, onClick = { open(StarredKey(chatId)) }, trailing = {
+            Icon(LwIcons.ArrowForward, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+          })
+          HorizontalDivider(Modifier.padding(start = 70.dp), color = lw.divider)
+          SettingRow("Export chat", "${com.linkwell.app.ui.common.plural(count, "message")} on this phone · save as a text file", LwIcons.Export, onClick = { exporter.launch(exportFileName(title)) })
+          HorizontalDivider(Modifier.padding(start = 70.dp), color = lw.divider)
+          SettingRow("Clear history", "Delete this chat's messages from this phone only", LwIcons.Clean, tint = lw.danger, onClick = { confirmClear = true })
+        }
+
+        SectionCard {
+          SettingRow(if (archived) "Unarchive" else "Archive", if (archived) "Show it in your chat list again" else "Hide it from your chat list", if (archived) LwIcons.Unarchive else LwIcons.Archive, onClick = {
+            AppScope.launch { dao.updatePrefs(chatId) { it.copy(archived = !archived, pinnedAt = null) } }
+          })
+          if (session.identity.canManage && !c.gone) {
+            HorizontalDivider(Modifier.padding(start = 70.dp), color = lw.divider)
+            SettingRow(if (group) "Leave group" else "Leave chat", "You'll stop getting messages", LwIcons.Logout, tint = lw.danger, titleColor = lw.danger, onClick = { confirmLeave = true })
+          }
+        }
+        Spacer(Modifier.height(24.dp))
+      }
+    }
+  }
+
+  if (renameMine) {
+    TextInputDialog(
+      title = "Rename for me",
+      body = "Only you see this name, on this phone. Leave it empty to use \"${c.title}\" again.",
+      label = "Name", initial = prefs?.customName.orEmpty(), icon = LwIcons.Edit, allowEmpty = true,
+      onDismiss = { renameMine = false },
+    ) { name -> AppScope.launch { dao.updatePrefs(chatId) { it.copy(customName = name.ifEmpty { null }) } } }
+  }
+  if (renameGroup) {
+    TextInputDialog(
+      title = "Group name",
+      body = "Everyone in the group will see the new name.",
+      label = "Group name", initial = c.sharedName ?: c.title, icon = LwIcons.Group,
+      onDismiss = { renameGroup = false },
+    ) { name -> runner.run { session.engine.renameGroup(chatId, name) } }
+  }
+  if (confirmClear) {
+    AlertDialog(
+      onDismissRequest = { confirmClear = false },
+      shape = RoundedCornerShape(28.dp),
+      title = { Text("Clear history?") },
+      text = { Text("All ${com.linkwell.app.ui.common.plural(count, "message")} of this chat are deleted from this phone. Others keep theirs. This can't be undone.") },
+      confirmButton = {
+        TextButton(onClick = { confirmClear = false; runner.run(onDone = { snackbar.showSnackbar("History cleared") }) { container.clearHistory(chatId) } }) {
+          Text("Clear", color = lw.danger)
+        }
+      },
+      dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
+    )
+  }
+  if (confirmLeave) {
+    AlertDialog(
+      onDismissRequest = { confirmLeave = false },
+      shape = RoundedCornerShape(28.dp),
+      title = { Text(if (group) "Leave group?" else "Leave chat?") },
+      text = { Text("You'll stop getting messages. Your copy of the history stays on this phone.") },
+      confirmButton = {
+        TextButton(onClick = {
+          confirmLeave = false
+          runner.run(onDone = closeChat) { session.flows.leave(chatId); session.engine.refreshChats() }
+        }) { Text("Leave", color = lw.danger) }
+      },
+      dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text("Cancel") } },
+    )
+  }
+}

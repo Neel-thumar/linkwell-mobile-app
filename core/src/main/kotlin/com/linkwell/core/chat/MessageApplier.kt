@@ -12,10 +12,15 @@ import com.linkwell.core.protocol.PayloadCodec
  *  - edit and del only count when sent by the same device that sent the target,
  *    because the hub identifies devices, not people.
  *  - react: one emoji per device per message; empty emoji removes it.
+ *  - name: renames a group for everyone (any member may); the highest cursor wins. Shown as a SYSTEM row.
  *  - An op whose target is not stored yet waits in pending ops.
  *  - Applying the same hub message twice changes nothing.
  */
 class MessageApplier(private val store: ChatStore) {
+  companion object {
+    /** Longest group name a `name` op may set. */
+    const val MAX_NAME = 80
+  }
 
   suspend fun apply(dto: MessageDto, myDeviceId: String, key: Enc1Key?) {
     if (store.message(dto.id) != null) return
@@ -70,6 +75,14 @@ class MessageApplier(private val store: ChatStore) {
         val op = PendingOp(dto.id, dto.channelId, ref, e.kind, dto.senderDeviceId, name, e.body, e.emoji)
         val target = store.message(ref)
         if (target == null) store.savePendingOp(op) else applyOp(op, target)
+      }
+      Envelope.Kind.RENAME -> {
+        val newName = e.body?.trim()?.take(MAX_NAME).orEmpty()
+        if (newName.isEmpty()) return
+        insert(base.copy(content = Content.SYSTEM, senderName = name, body = "$name renamed the group to \u201C$newName\u201D"))
+        val chat = store.chat(dto.channelId) ?: return
+        val cursor = dto.cursor.toLongOrNull() ?: 0
+        if (cursor >= chat.nameCursor) store.upsertChat(chat.copy(sharedName = newName, nameCursor = cursor, title = if (chat.direct) chat.title else newName))
       }
       else -> Unit // Unknown kind from a newer app: ignore, keep syncing.
     }

@@ -1,6 +1,7 @@
 package com.linkwell.app.ui.chat
 
 import com.linkwell.core.chat.ChatMessage
+import com.linkwell.core.chat.Content
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -41,6 +42,7 @@ fun buildChatItems(messages: List<ChatMessage>, zone: ZoneId = ZoneId.systemDefa
 
 private fun sameRun(a: ChatMessage?, b: ChatMessage?, zone: ZoneId): Boolean {
   if (a == null || b == null || a.senderDeviceId != b.senderDeviceId) return false
+  if (a.content == Content.SYSTEM || b.content == Content.SYSTEM) return false
   val ta = instant(a); val tb = instant(b)
   return ta.atZone(zone).toLocalDate() == tb.atZone(zone).toLocalDate() && kotlin.math.abs(tb.epochSecond - ta.epochSecond) <= RUN_GAP_SECONDS
 }

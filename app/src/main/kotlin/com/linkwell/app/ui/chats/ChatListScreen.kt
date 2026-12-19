@@ -5,8 +5,12 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +35,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -41,6 +47,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,11 +66,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavKey
+import com.linkwell.app.ArchivedKey
+import com.linkwell.app.ChatInfoKey
 import com.linkwell.app.ChatKey
 import com.linkwell.app.QrKey
 import com.linkwell.app.SettingsKey
 import com.linkwell.app.app
 import com.linkwell.app.data.db.ChatRow
+import com.linkwell.app.data.db.SearchHit
+import com.linkwell.app.data.db.searchText
+import com.linkwell.app.data.db.updatePrefs
+import com.linkwell.app.ui.common.AppScope
 import com.linkwell.app.sync.SyncStatus
 import com.linkwell.app.ui.common.friendlyError
 import com.linkwell.app.ui.common.rememberRunner
@@ -74,6 +87,10 @@ import com.linkwell.app.ui.components.EmptyState
 import com.linkwell.app.ui.components.GradientButton
 import com.linkwell.app.ui.components.LwIcons
 import com.linkwell.app.ui.components.LwTextField
+import com.linkwell.app.ui.components.SheetAction
+import com.linkwell.app.ui.components.TextInputDialog
+import com.linkwell.app.ui.components.ScreenHeader
+import com.linkwell.app.ui.share.ChatShortcuts
 import com.linkwell.app.ui.components.StatusPill
 import com.linkwell.app.ui.components.TonalButton
 import com.linkwell.app.ui.qr.scanQr
@@ -83,17 +100,27 @@ import com.linkwell.core.chat.SendState
 import com.linkwell.core.hub.InvitePreview
 import com.linkwell.core.links.QrLink
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private enum class Filter(val label: String) { ALL("All"), UNREAD("Unread"), GROUPS("Groups"), DIRECT("Direct") }
+
+/**
+ * The chat list. [archived] shows only archived chats (reached from the "Archived" row);
+ * the main list hides them. Long-press a row for pin, rename, archive, mark read, info.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChatListScreen(open: (NavKey) -> Unit) {
+fun ChatListScreen(open: (NavKey) -> Unit, archived: Boolean = false, back: () -> Unit = {}) {
   val context = LocalContext.current
   val container = context.app.container
   val sync = context.app.sync
   val session = container.session.collectAsStateWithLifecycle().value ?: return
-  val rows by remember { container.db.chats().chatRows() }.collectAsStateWithLifecycle(emptyList())
+  val dao = container.db.chats()
+  val allRows by remember { dao.chatRows() }.collectAsStateWithLifecycle(emptyList())
+  val rows = remember(allRows, archived) { allRows.filter { it.archived == archived } }
+  val archivedCount = remember(allRows) { allRows.count { it.archived } }
   val status by sync.status.collectAsStateWithLifecycle()
   val snackbar = remember { SnackbarHostState() }
   val runner = rememberRunner(snackbar)
@@ -104,8 +131,31 @@ fun ChatListScreen(open: (NavKey) -> Unit) {
   var sheet by remember { mutableStateOf(false) }
   var askGroupName by remember { mutableStateOf(false) }
   var joinPreview by remember { mutableStateOf<Pair<QrLink.Join, InvitePreview>?>(null) }
+  var filter by remember { mutableStateOf(Filter.ALL) }
+  var rowActions by remember { mutableStateOf<ChatRow?>(null) }
+  var renameRow by remember { mutableStateOf<ChatRow?>(null) }
+  var hits by remember { mutableStateOf<List<SearchHit>>(emptyList()) }
   val fabExpanded by remember { derivedStateOf { listState.firstVisibleItemIndex == 0 } }
-  val shown = remember(rows, query) { if (query.isBlank()) rows else rows.filter { it.title.contains(query.trim(), ignoreCase = true) } }
+  val shown = remember(rows, query, filter) {
+    rows.filter { r ->
+      when (filter) {
+        Filter.ALL -> true
+        Filter.UNREAD -> r.unread > 0
+        Filter.GROUPS -> !r.direct
+        Filter.DIRECT -> r.direct
+      } && (query.isBlank() || r.title.contains(query.trim(), ignoreCase = true) || r.hubTitle.contains(query.trim(), ignoreCase = true))
+    }
+  }
+  // Message search, debounced, over the whole local history.
+  LaunchedEffect(query) {
+    if (query.isBlank()) { hits = emptyList(); return@LaunchedEffect }
+    delay(250)
+    hits = withContext(Dispatchers.IO) { dao.searchText(query) }
+  }
+  // Recent chats as launcher shortcuts and direct-share targets.
+  // Keyed on the top chats only, so a new message does not republish them.
+  val shortcutKey = remember(allRows) { allRows.filter { !it.gone && !it.archived && !it.readOnly }.take(4).map { it.id to it.title } }
+  LaunchedEffect(shortcutKey) { if (!archived) withContext(Dispatchers.IO) { ChatShortcuts.update(context, allRows) } }
 
   // Called inside runner.run (a nested run would be dropped by the busy guard).
   suspend fun showInvite(chatId: String, direct: Boolean) {
@@ -139,7 +189,7 @@ fun ChatListScreen(open: (NavKey) -> Unit) {
   Scaffold(
     containerColor = MaterialTheme.colorScheme.background,
     floatingActionButton = {
-      if (rows.isNotEmpty()) {
+      if (rows.isNotEmpty() && !archived) {
         ExtendedFloatingActionButton(
           onClick = { sheet = true },
           expanded = fabExpanded,
@@ -156,8 +206,9 @@ fun ChatListScreen(open: (NavKey) -> Unit) {
   ) { pad ->
     Column(Modifier.fillMaxSize().padding(bottom = pad.calculateBottomPadding())) {
       // Header
-      Column(Modifier.statusBarsPadding().padding(start = 20.dp, end = 8.dp, top = 12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+      if (archived) ScreenHeader("Archived", back, subtitle = "Kept out of your chat list. New messages don't bring them back.")
+      Column(Modifier.then(if (archived) Modifier else Modifier.statusBarsPadding()).padding(start = 20.dp, end = 8.dp, top = if (archived) 0.dp else 12.dp)) {
+        if (!archived) Row(verticalAlignment = Alignment.CenterVertically) {
           Text("Chats", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.weight(1f))
           IconButton(onClick = { scan() }) { Icon(LwIcons.Scan, "Scan QR") }
           IconButton(onClick = { open(SettingsKey) }) { Icon(LwIcons.Settings, "Settings") }
@@ -169,16 +220,21 @@ fun ChatListScreen(open: (NavKey) -> Unit) {
           }
         }
       }
-      if (rows.isNotEmpty()) {
-        SearchBox(query, { query = it }, Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
+      if (rows.isNotEmpty() && !archived) {
+        SearchBox(query, { query = it }, Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 6.dp))
+        if (query.isBlank()) FilterRow(filter, { filter = it }, rows)
       }
-      if (rows.isEmpty() && (status == SyncStatus.IDLE || status == SyncStatus.CONNECTING)) {
+      if (archived && rows.isEmpty()) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+          EmptyState("No archived chats", "Long-press a chat and choose Archive to tidy your list.")
+        }
+      } else if (rows.isEmpty() && archivedCount == 0 && (status == SyncStatus.IDLE || status == SyncStatus.CONNECTING)) {
         // First sync still running: placeholders instead of a misleading "no chats yet".
         val brush = com.linkwell.app.ui.components.shimmerBrush()
         Column(Modifier.padding(top = 8.dp)) {
           listOf(150, 110, 170, 90, 130).forEach { com.linkwell.app.ui.components.SkeletonChatRow(brush, it.dp) }
         }
-      } else if (rows.isEmpty()) {
+      } else if (rows.isEmpty() && archivedCount == 0) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
           EmptyState(
             "Start your first chat",
@@ -193,14 +249,33 @@ fun ChatListScreen(open: (NavKey) -> Unit) {
         }
       } else {
         LazyColumn(state = listState, contentPadding = PaddingValues(bottom = 96.dp), modifier = Modifier.fillMaxSize()) {
-          items(shown, key = { it.id }) { row ->
-            ChatRowItem(row, Modifier.animateItem()) { open(ChatKey(row.id)) }
+          if (!archived && archivedCount > 0 && query.isBlank()) item(key = "archived") {
+            ArchivedRow(archivedCount, Modifier.animateItem()) { open(ArchivedKey) }
           }
-          if (shown.isEmpty()) item {
+          items(shown, key = { it.id }) { row ->
+            ChatRowItem(row, Modifier.animateItem(), onLongClick = { rowActions = row }) { open(ChatKey(row.id)) }
+          }
+          if (shown.isEmpty() && hits.isEmpty()) item {
             Text(
-              "No chats match \"$query\"", color = MaterialTheme.colorScheme.onSurfaceVariant,
+              when {
+                query.isNotBlank() -> "Nothing matches \"$query\""
+                filter == Filter.UNREAD -> "You're all caught up"
+                else -> "No chats here yet"
+              },
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
               modifier = Modifier.fillMaxWidth().padding(32.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
+          }
+          if (hits.isNotEmpty()) {
+            item(key = "hits-header") {
+              Text(
+                "Messages", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(start = 20.dp, top = 16.dp, bottom = 4.dp),
+              )
+            }
+            items(hits, key = { "hit-" + it.localId }) { hit ->
+              SearchHitRow(hit, query) { open(ChatKey(hit.chatId, focus = hit.localId)) }
+            }
           }
         }
       }
@@ -254,6 +329,45 @@ fun ChatListScreen(open: (NavKey) -> Unit) {
     )
   }
 
+  rowActions?.let { row ->
+    val pinned = row.pinnedAt != null
+    ModalBottomSheet(onDismissRequest = { rowActions = null }, containerColor = MaterialTheme.colorScheme.surface) {
+      Column(Modifier.padding(bottom = 20.dp).navigationBarsPadding()) {
+        Row(Modifier.padding(horizontal = 24.dp).padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+          Avatar(row.title, 40.dp, icon = if (row.direct) null else LwIcons.Group)
+          Spacer(Modifier.width(12.dp))
+          Text(row.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        fun prefs(change: (com.linkwell.app.data.db.ChatPrefsEntity) -> com.linkwell.app.data.db.ChatPrefsEntity) {
+          rowActions = null
+          AppScope.launch { dao.updatePrefs(row.id, change) }
+        }
+        SheetAction(if (pinned) "Unpin" else "Pin to top", if (pinned) LwIcons.Pin else LwIcons.PinFill) {
+          prefs { it.copy(pinnedAt = if (pinned) null else System.currentTimeMillis()) }
+        }
+        if (row.unread > 0) SheetAction("Mark as read", LwIcons.MarkRead) {
+          rowActions = null
+          AppScope.launch { runCatching { session.engine.markRead(row.id) } }
+        }
+        SheetAction("Rename for me", LwIcons.Edit) { rowActions = null; renameRow = row }
+        SheetAction(if (row.archived) "Unarchive" else "Archive", if (row.archived) LwIcons.Unarchive else LwIcons.Archive) {
+          prefs { it.copy(archived = !row.archived, pinnedAt = null) }
+          if (!row.archived) scope.launch { snackbar.showSnackbar("Chat archived") }
+        }
+        SheetAction("Chat info", LwIcons.Info) { rowActions = null; open(ChatInfoKey(row.id)) }
+      }
+    }
+  }
+
+  renameRow?.let { row ->
+    TextInputDialog(
+      title = "Rename for me",
+      body = "Only you see this name, on this phone. Leave it empty to use \"${row.hubTitle}\" again.",
+      label = "Name", initial = row.customName.orEmpty(), icon = LwIcons.Edit, allowEmpty = true,
+      onDismiss = { renameRow = null },
+    ) { name -> AppScope.launch { dao.updatePrefs(row.id) { it.copy(customName = name.ifEmpty { null }) } } }
+  }
+
   joinPreview?.let { (link, preview) ->
     AlertDialog(
       onDismissRequest = { joinPreview = null },
@@ -304,19 +418,22 @@ private fun SearchBox(value: String, onChange: (String) -> Unit, modifier: Modif
   }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ChatRowItem(row: ChatRow, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun ChatRowItem(row: ChatRow, modifier: Modifier = Modifier, onLongClick: () -> Unit, onClick: () -> Unit) {
   val colors = MaterialTheme.colorScheme
   val unread = row.unread > 0
   val preview = when {
     row.gone -> "You no longer have access"
     row.lastBody == null && row.lastContent == null -> "No messages yet · say hi 👋"
+    !row.draft.isNullOrBlank() -> row.draft
     row.lastDeleted == true -> "Message deleted"
     row.lastContent == Content.LOCKED.name -> "Encrypted message"
+    row.lastContent == Content.SYSTEM.name -> row.lastBody.orEmpty()
     else -> (if (row.lastMine != true && !row.direct) "${row.lastSender}: " else "") + row.lastBody.orEmpty()
   }
   Row(
-    modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 10.dp),
+    modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(horizontal = 20.dp, vertical = 10.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
     Avatar(row.title, 54.dp, icon = if (row.direct) null else LwIcons.Group)
@@ -342,7 +459,10 @@ private fun ChatRowItem(row: ChatRow, modifier: Modifier = Modifier, onClick: ()
       }
       Spacer(Modifier.height(3.dp))
       Row(verticalAlignment = Alignment.CenterVertically) {
-        if (row.lastMine == true && row.lastDeleted != true) {
+        val hasDraft = !row.draft.isNullOrBlank() && !row.gone
+        if (hasDraft) {
+          Text("Draft: ", style = MaterialTheme.typography.bodyMedium, color = colors.error, fontWeight = FontWeight.Medium)
+        } else if (row.lastMine == true && row.lastDeleted != true && row.lastContent != Content.SYSTEM.name) {
           val read = row.lastCursor != null && row.lastCursor <= row.othersReadCursor
           val (icon, tint) = when (row.lastState) {
             SendState.SENDING.name -> LwIcons.Schedule to colors.onSurfaceVariant
@@ -358,6 +478,10 @@ private fun ChatRowItem(row: ChatRow, modifier: Modifier = Modifier, onClick: ()
           color = if (unread) colors.onSurface else colors.onSurfaceVariant,
           fontWeight = if (unread) FontWeight.Medium else FontWeight.Normal,
         )
+        if (row.pinnedAt != null) {
+          Spacer(Modifier.width(6.dp))
+          Icon(LwIcons.PinFill, "Pinned", Modifier.size(16.dp), tint = colors.onSurfaceVariant)
+        }
         if (unread) {
           Spacer(Modifier.width(8.dp))
           Box(
@@ -370,4 +494,72 @@ private fun ChatRowItem(row: ChatRow, modifier: Modifier = Modifier, onClick: ()
       }
     }
   }
+}
+
+@Composable
+private fun FilterRow(selected: Filter, onSelect: (Filter) -> Unit, rows: List<ChatRow>) {
+  Row(
+    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 6.dp),
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    Filter.entries.forEach { f ->
+      val count = when (f) { Filter.UNREAD -> rows.count { it.unread > 0 }; else -> 0 }
+      FilterChip(
+        selected = selected == f, onClick = { onSelect(f) },
+        label = { Text(if (count > 0) "${f.label} $count" else f.label) },
+        shape = CircleShape,
+        colors = FilterChipDefaults.filterChipColors(
+          selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+          selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        ),
+        border = null,
+      )
+    }
+  }
+}
+
+@Composable
+private fun ArchivedRow(count: Int, modifier: Modifier = Modifier, onClick: () -> Unit) {
+  Row(
+    modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 12.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Box(Modifier.size(54.dp), contentAlignment = Alignment.Center) {
+      Icon(LwIcons.Archive, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
+    }
+    Spacer(Modifier.width(14.dp))
+    Text("Archived", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+    Text(count.toString(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+  }
+}
+
+@Composable
+private fun SearchHitRow(hit: SearchHit, query: String, onClick: () -> Unit) {
+  val colors = MaterialTheme.colorScheme
+  Row(
+    Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 10.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Avatar(hit.chatTitle, 44.dp)
+    Spacer(Modifier.width(14.dp))
+    Column(Modifier.weight(1f)) {
+      Row {
+        Text(hit.chatTitle, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Text(shortTime(hit.createdAt), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+      }
+      Text(
+        com.linkwell.app.ui.components.richText(
+          (if (hit.mine) "You: " else "${hit.senderName}: ") + snippet(hit.body, query), query, colors.primary, colors.primaryContainer,
+        ),
+        style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis,
+      )
+    }
+  }
+}
+
+/** The part of [body] around the first match, so the match is visible in two lines. */
+internal fun snippet(body: String, query: String): String {
+  val i = body.indexOf(query.trim(), ignoreCase = true)
+  if (i < 40) return body
+  return "…" + body.substring(i - 30).trimStart()
 }

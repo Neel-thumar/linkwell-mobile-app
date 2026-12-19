@@ -28,7 +28,31 @@ data class ChatEntity(
   val readCursor: Long,
   val othersReadCursor: Long,
   val gone: Boolean,
+  // v2: group name from a `name` op (see core MessageApplier).
+  val sharedName: String? = null,
+  @androidx.room.ColumnInfo(defaultValue = "0") val nameCursor: Long = 0,
 )
+
+/**
+ * v2: this phone's own settings for a chat. Kept apart from [ChatEntity] on purpose:
+ * the sync engine rewrites chat rows from copies it read earlier, which would undo
+ * a setting changed meanwhile.
+ */
+@Entity(tableName = "chat_prefs")
+data class ChatPrefsEntity(
+  @androidx.room.PrimaryKey val chatId: String,
+  /** "Rename for me": shown instead of the chat's title, only on this phone. */
+  val customName: String? = null,
+  /** Pin time (epoch ms); null = not pinned. Newest pin first. */
+  val pinnedAt: Long? = null,
+  @androidx.room.ColumnInfo(defaultValue = "0") val archived: Boolean = false,
+  /** Unsent text in the composer. */
+  val draft: String? = null,
+)
+
+/** v2: starred messages (by local id, so unsent ones can be starred too). */
+@Entity(tableName = "starred", indices = [Index("chatId")])
+data class StarredEntity(@androidx.room.PrimaryKey val localId: String, val chatId: String, val starredAt: Long)
 
 @Entity(
   tableName = "messages",
@@ -71,10 +95,11 @@ data class PendingOpEntity(
 @Entity(tableName = "device_names")
 data class DeviceNameEntity(@androidx.room.PrimaryKey val deviceId: String, val name: String)
 
-/** One row of the chat list. */
+/** One row of the chat list. [title] already prefers this phone's custom name. */
 data class ChatRow(
   val id: String,
   val title: String,
+  val hubTitle: String,
   val direct: Boolean,
   val encrypted: Boolean,
   val gone: Boolean,
@@ -88,7 +113,27 @@ data class ChatRow(
   val lastCursor: Long?,
   val othersReadCursor: Long,
   val unread: Int,
+  val pinnedAt: Long?,
+  val archived: Boolean,
+  val draft: String?,
+  val customName: String?,
+  val readOnly: Boolean,
+  val type: String,
 )
+
+/** A message found by search, with its chat's name. */
+data class SearchHit(
+  val localId: String,
+  val chatId: String,
+  val chatTitle: String,
+  val senderName: String,
+  val mine: Boolean,
+  val body: String,
+  val createdAt: String,
+)
+
+/** Messages and space per chat, for the storage screen. */
+data class ChatUsage(val chatId: String, val title: String, val direct: Boolean, val messages: Int, val bytes: Long)
 
 private const val LAST = "FROM messages m WHERE m.chatId = c.id AND m.hidden = 0 ORDER BY COALESCE(m.cursor, 9223372036854775807) DESC, m.createdAt DESC LIMIT 1"
 
@@ -101,7 +146,7 @@ interface ChatDao {
   @Query("DELETE FROM chats WHERE id = :id") suspend fun deleteChat(id: String)
 
   @Query(
-    """SELECT c.id, c.title, c.direct, c.encrypted, c.gone,
+    """SELECT c.id, COALESCE(p.customName, c.title) AS title, c.title AS hubTitle, c.direct, c.encrypted, c.gone,
       (SELECT m.body $LAST) AS lastBody,
       (SELECT m.senderName $LAST) AS lastSender,
       (SELECT m.mine $LAST) AS lastMine,
@@ -111,15 +156,62 @@ interface ChatDao {
       (SELECT m.state $LAST) AS lastState,
       (SELECT m.cursor $LAST) AS lastCursor,
       c.othersReadCursor AS othersReadCursor,
-      (SELECT COUNT(*) FROM messages m WHERE m.chatId = c.id AND m.mine = 0 AND m.hidden = 0 AND m.cursor > c.readCursor) AS unread
-    FROM chats c ORDER BY c.gone ASC, COALESCE(lastAt, '') DESC, c.title""",
+      (SELECT COUNT(*) FROM messages m WHERE m.chatId = c.id AND m.mine = 0 AND m.hidden = 0 AND m.content != 'SYSTEM' AND m.cursor > c.readCursor) AS unread,
+      p.pinnedAt AS pinnedAt, COALESCE(p.archived, 0) AS archived, p.draft AS draft, p.customName AS customName,
+      c.readOnly AS readOnly, c.type AS type
+    FROM chats c LEFT JOIN chat_prefs p ON p.chatId = c.id
+    ORDER BY c.gone ASC, (p.pinnedAt IS NULL) ASC, p.pinnedAt DESC, COALESCE(lastAt, '') DESC, c.title""",
   )
   fun chatRows(): Flow<List<ChatRow>>
+
+  // Prefs (this phone only).
+  @Query("SELECT * FROM chat_prefs WHERE chatId = :chatId") suspend fun prefs(chatId: String): ChatPrefsEntity?
+  @Query("SELECT * FROM chat_prefs WHERE chatId = :chatId") fun prefsFlow(chatId: String): Flow<ChatPrefsEntity?>
+  @Upsert suspend fun upsertPrefs(prefs: ChatPrefsEntity)
+
+  // Search: plain LIKE over local history (small enough on a phone; FTS if it ever gets slow).
+  @Query(
+    """SELECT m.localId, m.chatId, COALESCE(p.customName, c.title) AS chatTitle, m.senderName, m.mine, m.body, m.createdAt
+    FROM messages m JOIN chats c ON c.id = m.chatId LEFT JOIN chat_prefs p ON p.chatId = m.chatId
+    WHERE m.hidden = 0 AND m.deleted = 0 AND m.content = 'TEXT' AND m.body LIKE '%' || :q || '%' ESCAPE '!'
+    ORDER BY m.createdAt DESC LIMIT 100""",
+  )
+  suspend fun search(q: String): List<SearchHit>
+
+  // Starred.
+  @Upsert suspend fun star(s: StarredEntity)
+  @Query("DELETE FROM starred WHERE localId = :localId") suspend fun unstar(localId: String)
+  @Query("SELECT localId FROM starred WHERE chatId = :chatId") fun starredIds(chatId: String): Flow<List<String>>
+  @Query(
+    """SELECT m.localId, m.chatId, COALESCE(p.customName, c.title) AS chatTitle, m.senderName, m.mine, COALESCE(m.body, '') AS body, m.createdAt
+    FROM starred s JOIN messages m ON m.localId = s.localId JOIN chats c ON c.id = m.chatId LEFT JOIN chat_prefs p ON p.chatId = m.chatId
+    WHERE m.hidden = 0 AND m.deleted = 0 AND (:chatId IS NULL OR m.chatId = :chatId)
+    ORDER BY s.starredAt DESC""",
+  )
+  fun starred(chatId: String?): Flow<List<SearchHit>>
+
+  // Storage.
+  @Query(
+    """SELECT c.id AS chatId, COALESCE(p.customName, c.title) AS title, c.direct,
+      (SELECT COUNT(*) FROM messages m WHERE m.chatId = c.id) AS messages,
+      (SELECT COALESCE(SUM(LENGTH(COALESCE(m.body, '')) + LENGTH(COALESCE(m.raw, '')) + 120), 0) FROM messages m WHERE m.chatId = c.id) AS bytes
+    FROM chats c LEFT JOIN chat_prefs p ON p.chatId = c.id ORDER BY bytes DESC""",
+  )
+  fun usage(): Flow<List<ChatUsage>>
+  @Query("SELECT COUNT(*) FROM messages WHERE chatId = :chatId AND hidden = 0") fun messageCount(chatId: String): Flow<Int>
+  @Query("DELETE FROM reactions WHERE chatId = :chatId") suspend fun deleteReactions(chatId: String)
+  @Query("DELETE FROM starred WHERE chatId = :chatId") suspend fun deleteStarred(chatId: String)
+  @Query("DELETE FROM pending_ops WHERE chatId = :chatId") suspend fun deletePendingOpsOf(chatId: String)
+  /** Everything stored for one chat, oldest first (for export). */
+  @Query("SELECT * FROM messages WHERE chatId = :chatId AND hidden = 0 ORDER BY COALESCE(cursor, 9223372036854775807), createdAt")
+  suspend fun allMessages(chatId: String): List<MessageEntity>
 
   @Query("SELECT * FROM messages WHERE serverId = :serverId") suspend fun message(serverId: String): MessageEntity?
   @Query("SELECT * FROM messages WHERE localId = :localId") suspend fun messageByLocalId(localId: String): MessageEntity?
   @Upsert suspend fun upsertMessage(message: MessageEntity)
   @Query("SELECT * FROM messages WHERE chatId = :chatId AND content = 'LOCKED' AND hidden = 0") suspend fun locked(chatId: String): List<MessageEntity>
+  @Query("SELECT senderName FROM messages WHERE chatId = :chatId AND mine = 0 AND content = 'TEXT' ORDER BY COALESCE(cursor, 0) DESC LIMIT 1")
+  suspend fun otherSenderName(chatId: String): String?
   @Query("SELECT * FROM messages WHERE chatId = :chatId AND hidden = 0 ORDER BY COALESCE(cursor, 9223372036854775807), createdAt")
   fun messagesFlow(chatId: String): Flow<List<MessageEntity>>
   @Query("DELETE FROM messages WHERE chatId = :chatId") suspend fun deleteMessages(chatId: String)
@@ -137,9 +229,14 @@ interface ChatDao {
 }
 
 @Database(
-  entities = [ChatEntity::class, MessageEntity::class, ReactionEntity::class, PendingOpEntity::class, DeviceNameEntity::class],
-  version = 1,
+  entities = [
+    ChatEntity::class, MessageEntity::class, ReactionEntity::class, PendingOpEntity::class, DeviceNameEntity::class,
+    ChatPrefsEntity::class, StarredEntity::class,
+  ],
+  version = 2,
   exportSchema = true,
+  // v2 only adds tables and columns with defaults, so Room writes the migration.
+  autoMigrations = [androidx.room.AutoMigration(from = 1, to = 2)],
 )
 abstract class AppDatabase : RoomDatabase() {
   abstract fun chats(): ChatDao
@@ -149,3 +246,14 @@ abstract class AppDatabase : RoomDatabase() {
       Room.databaseBuilder(context, AppDatabase::class.java, "linkwell.db").build()
   }
 }
+
+/** Searches message text; [query] is matched literally (no SQL wildcards). */
+suspend fun ChatDao.searchText(query: String): List<SearchHit> {
+  val q = query.trim()
+  if (q.isEmpty()) return emptyList()
+  return search(q.replace("!", "!!").replace("%", "!%").replace("_", "!_"))
+}
+
+/** Updates this phone's settings for a chat (creates the row if needed). */
+suspend fun ChatDao.updatePrefs(chatId: String, change: (ChatPrefsEntity) -> ChatPrefsEntity) =
+  upsertPrefs(change(prefs(chatId) ?: ChatPrefsEntity(chatId)))

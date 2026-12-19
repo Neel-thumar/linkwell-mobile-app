@@ -1,6 +1,7 @@
 package com.linkwell.app.ui.chat
 
 import android.content.ClipData
+import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
@@ -35,6 +36,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -76,15 +78,22 @@ import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavKey
+import com.linkwell.app.ChatInfoKey
 import com.linkwell.app.QrKey
+import com.linkwell.app.ShareKey
+import com.linkwell.app.StarredKey
 import com.linkwell.app.app
+import com.linkwell.app.data.db.StarredEntity
 import com.linkwell.app.data.db.toModel
+import com.linkwell.app.data.db.updatePrefs
+import com.linkwell.app.ui.components.SheetAction
 import com.linkwell.app.ui.common.AppScope
 import com.linkwell.app.ui.common.friendlyError
 import com.linkwell.app.ui.common.rememberRunner
@@ -100,6 +109,7 @@ import com.linkwell.core.chat.SendState
 import com.linkwell.core.chat.format
 import com.linkwell.core.hub.MemberDto
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -109,7 +119,7 @@ private val QUICK_REACTIONS = listOf("👍", "❤️", "😂", "😮", "😢", "
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChatScreen(chatId: String, open: (NavKey) -> Unit, back: () -> Unit) {
+fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, back: () -> Unit) {
   val context = LocalContext.current
   val container = context.app.container
   val session = container.session.collectAsStateWithLifecycle().value ?: return
@@ -117,6 +127,9 @@ fun ChatScreen(chatId: String, open: (NavKey) -> Unit, back: () -> Unit) {
   val chat by remember(chatId) { dao.chatFlow(chatId).map { it?.toModel() } }.collectAsStateWithLifecycle(null)
   val messages by remember(chatId) { dao.messagesFlow(chatId).map { l -> l.map { it.toModel() } } }.collectAsStateWithLifecycle(emptyList())
   val reactions by remember(chatId) { dao.reactionsFlow(chatId) }.collectAsStateWithLifecycle(emptyList())
+  val prefs by remember(chatId) { dao.prefsFlow(chatId) }.collectAsStateWithLifecycle(null)
+  val starredIds by remember(chatId) { dao.starredIds(chatId).map { it.toSet() } }.collectAsStateWithLifecycle(emptySet())
+  val enterSends by container.prefs.enterSends.collectAsStateWithLifecycle()
   val snackbar = remember { SnackbarHostState() }
   val runner = rememberRunner(snackbar)
   val clipboard = LocalClipboard.current
@@ -130,9 +143,14 @@ fun ChatScreen(chatId: String, open: (NavKey) -> Unit, back: () -> Unit) {
   var actionsFor by remember { mutableStateOf<ChatMessage?>(null) }
   var menu by remember { mutableStateOf(false) }
   var members by remember { mutableStateOf<List<MemberDto>?>(null) }
-  var showMembers by remember { mutableStateOf(false) }
-  var confirmLeave by remember { mutableStateOf(false) }
-  val focus = remember { FocusRequester() }
+  var draftLoaded by remember { mutableStateOf(false) }
+  // In-chat search: matches are local ids, newest first; [hitIndex] is the one on screen.
+  var searching by remember { mutableStateOf(false) }
+  var searchQuery by remember { mutableStateOf("") }
+  var hitIndex by remember { mutableStateOf(0) }
+  // Message flashed after jumping to it (search, starred, reply quote).
+  var flashId by remember { mutableStateOf<String?>(null) }
+  val inputFocus = remember { FocusRequester() }
 
   // This chat is "open": polled every 5 s and marked read (see ForegroundSync).
   DisposableEffect(chatId) {
@@ -142,13 +160,47 @@ fun ChatScreen(chatId: String, open: (NavKey) -> Unit, back: () -> Unit) {
   }
   LaunchedEffect(chat?.encrypted) { hasKey = chat?.encrypted != true || container.keys.key(chatId) != null }
   LaunchedEffect(chatId) { members = runCatching { withContext(Dispatchers.IO) { session.hub.members(chatId) } }.getOrNull() }
-  LaunchedEffect(replyTo, editing) { if (replyTo != null || editing != null) runCatching { focus.requestFocus() } }
+  LaunchedEffect(replyTo, editing) { if (replyTo != null || editing != null) runCatching { inputFocus.requestFocus() } }
+  // Drafts are kept per chat (also filled by "share to LinkWell" and forward).
+  LaunchedEffect(chatId) {
+    draft = withContext(Dispatchers.IO) { dao.prefs(chatId)?.draft }.orEmpty()
+    draftLoaded = true
+  }
+  LaunchedEffect(draft, draftLoaded) {
+    if (!draftLoaded || editing != null) return@LaunchedEffect
+    delay(400)
+    withContext(Dispatchers.IO) { dao.updatePrefs(chatId) { it.copy(draft = draft.ifBlank { null }) } }
+  }
 
   val byServerId = remember(messages) { messages.filter { it.serverId != null }.associateBy { it.serverId!! } }
   val reactionsByMsg = remember(reactions) { reactions.groupBy { it.messageId } }
   val items = remember(messages) { buildChatItems(messages).asReversed() }
   val listState = rememberLazyListState()
   val atBottom by remember { derivedStateOf { listState.firstVisibleItemIndex <= 1 } }
+  val hits = remember(items, searchQuery) {
+    val q = searchQuery.trim()
+    if (q.isEmpty()) emptyList()
+    else items.filterIsInstance<ChatItem.Msg>()
+      .filter { !it.m.deleted && it.m.content == Content.TEXT && it.m.body?.contains(q, ignoreCase = true) == true }
+      .map { it.m.localId }
+  }
+  fun scrollTo(localId: String) {
+    val index = items.indexOfFirst { it.key == localId }
+    if (index >= 0) scope.launch { listState.animateScrollToItem(index, scrollOffset = -200) }
+  }
+  LaunchedEffect(hits, hitIndex) { hits.getOrNull(hitIndex)?.let { scrollTo(it) } }
+  // Opened from search or starred: jump to that message once it is loaded, and flash it.
+  var focusDone by remember { mutableStateOf(focus == null) }
+  LaunchedEffect(items.size) {
+    if (focusDone || focus == null) return@LaunchedEffect
+    if (items.any { it.key == focus }) {
+      focusDone = true
+      scrollTo(focus)
+      flashId = focus
+      delay(1600)
+      flashId = null
+    }
+  }
 
   // Load older history from the hub when scrolled to the top.
   LaunchedEffect(listState, chatId) {
@@ -163,16 +215,19 @@ fun ChatScreen(chatId: String, open: (NavKey) -> Unit, back: () -> Unit) {
   // Follow new messages only when already at the bottom (or when I sent one).
   LaunchedEffect(messages.lastOrNull()?.localId) {
     val newest = messages.lastOrNull() ?: return@LaunchedEffect
-    if (atBottom || newest.mine) listState.animateScrollToItem(0)
+    if (!searching && focusDone && (atBottom || newest.mine)) listState.animateScrollToItem(0)
   }
 
   val c = chat
   val protocol = c?.format?.supportsProtocol == true
   val canWrite = c != null && !c.gone && !c.readOnly && hasKey
   val group = c?.direct == false
+  val title = prefs?.customName ?: c?.title.orEmpty()
+  val waiting = c != null && session.engine.waitingForOther(c)
   val subtitle = when {
     c == null -> ""
     c.gone -> "You no longer have access"
+    waiting -> "Waiting for someone to scan your code"
     c.encrypted && !hasKey -> "Key missing · scan this chat's QR again"
     group && members != null -> members!!.joinToString(", ") { it.username }
     c.encrypted -> "End-to-end encrypted"
@@ -184,18 +239,29 @@ fun ChatScreen(chatId: String, open: (NavKey) -> Unit, back: () -> Unit) {
     containerColor = lw.chatBackground,
     topBar = {
       Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 1.dp) {
+        if (searching) {
+          SearchBar(
+            query = searchQuery, onQuery = { searchQuery = it; hitIndex = 0 },
+            position = if (hits.isEmpty()) null else hitIndex + 1 to hits.size,
+            // hits are oldest-first in reversed items, so index 0 is the newest match.
+            onOlder = { if (hits.isNotEmpty()) hitIndex = (hitIndex + 1) % hits.size },
+            onNewer = { if (hits.isNotEmpty()) hitIndex = (hitIndex - 1 + hits.size) % hits.size },
+            onClose = { searching = false; searchQuery = "" },
+          )
+          return@Surface
+        }
         Row(Modifier.statusBarsPadding().fillMaxWidth().height(64.dp).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
           IconButton(onClick = back) { Icon(LwIcons.ArrowBack, "Back") }
           Row(
-            Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable { showMembers = true }.padding(vertical = 6.dp, horizontal = 2.dp),
+            Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable { open(ChatInfoKey(chatId)) }.padding(vertical = 6.dp, horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
           ) {
-            Avatar(c?.title.orEmpty(), 40.dp, icon = if (group) LwIcons.Group else null)
+            Avatar(title, 40.dp, icon = if (group) LwIcons.Group else null)
             Spacer(Modifier.width(12.dp))
             Column {
-              Text(c?.title.orEmpty(), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+              Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
               Row(verticalAlignment = Alignment.CenterVertically) {
-                if (c?.encrypted == true && hasKey && !group) {
+                if (c?.encrypted == true && hasKey && !group && !waiting) {
                   Icon(LwIcons.Lock, null, Modifier.size(11.dp), tint = MaterialTheme.colorScheme.primary)
                   Spacer(Modifier.width(4.dp))
                 }
@@ -203,6 +269,7 @@ fun ChatScreen(chatId: String, open: (NavKey) -> Unit, back: () -> Unit) {
               }
             }
           }
+          IconButton(onClick = { searching = true }) { Icon(LwIcons.Search, "Search in chat") }
           Box {
             IconButton(onClick = { menu = true }) { Icon(LwIcons.More, "More") }
             DropdownMenu(menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(16.dp)) {
@@ -213,22 +280,16 @@ fun ChatScreen(chatId: String, open: (NavKey) -> Unit, back: () -> Unit) {
                     val qr = session.flows.inviteQr(c)
                     withContext(Dispatchers.Main) {
                       open(QrKey(
-                        if (c.direct) "Scan to chat" else c.title,
+                        if (c.direct) "Scan to chat" else title,
                         if (c.direct) "Works once, valid for 7 days." else "Anyone who scans this joins the group for 7 days.",
-                        qr, avatarName = c.title, group = !c.direct,
+                        qr, avatarName = if (c.direct) session.identity.username else title, group = !c.direct,
                       ))
                     }
                   }
                 })
               }
-              DropdownMenuItem(text = { Text("Members") }, leadingIcon = { Icon(LwIcons.Group, null, Modifier.size(20.dp)) }, onClick = { menu = false; showMembers = true })
-              if (session.identity.canManage) {
-                DropdownMenuItem(
-                  text = { Text("Leave chat", color = lw.danger) },
-                  leadingIcon = { Icon(LwIcons.Logout, null, Modifier.size(20.dp), tint = lw.danger) },
-                  onClick = { menu = false; confirmLeave = true },
-                )
-              }
+              DropdownMenuItem(text = { Text("Chat info") }, leadingIcon = { Icon(LwIcons.Info, null, Modifier.size(20.dp)) }, onClick = { menu = false; open(ChatInfoKey(chatId)) })
+              DropdownMenuItem(text = { Text("Starred messages") }, leadingIcon = { Icon(LwIcons.Star, null, Modifier.size(20.dp)) }, onClick = { menu = false; open(StarredKey(chatId)) })
             }
           }
         }
@@ -247,11 +308,17 @@ fun ChatScreen(chatId: String, open: (NavKey) -> Unit, back: () -> Unit) {
           items(items, key = { it.key }, contentType = { it::class }) { item ->
             when (item) {
               is ChatItem.Day -> DayChip(item.label)
-              is ChatItem.Msg -> {
+              is ChatItem.Msg -> if (item.m.content == Content.SYSTEM) {
+                SystemNote(item.m.body.orEmpty())
+              } else {
                 val m = item.m
                 Box(Modifier.animateItem()) {
                   MessageRow(
                     item = item, group = group,
+                    highlight = searchQuery.takeIf { searching },
+                    starred = m.localId in starredIds,
+                    flash = flashId == m.localId || (searching && hits.getOrNull(hitIndex) == m.localId),
+                    onQuoteTap = { m.replyTo?.let { r -> byServerId[r] }?.let { q -> scrollTo(q.localId); scope.launch { flashId = q.localId; delay(1600); flashId = null } } },
                     replied = m.replyTo?.let { byServerId[it] },
                     reactions = m.serverId?.let { reactionsByMsg[it] }.orEmpty(),
                     read = m.mine && m.cursor != null && c != null && m.cursor!! <= c.othersReadCursor,
@@ -277,13 +344,14 @@ fun ChatScreen(chatId: String, open: (NavKey) -> Unit, back: () -> Unit) {
           else -> ""
         },
         draft = draft, onDraft = { draft = it },
-        replyTo = replyTo, editing = editing, focus = focus,
+        replyTo = replyTo, editing = editing, focus = inputFocus, enterSends = enterSends,
         onCancel = { if (editing != null) draft = ""; replyTo = null; editing = null },
         onSend = {
           val text = draft.trim()
           val edit = editing; val reply = replyTo
           draft = ""; replyTo = null; editing = null
           AppScope.launch {
+            dao.updatePrefs(chatId) { it.copy(draft = null) }
             runCatching {
               if (edit != null) session.engine.edit(edit, text) else session.engine.send(chatId, text, reply?.serverId)
             }.onFailure { e -> withContext(Dispatchers.Main) { snackbar.showSnackbar(friendlyError(e)) } }
@@ -321,9 +389,21 @@ fun ChatScreen(chatId: String, open: (NavKey) -> Unit, back: () -> Unit) {
           Spacer(Modifier.height(10.dp))
         }
         if (canWrite && m.serverId != null) SheetAction("Reply", LwIcons.Reply) { actionsFor = null; replyTo = m; editing = null }
-        if (m.body != null && m.content == Content.TEXT) SheetAction("Copy text", LwIcons.Copy) {
+        val isStarred = m.localId in starredIds
+        SheetAction(if (isStarred) "Unstar" else "Star", if (isStarred) LwIcons.StarFill else LwIcons.Star) {
           actionsFor = null
-          scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("message", m.body))) }
+          AppScope.launch { if (isStarred) dao.unstar(m.localId) else dao.star(StarredEntity(m.localId, chatId, System.currentTimeMillis())) }
+        }
+        if (m.body != null && m.content == Content.TEXT) {
+          SheetAction("Copy text", LwIcons.Copy) {
+            actionsFor = null
+            scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("message", m.body))) }
+          }
+          SheetAction("Forward", LwIcons.Forward) { actionsFor = null; open(ShareKey(m.body!!, "Forward to…")) }
+          SheetAction("Share", LwIcons.Share) {
+            actionsFor = null
+            context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, m.body), null))
+          }
         }
         if (m.mine && protocol && canWrite && m.serverId != null && m.content == Content.TEXT) {
           SheetAction("Edit", LwIcons.Edit) { actionsFor = null; editing = m; replyTo = null; draft = m.body.orEmpty() }
@@ -334,48 +414,6 @@ fun ChatScreen(chatId: String, open: (NavKey) -> Unit, back: () -> Unit) {
     }
   }
 
-  if (showMembers) {
-    ModalBottomSheet(onDismissRequest = { showMembers = false }, containerColor = MaterialTheme.colorScheme.surface) {
-      Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 28.dp).navigationBarsPadding()) {
-        Text(if (group) "Members" else "Chat info", style = MaterialTheme.typography.titleLarge)
-        Spacer(Modifier.height(4.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          Icon(LwIcons.Lock, null, Modifier.size(12.dp), tint = MaterialTheme.colorScheme.primary)
-          Text(
-            if (c?.encrypted == true) "  End-to-end encrypted · keys shared only by QR" else "  Not encrypted",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
-        Spacer(Modifier.height(16.dp))
-        val list = members
-        if (list == null) Text("Loading…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        else list.forEach { mem ->
-          Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Avatar(mem.username, 40.dp)
-            Spacer(Modifier.width(12.dp))
-            Text(mem.username + if (mem.username == session.identity.username) " (you)" else "", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-            if (mem.role != "member") Text(mem.role, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-          }
-        }
-      }
-    }
-  }
-
-  if (confirmLeave) {
-    AlertDialog(
-      onDismissRequest = { confirmLeave = false },
-      shape = RoundedCornerShape(28.dp),
-      title = { Text("Leave chat?") },
-      text = { Text("You'll stop getting messages. Your copy of the history stays on this phone.") },
-      confirmButton = {
-        TextButton(onClick = {
-          confirmLeave = false
-          runner.run(onDone = back) { session.flows.leave(chatId); session.engine.refreshChats() }
-        }) { Text("Leave", color = lw.danger) }
-      },
-      dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text("Cancel") } },
-    )
-  }
 }
 
 /** Small round button that appears when scrolled up; jumps to the newest message. */
@@ -390,18 +428,6 @@ private fun JumpToLatest(visible: Boolean, modifier: Modifier, onClick: () -> Un
 }
 
 @Composable
-private fun SheetAction(label: String, icon: Painter, tint: Color = MaterialTheme.colorScheme.onSurface, onClick: () -> Unit) {
-  Row(
-    Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 24.dp, vertical = 15.dp),
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    Icon(icon, null, Modifier.size(22.dp), tint = tint)
-    Spacer(Modifier.width(18.dp))
-    Text(label, style = MaterialTheme.typography.bodyLarge, color = tint)
-  }
-}
-
-@Composable
 private fun Composer(
   enabled: Boolean,
   disabledText: String,
@@ -410,6 +436,7 @@ private fun Composer(
   replyTo: ChatMessage?,
   editing: ChatMessage?,
   focus: FocusRequester,
+  enterSends: Boolean,
   onCancel: () -> Unit,
   onSend: () -> Unit,
 ) {
@@ -454,7 +481,11 @@ private fun Composer(
             value = field, onValueChange = { field = it; onDraft(it.text.take(4000)) },
             textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
             cursorBrush = SolidColor(colors.primary), maxLines = 6,
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+            keyboardOptions = KeyboardOptions(
+              capitalization = KeyboardCapitalization.Sentences,
+              imeAction = if (enterSends) ImeAction.Send else ImeAction.Default,
+            ),
+            keyboardActions = KeyboardActions(onSend = { if (draft.isNotBlank()) onSend() }),
             modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("composer"),
           )
         }
@@ -474,5 +505,55 @@ private fun Composer(
         }
       }
     }
+  }
+}
+
+/** Centered note for events (group renamed). */
+@Composable
+private fun SystemNote(text: String) {
+  Box(Modifier.fillMaxWidth().padding(vertical = 8.dp, horizontal = 24.dp), contentAlignment = Alignment.Center) {
+    Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)) {
+      Text(
+        text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+      )
+    }
+  }
+}
+
+/** Search field that replaces the top bar while searching in the chat. */
+@Composable
+private fun SearchBar(
+  query: String,
+  onQuery: (String) -> Unit,
+  position: Pair<Int, Int>?,
+  onOlder: () -> Unit,
+  onNewer: () -> Unit,
+  onClose: () -> Unit,
+) {
+  val requester = remember { FocusRequester() }
+  LaunchedEffect(Unit) { runCatching { requester.requestFocus() } }
+  val colors = MaterialTheme.colorScheme
+  Row(Modifier.statusBarsPadding().fillMaxWidth().height(64.dp).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    IconButton(onClick = onClose) { Icon(LwIcons.ArrowBack, "Close search") }
+    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+      if (query.isEmpty()) Text("Search this chat", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+      BasicTextField(
+        query, onQuery, singleLine = true,
+        textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
+        cursorBrush = SolidColor(colors.primary),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { onOlder() }),
+        modifier = Modifier.fillMaxWidth().focusRequester(requester).testTag("chatSearch"),
+      )
+    }
+    if (query.isNotBlank()) {
+      Text(
+        position?.let { "${it.first} of ${it.second}" } ?: "No results",
+        style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp),
+      )
+    }
+    IconButton(onClick = onOlder, enabled = position != null) { Icon(LwIcons.ArrowUp, "Older match") }
+    IconButton(onClick = onNewer, enabled = position != null) { Icon(LwIcons.ArrowDown, "Newer match") }
   }
 }

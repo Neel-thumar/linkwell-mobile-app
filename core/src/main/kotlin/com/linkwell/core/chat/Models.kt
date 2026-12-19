@@ -25,6 +25,10 @@ data class Chat(
   val othersReadCursor: Long = 0,
   /** The hub no longer lists this chat for our device (left, removed, disabled). */
   val gone: Boolean = false,
+  /** Group name set by a member with a `name` op (shown instead of the hub channel name). */
+  val sharedName: String? = null,
+  /** Hub cursor of the `name` op that set [sharedName]; a newer op wins. */
+  val nameCursor: Long = 0,
 ) {
   companion object {
     /** Name prefix for one-to-one chats, so every device can tell them apart. */
@@ -43,7 +47,8 @@ data class Chat(
   }
 }
 
-enum class Content { TEXT, LOCKED, TOO_NEW, OTHER }
+/** SYSTEM: an event shown as a centered note (group renamed), [ChatMessage.body] is its text. */
+enum class Content { TEXT, LOCKED, TOO_NEW, OTHER, SYSTEM }
 
 enum class SendState { SENDING, SENT, FAILED }
 

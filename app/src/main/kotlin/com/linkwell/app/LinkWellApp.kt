@@ -9,11 +9,14 @@ class LinkWellApp : Application() {
     private set
   lateinit var sync: ForegroundSync
     private set
+  lateinit var lock: com.linkwell.app.ui.lock.AppLock
+    private set
 
   override fun onCreate() {
     super.onCreate()
     container = AppContainer(this)
     sync = ForegroundSync(container).also { it.install() }
+    lock = com.linkwell.app.ui.lock.AppLock(container.prefs).also { it.install() }
   }
 }
 

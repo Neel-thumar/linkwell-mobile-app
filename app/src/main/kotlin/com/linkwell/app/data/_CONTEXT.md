@@ -1,9 +1,9 @@
 # app/.../data
 > Context note. Follows the Context Notes Protocol: read `AGENTS.md` in the project root before editing this file or the code it describes.
 
-Purpose: Secrets on the phone.
+Purpose: Secrets and app settings on the phone.
 Connects to: [app package](../_CONTEXT.md), [db](./db/_CONTEXT.md), [accounts topic](../../../../../../../../_context/accounts-and-devices.md).
-Verified: 2026-12-18
+Verified: 2026-12-19
 
 ## Files
 ### [SecureStore.kt](./SecureStore.kt)
@@ -12,3 +12,7 @@ Verified: 2026-12-18
 ### [SecureRepos.kt](./SecureRepos.kt)
 - Does: `IdentityRepository` (load/save `Identity`: server, deviceId, deviceName, token, username, appToken, password), `SecureChatKeys` (core `ChatKeys`, entries `chatkey:<chatId>`).
 - Careful: saving an identity with an app token writes `password` as null, which deletes a stored password.
+### [AppPrefs.kt](./AppPrefs.kt)
+- Does: plain SharedPreferences `app_prefs` as StateFlows: `theme` (SYSTEM/LIGHT/DARK), `appLock`, `lockAfter`, `secureScreen`, `enterSends`.
+- Used by: [MainActivity](../MainActivity.kt), [AppLock](../ui/lock/AppLock.kt), [SettingsScreen](../ui/settings/SettingsScreen.kt), [ChatScreen](../ui/chat/ChatScreen.kt).
+- Careful: kept on sign-out on purpose (phone settings, not account data). Not secret; never put tokens here.

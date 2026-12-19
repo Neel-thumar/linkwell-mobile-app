@@ -28,6 +28,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.foundation.clickable
+import com.linkwell.app.ui.components.richText
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -84,6 +87,11 @@ fun MessageRow(
   onReply: () -> Unit,
   onLongPress: () -> Unit,
   onTap: () -> Unit,
+  highlight: String? = null,
+  starred: Boolean = false,
+  /** Briefly marks this message (after jumping to it). */
+  flash: Boolean = false,
+  onQuoteTap: () -> Unit = {},
 ) {
   val m = item.m
   val lw = LinkWellTheme.colors
@@ -93,6 +101,7 @@ fun MessageRow(
   val offset = remember { Animatable(0f) }
   val threshold = with(LocalDensity.current) { 64.dp.toPx() }
   val senderColor = SenderColors[stableIndex(m.senderDeviceId, SenderColors.size)]
+  val flashAlpha by androidx.compose.animation.core.animateFloatAsState(if (flash) 1f else 0f, androidx.compose.animation.core.tween(400), label = "flash")
 
   val r = 20.dp; val tight = 6.dp
   val shape = if (m.mine) RoundedCornerShape(r, if (item.first) r else tight, if (item.last) 4.dp else tight, r)
@@ -100,6 +109,7 @@ fun MessageRow(
 
   Box(
     Modifier.fillMaxWidth().padding(top = if (item.first) 6.dp else 1.5.dp)
+      .background(colors.primary.copy(alpha = 0.14f * flashAlpha), RoundedCornerShape(12.dp))
       .pointerInput(m.localId, canReply) {
         if (!canReply) return@pointerInput
         var fired = false
@@ -151,7 +161,7 @@ fun MessageRow(
           if (group && !m.mine && item.first) {
             Text(m.senderName, style = MaterialTheme.typography.labelLarge, color = senderColor, modifier = Modifier.padding(bottom = 2.dp))
           }
-          if (m.replyTo != null && !m.deleted) ReplyQuote(replied, m.mine, senderColor)
+          if (m.replyTo != null && !m.deleted) Box(Modifier.clickable(enabled = replied != null, onClick = onQuoteTap)) { ReplyQuote(replied, m.mine, senderColor) }
           val body: String
           var italic = false
           when {
@@ -160,14 +170,20 @@ fun MessageRow(
             m.content == Content.TOO_NEW -> { body = "Update LinkWell to see this message."; italic = true }
             else -> body = m.body.orEmpty()
           }
+          val linkColor = if (m.mine) Color.White else colors.primary
+          val hl = if (m.mine) Color.White.copy(alpha = 0.32f) else colors.primaryContainer
           Text(
-            body,
+            if (italic || m.content != Content.TEXT) androidx.compose.ui.text.AnnotatedString(body) else richText(body, highlight, linkColor, hl),
             style = if (m.content == Content.OTHER) MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
             else MaterialTheme.typography.bodyLarge,
             color = if (italic) meta else textColor,
             fontStyle = if (italic) FontStyle.Italic else FontStyle.Normal,
           )
           Row(Modifier.align(Alignment.End).padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (starred) {
+              Icon(LwIcons.StarFill, "Starred", Modifier.size(12.dp), tint = meta)
+              Spacer(Modifier.width(3.dp))
+            }
             if (m.edited && !m.deleted) Text("edited · ", style = MaterialTheme.typography.labelSmall, color = meta)
             Text(clockTime(m.createdAt), style = MaterialTheme.typography.labelSmall, color = meta)
             if (m.mine && !m.deleted) {

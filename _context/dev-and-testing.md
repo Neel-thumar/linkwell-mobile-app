@@ -2,7 +2,7 @@
 > Context note. Follows the Context Notes Protocol: read `AGENTS.md` in the project root before editing this file or the code it describes.
 
 Summary: How to build, test and run the app against the local hub on this laptop (7 GB RAM: run one heavy thing at a time).
-Verified: 2026-12-18
+Verified: 2026-12-19
 
 ## How it works
 1. Local hub (parent project): `cd /home/neel/commut && PATH=~/.nvm/versions/node/v24.24.0/bin:$PATH pnpm dev` (API on http://127.0.0.1:3000; Postgres runs in Docker). Health: `curl http://127.0.0.1:3000/api/v1/ready`.
@@ -21,7 +21,9 @@ Verified: 2026-12-18
 - Two agents building at once share Gradle locks; a run can wait minutes and log "Could not close incremental caches" without failing.
 - Gradle daemons are capped in `gradle.properties` for memory. Stop them with `./gradlew --stop` before starting the emulator if RAM is short.
 - QR scanning needs Google Play services (the emulator's google_apis image has them) and a camera. On the emulator, test joins by putting the QR text through the same code path, or use a real phone.
-- The owner offered their phone for testing: ask them to connect it when real-camera or real-device tests are needed.
+- The owner offered their phone for testing: ask them to connect it when real-camera or real-device tests are needed. Their phone also has the release app (production, real account): never touch `com.linkwell.app`, only `.debug`.
+- Testing a database migration: build the previous version in a git worktree (`git worktree add <scratch>/v1 <old commit>`, copy `local.properties`), install its debug APK, sign in and make data, then `adb install -r` the new one. Remove the worktree afterwards.
+- OPPO phones show an "install finished" screen over the app after `adb install`; press BACK first. `adb shell input text` breaks on `(`; use `%s` for spaces. Select all in a field: `adb shell input keycombination KEYCODE_CTRL_LEFT KEYCODE_A`.
 
 ## Related
 - [sync](./sync.md), [QR links](./qr-links.md)

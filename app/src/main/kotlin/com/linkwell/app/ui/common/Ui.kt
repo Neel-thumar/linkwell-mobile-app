@@ -74,3 +74,6 @@ fun shortTime(iso: String?): String {
 
 fun clockTime(iso: String): String =
   runCatching { Instant.parse(iso).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm")) }.getOrDefault("")
+
+/** "1 message", "3 messages". */
+fun plural(n: Int, word: String): String = "$n $word" + if (n == 1) "" else "s"

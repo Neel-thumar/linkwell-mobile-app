@@ -1,15 +1,26 @@
 package com.linkwell.app
 
+import android.content.Intent
+import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.linkwell.app.data.ThemeMode
 import com.linkwell.app.ui.intro.IntroGate
+import com.linkwell.app.ui.lock.LockGate
+import com.linkwell.app.ui.share.ChatShortcuts
 import com.linkwell.app.ui.theme.LinkWellTheme
 
 class MainActivity : ComponentActivity() {
@@ -18,10 +29,43 @@ class MainActivity : ComponentActivity() {
     installSplashScreen()
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
+    if (savedInstanceState == null) handle(intent)
+    val prefs = app.container.prefs
     setContent {
-      LinkWellTheme {
-        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { IntroGate { AppNavigation() } }
+      val theme by prefs.theme.collectAsStateWithLifecycle()
+      val secure by prefs.secureScreen.collectAsStateWithLifecycle()
+      LaunchedEffect(secure) { applySecure(secure) }
+      val dark = when (theme) { ThemeMode.SYSTEM -> isSystemInDarkTheme(); ThemeMode.LIGHT -> false; ThemeMode.DARK -> true }
+      LinkWellTheme(darkTheme = dark) {
+        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+          IntroGate { LockGate { AppNavigation() } }
+        }
       }
     }
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    handle(intent)
+  }
+
+  /** Text shared from another app, a direct-share target, or a launcher shortcut to a chat. */
+  private fun handle(intent: Intent?) {
+    intent ?: return
+    val c = app.container
+    val chatId = intent.getStringExtra(ShortcutManagerCompat.EXTRA_SHORTCUT_ID)?.let(ChatShortcuts::chatIdOf)
+      ?: intent.getStringExtra(ChatShortcuts.EXTRA_CHAT_ID)
+    if (intent.action == Intent.ACTION_SEND && intent.type?.startsWith("text/") == true) {
+      val text = listOfNotNull(intent.getStringExtra(Intent.EXTRA_SUBJECT), intent.getStringExtra(Intent.EXTRA_TEXT))
+        .filter { it.isNotBlank() }.distinct().joinToString("\n")
+      if (text.isNotBlank()) c.pendingShare.value = text.take(4000)
+    }
+    if (chatId != null) c.pendingOpenChat.value = chatId
+  }
+
+  /** Blocks screenshots and blanks the Recents preview while on. */
+  private fun applySecure(on: Boolean) {
+    if (on) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE) else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) setRecentsScreenshotEnabled(!on)
   }
 }
