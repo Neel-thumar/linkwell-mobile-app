@@ -231,15 +231,17 @@ interface ChatDao {
 @Database(
   entities = [
     ChatEntity::class, MessageEntity::class, ReactionEntity::class, PendingOpEntity::class, DeviceNameEntity::class,
-    ChatPrefsEntity::class, StarredEntity::class,
+    ChatPrefsEntity::class, StarredEntity::class, AgentRoomEntity::class, AgentMessageEntity::class,
   ],
-  version = 2,
+  version = 3,
   exportSchema = true,
   // v2 only adds tables and columns with defaults, so Room writes the migration.
-  autoMigrations = [androidx.room.AutoMigration(from = 1, to = 2)],
+  // v3 adds the agent room tables (AgentDb.kt).
+  autoMigrations = [androidx.room.AutoMigration(from = 1, to = 2), androidx.room.AutoMigration(from = 2, to = 3)],
 )
 abstract class AppDatabase : RoomDatabase() {
   abstract fun chats(): ChatDao
+  abstract fun agents(): AgentDao
 
   companion object {
     fun open(context: Context): AppDatabase =

@@ -32,6 +32,7 @@ Hub bridge (local, outside this repo): read `/home/neel/commut/mobile-bridge/HUB
 - Hub, channel, device, token, invite, pairing code: the hub's terms, see `<hub>/llms.txt`.
 - Chat: a hub channel as the app sees it; `json` channels carry our protocol, `chat` channels plain text. Lives in [core/chat](./core/src/main/kotlin/com/linkwell/core/chat/_CONTEXT.md).
 - Direct chat: a channel named `Direct · <creator>`, titled with the other member (the creator learns it on sync).
+- Agent room: hub "agent connect" room where this phone holds the phone seat (token `lwa_`); not a hub chat. Lives in [core/agent](./core/src/main/kotlin/com/linkwell/core/agent/_CONTEXT.md).
 - Group name: `name` protocol op, shared by all members; "rename for me" is a local custom name in `chat_prefs`. See [local chat features](./_context/local-chat-features.md).
 - Envelope: our message format inside a json channel, see [message protocol](./_context/message-protocol.md).
 - Identity: this phone's device token (+ app session token, or password on old hubs, if it can manage chats), see [accounts and devices](./_context/accounts-and-devices.md).
@@ -44,6 +45,7 @@ Hub bridge (local, outside this repo): read `/home/neel/commut/mobile-bridge/HUB
 - Build, test, run against the local hub: [dev and testing](./_context/dev-and-testing.md)
 - Look and feel, components, interaction rules: [design system](./_context/design-system.md)
 - Rename for me, pin, archive, drafts, stars, search, share in, shortcuts, app lock: [local chat features](./_context/local-chat-features.md)
+- Agent rooms (chat with and control an AI agent, no account): [agent rooms](./_context/agent-rooms.md)
 - Build, sign and publish an APK: [releases](./_context/release.md)
 
 ## Project rules
@@ -66,6 +68,7 @@ Hub bridge (local, outside this repo): read `/home/neel/commut/mobile-bridge/HUB
 - 2026-12-18 Each new hub feature is used only when `/capabilities` lists it; the old flow stays for production until release.
 - 2026-12-19 Group rename is a protocol op any member may send (newest wins), not the hub's owner-only channel rename, because every member should be able to and the app's device token cannot rename channels.
 - 2026-12-19 Files and media: the owner builds a temporary relay in the hub (kept until members fetch, then deleted); no permanent storage. App waits for it (bridge R-2) instead of chunking into messages.
+- 2026-12-19 Agent rooms are a separate list (not mixed into chats) and work signed out, because they are account-free and short-lived on the hub.
 - 2026-12-19 App lock uses the platform BiometricPrompt (no androidx.biometric/Fragment dependency).
 
 ## Lessons
@@ -80,9 +83,9 @@ Hub bridge (local, outside this repo): read `/home/neel/commut/mobile-bridge/HUB
 - 2026-12-18 On the emulator under memory pressure the Pixel Launcher and System UI show "isn't responding" dialogs. Disabling the launcher on the test AVD helped (`adb shell pm disable-user --user 0 com.google.android.apps.nexuslauncher`); launch the app with `adb shell am start -n com.linkwell.app.debug/com.linkwell.app.MainActivity`.
 
 ## Now
-- 2026-12-19 user-side features round done and checked on the owner's phone (debug build, local hub, v1 → v2 database upgrade kept all data): chat-name fix, rename for me, group rename (both directions with tools/peer.py), pin, archive, filters, message search + in-chat search, star, forward/share, share-in, shortcuts, chat info, export, storage, theme, screen privacy. Committed 2026-12-19 (not pushed, no release); versionName still 1.0.0.
-- Next: owner tries App lock (needs their fingerprint); bump to 1.1.0 and release only when the owner asks (see [releases](./_context/release.md)). Production users upgrading get the same AutoMigration.
-- v1.0.0 (2026-12-18) is released. Still not tested on a phone: a full sign-in / chat / sign-out against production (needs a production user account; agents may not read the owner's production credentials).
-- Waiting on hub: R-2 file relay (media), R-1 read positions in the change feed.
-- Later ideas: widget, two-pane layout for tablets/foldables, profile name/avatar, multi-select, channels with agents, notifications (needs hub push and the owner's OK).
+- 2026-12-19 user-side features round: committed. Owner still to try App lock (needs their fingerprint).
+- 2026-12-19 agent rooms: built, committed, checked on the owner's phone against the local hub (join by `linkwell://` link, chat both ways, extend, replace agent, end, start a room from the phone + agent joins from the invite). Not yet tried on a device: signed-out guest mode, App Link auto-verify (needs hub R-3: `ANDROID_APP_CERT_SHA256`).
+- NEXT (hub delivered, local only until its release; see HUB-UPDATES 2026-12-19 "Read events, online status, profile photos, file relay"): (1) read ticks from `readsAfter` in the changes loop, drop `readTicksLoop`; (2) online / last seen from `/devices/me/peers` + `peersVersion`; (3) profile photo (`PUT /devices/me/avatar`); (4) attachments via `/channels/{id}/blobs` (photos, voice notes, files; encrypt per file, `{blobId,key,sha256,mime,size,thumb}` in the envelope, ack after download, 410 = expired). Feature-detect `read-events`, `presence`, `avatars`, `blobs` in HubCapabilities.
+- No release yet: versionName 1.0.0; bump and release only when the owner asks. v1.0.0 still not tested end to end against production on a phone.
+- Later ideas: widget, two-pane layout, multi-select, markdown in agent messages, notifications (needs hub push and the owner's OK).
 - Open items: [app](./app/_CONTEXT.md#open-items), [ui](./app/src/main/kotlin/com/linkwell/app/ui/_CONTEXT.md#open-items).

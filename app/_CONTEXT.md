@@ -10,7 +10,7 @@ Verified: 2026-12-19
 - Does: compileSdk/targetSdk 37, minSdk 26. Compose, Navigation 3, Room (KSP), ZXing (draw QR), Play services code scanner (scan QR).
 - Careful: `DEFAULT_HUB_URL` is the production hub in release and `http://127.0.0.1:3000` in debug. Debug app id `com.linkwell.app.debug`, label "LinkWell Dev". Room schemas export to `schemas/` (commit them; needed for migrations).
 ### [src/main/AndroidManifest.xml](./src/main/AndroidManifest.xml)
-- Does: INTERNET only; `allowBackup=false` (Keystore-encrypted secrets cannot be restored elsewhere); network security config. MainActivity is `singleTask`, receives `ACTION_SEND text/plain`, and declares `res/xml/shortcuts.xml` (direct-share target), see [local chat features](../_context/local-chat-features.md).
+- Does: INTERNET only; `allowBackup=false` (Keystore-encrypted secrets cannot be restored elsewhere); network security config. MainActivity is `singleTask`, receives `ACTION_SEND text/plain`, and declares `res/xml/shortcuts.xml` (direct-share target), see [local chat features](../_context/local-chat-features.md); VIEW filters for agent-room links (auto-verified https on the production host, and `linkwell://agent-connect`), see [agent rooms](../_context/agent-rooms.md).
 ### [src/main/res/xml/network_security_config.xml](./src/main/res/xml/network_security_config.xml), [src/debug/res/xml/network_security_config.xml](./src/debug/res/xml/network_security_config.xml)
 - Does: release HTTPS only; debug also allows plain HTTP to 127.0.0.1, localhost, 10.0.2.2.
 

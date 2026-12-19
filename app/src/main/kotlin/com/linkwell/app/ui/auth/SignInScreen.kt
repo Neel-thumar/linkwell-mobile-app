@@ -62,7 +62,8 @@ import kotlinx.coroutines.launch
 
 /** First screen: sign in, sign up with an invite link, or become a device by scanning a QR. */
 @Composable
-fun SignInScreen() {
+/** [onAgentRooms]: open agent rooms without an account. */
+fun SignInScreen(onAgentRooms: () -> Unit = {}) {
   val context = LocalContext.current
   val container = context.app.container
   val snackbar = remember { SnackbarHostState() }
@@ -132,6 +133,8 @@ fun SignInScreen() {
             onClick = {
               scope.launch {
                 val text = runCatching { scanQr(context) }.getOrElse { snackbar.showSnackbar(friendlyError(it)); null } ?: return@launch
+                val agentLink = com.linkwell.core.agent.AgentLinks.parse(text)
+                if (agentLink != null) { container.pendingAgentLink.value = agentLink; return@launch }
                 when (val link = QrLink.parse(text)) {
                   is QrLink.Pair -> runner.run { container.pair(link, server) }
                   is QrLink.Join -> snackbar.showSnackbar("That's a chat invite. Sign in first, then scan it from the + button.")
@@ -145,6 +148,10 @@ fun SignInScreen() {
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.fillMaxWidth().padding(top = 2.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
           )
+          androidx.compose.material3.TextButton(onClick = onAgentRooms, modifier = Modifier.fillMaxWidth()) {
+            Icon(LwIcons.Agent, null, Modifier.size(18.dp))
+            Text("  Talk to an AI agent · no account needed")
+          }
           Spacer(Modifier.height(8.dp))
           if (editServer) {
             LwTextField(server, { server = it.trim() }, "Server", LwIcons.Link, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done, onDone = { editServer = false })

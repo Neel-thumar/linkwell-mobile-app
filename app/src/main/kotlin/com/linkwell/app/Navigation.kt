@@ -22,6 +22,14 @@ import androidx.navigation3.ui.NavDisplay
 import com.linkwell.app.ui.auth.SignInScreen
 import com.linkwell.app.ui.chat.ChatScreen
 import com.linkwell.app.ui.chats.ChatListScreen
+import com.linkwell.app.ui.agent.AgentJoinScreen
+import com.linkwell.app.ui.agent.AgentRoomScreen
+import com.linkwell.app.ui.agent.AgentRoomsScreen
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.navigation3.runtime.EntryProviderScope
+import androidx.navigation3.runtime.NavBackStack
 import com.linkwell.app.ui.chat.ChatInfoScreen
 import com.linkwell.app.ui.chat.StarredScreen
 import com.linkwell.app.ui.settings.StorageScreen
@@ -55,6 +63,10 @@ import kotlinx.serialization.Serializable
   val group: Boolean = false,
 ) : NavKey
 @Serializable data object SettingsKey : NavKey
+@Serializable data object AgentRoomsKey : NavKey
+@Serializable data class AgentRoomKey(val key: String) : NavKey
+/** [secret] is the one-time phone link secret; it lives only in this app's memory (like QrKey). */
+@Serializable data class AgentJoinKey(val hub: String, val secret: String) : NavKey
 
 @Composable
 fun AppNavigation() {
@@ -62,8 +74,12 @@ fun AppNavigation() {
   val session by container.session.collectAsStateWithLifecycle()
   val signedOut by container.signedOutByHub.collectAsStateWithLifecycle()
 
+  val agentLink by container.pendingAgentLink.collectAsStateWithLifecycle()
   if (session == null) {
-    SignInScreen()
+    // Agent rooms need no account: a guest stack on top of the sign-in screen.
+    var guest by remember { mutableStateOf(false) }
+    if (guest || agentLink != null) GuestAgentNavigation(onExit = { guest = false })
+    else SignInScreen(onAgentRooms = { guest = true })
     return
   }
   if (signedOut) {
@@ -79,6 +95,11 @@ fun AppNavigation() {
     val backStack = rememberNavBackStack(ChatsKey)
     val share by container.pendingShare.collectAsStateWithLifecycle()
     val openChat by container.pendingOpenChat.collectAsStateWithLifecycle()
+    LaunchedEffect(agentLink) {
+      val link = agentLink ?: return@LaunchedEffect
+      container.pendingAgentLink.value = null
+      backStack.add(AgentJoinKey(link.hub, link.secret))
+    }
     // From outside the app: a launcher shortcut, a direct-share target, or plain shared text.
     LaunchedEffect(share, openChat) {
       val text = share
@@ -134,8 +155,48 @@ fun AppNavigation() {
             k.openChatId?.let { id -> if (backStack.lastOrNull() != ChatKey(id)) backStack.add(ChatKey(id)) }
           })
         }
+        agentEntries(backStack)
         entry<SettingsKey> { SettingsScreen(open = { backStack.add(it) }, back = { backStack.removeLastOrNull() }) }
       },
     )
   }
+}
+
+/** Agent room screens, shared by the signed-in stack and the guest stack. */
+fun EntryProviderScope<NavKey>.agentEntries(backStack: NavBackStack<NavKey>) {
+  entry<AgentRoomsKey> { AgentRoomsScreen(open = { backStack.add(it) }, back = { backStack.removeLastOrNull() }) }
+  entry<AgentRoomKey> { k -> AgentRoomScreen(k.key, back = { backStack.removeLastOrNull() }) }
+  entry<AgentJoinKey> { k ->
+    AgentJoinScreen(k.hub, k.secret, back = { backStack.removeLastOrNull() }, joined = { roomKey ->
+      backStack.removeLastOrNull()
+      backStack.add(AgentRoomKey(roomKey))
+    })
+  }
+}
+
+/** Signed out: agent rooms only. Leaving the rooms list returns to sign-in. */
+@Composable
+private fun GuestAgentNavigation(onExit: () -> Unit) {
+  val container = LocalContext.current.app.container
+  val agentLink by container.pendingAgentLink.collectAsStateWithLifecycle()
+  val backStack = rememberNavBackStack(AgentRoomsKey)
+  LaunchedEffect(agentLink) {
+    val link = agentLink ?: return@LaunchedEffect
+    container.pendingAgentLink.value = null
+    backStack.add(AgentJoinKey(link.hub, link.secret))
+  }
+  NavDisplay(
+    backStack = backStack,
+    onBack = { if (backStack.size > 1) backStack.removeLastOrNull() else onExit() },
+    entryProvider = entryProvider {
+      entry<AgentRoomsKey> { AgentRoomsScreen(open = { backStack.add(it) }, back = onExit) }
+      entry<AgentRoomKey> { k -> AgentRoomScreen(k.key, back = { backStack.removeLastOrNull() }) }
+      entry<AgentJoinKey> { k ->
+        AgentJoinScreen(k.hub, k.secret, back = { if (backStack.size > 1) backStack.removeLastOrNull() else onExit() }, joined = { roomKey ->
+          backStack.removeLastOrNull()
+          backStack.add(AgentRoomKey(roomKey))
+        })
+      }
+    },
+  )
 }

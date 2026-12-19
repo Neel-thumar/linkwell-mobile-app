@@ -66,4 +66,7 @@ object LwIcons {
   val EnterKey: Painter @Composable get() = painterResource(R.drawable.ic_keyboard_return)
   val ScreenPrivacy: Painter @Composable get() = painterResource(R.drawable.ic_screenshot_monitor)
   val Contrast: Painter @Composable get() = painterResource(R.drawable.ic_contrast)
+  val Agent: Painter @Composable get() = painterResource(R.drawable.ic_smart_toy)
+  val Timer: Painter @Composable get() = painterResource(R.drawable.ic_timer)
+  val AddLink: Painter @Composable get() = painterResource(R.drawable.ic_add_link)
 }

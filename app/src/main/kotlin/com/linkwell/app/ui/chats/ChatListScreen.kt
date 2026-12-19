@@ -176,6 +176,11 @@ fun ChatListScreen(open: (NavKey) -> Unit, archived: Boolean = false, back: () -
 
   fun scan() = scope.launch {
     val text = runCatching { scanQr(context) }.getOrElse { snackbar.showSnackbar(friendlyError(it)); null } ?: return@launch
+    com.linkwell.core.agent.AgentLinks.parse(text)?.let { open(com.linkwell.app.AgentJoinKey(it.hub, it.secret)); return@launch }
+    if (com.linkwell.core.agent.AgentLinks.isAgentSeatLink(text)) {
+      snackbar.showSnackbar("That link is for the AI agent, not for your phone. Paste it into your agent.")
+      return@launch
+    }
     when (val link = QrLink.parse(text)) {
       is QrLink.Join -> runner.run {
         val preview = session.hub.previewInvite(link.inviteToken)
@@ -210,6 +215,7 @@ fun ChatListScreen(open: (NavKey) -> Unit, archived: Boolean = false, back: () -
       Column(Modifier.then(if (archived) Modifier else Modifier.statusBarsPadding()).padding(start = 20.dp, end = 8.dp, top = if (archived) 0.dp else 12.dp)) {
         if (!archived) Row(verticalAlignment = Alignment.CenterVertically) {
           Text("Chats", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.weight(1f))
+          IconButton(onClick = { open(com.linkwell.app.AgentRoomsKey) }) { Icon(LwIcons.Agent, "Agent rooms") }
           IconButton(onClick = { scan() }) { Icon(LwIcons.Scan, "Scan QR") }
           IconButton(onClick = { open(SettingsKey) }) { Icon(LwIcons.Settings, "Settings") }
         }
@@ -302,6 +308,11 @@ fun ChatListScreen(open: (NavKey) -> Unit, archived: Boolean = false, back: () -
               }
             }
           }, Modifier.weight(1f))
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+          ActionTile("Agent room", "Chat with an AI agent", LwIcons.Agent, { sheet = false; open(com.linkwell.app.AgentRoomsKey) }, Modifier.weight(1f))
+          Spacer(Modifier.weight(1f))
         }
       }
     }

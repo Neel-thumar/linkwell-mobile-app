@@ -61,6 +61,10 @@ class MainActivity : ComponentActivity() {
       if (text.isNotBlank()) c.pendingShare.value = text.take(4000)
     }
     if (chatId != null) c.pendingOpenChat.value = chatId
+    // Agent room phone link (App Link https://<hub>/agent-connect/phone#lwl_..., or linkwell://agent-connect?...).
+    intent.dataString?.let(com.linkwell.core.agent.AgentLinks::parse)?.let { c.pendingAgentLink.value = it }
+    // The link is a one-time secret: don't keep it in the intent (it would come back on recreation).
+    intent.data = null
   }
 
   /** Blocks screenshots and blanks the Recents preview while on. */

@@ -7,10 +7,12 @@ Verified: 2026-12-19
 
 ## Files
 ### [Database.kt](./Database.kt)
-- Does: entities `chats` (+ v2 `sharedName`, `nameCursor`), `messages` (unique `serverId`), `reactions`, `pending_ops`, `device_names`, v2 `chat_prefs` (customName, pinnedAt, archived, draft) and `starred`; `ChatDao`: `chatRows()` (list with last message, unread, prefs; pinned first), `messagesFlow`, `searchText` (LIKE, `!` escape), `starred`, `usage`, `updatePrefs`, `allMessages` (export). `AppDatabase` version 2 with `AutoMigration(1, 2)`.
+- Does: entities `chats` (+ v2 `sharedName`, `nameCursor`), `messages` (unique `serverId`), `reactions`, `pending_ops`, `device_names`, v2 `chat_prefs` (customName, pinnedAt, archived, draft) and `starred`; `ChatDao`: `chatRows()` (list with last message, unread, prefs; pinned first), `messagesFlow`, `searchText` (LIKE, `!` escape), `starred`, `usage`, `updatePrefs`, `allMessages` (export). `AppDatabase` version 3 with AutoMigrations 1→2 and 2→3.
 - Careful: schema change = bump version + Migration (AutoMigration works only for added tables/columns with defaults); schemas export to `app/schemas/` (commit them). Unsent messages (cursor null) sort last. Never put this phone's settings in `chats`: the engine rewrites chat rows from earlier copies.
 ### [RoomChatStore.kt](./RoomChatStore.kt)
 - Does: core `ChatStore` on Room, plus entity/model mappers (`toModel`, `toEntity`).
+### [AgentDb.kt](./AgentDb.kt)
+- Does: v3 tables `agent_rooms`, `agent_messages` (unique roomKey+serverId), `AgentDao` (`roomRows` with last message + unread, messages), `RoomAgentStore` (core `AgentStore`), mappers. See [agent rooms](../../../../../../../../../_context/agent-rooms.md).
 
 ## Decisions
 - 2026-12-19 This phone's chat settings live in `chat_prefs`, not `chats`, because ChatEngine upserts whole chat rows from copies read before a sync and would undo a pin or rename made meanwhile.

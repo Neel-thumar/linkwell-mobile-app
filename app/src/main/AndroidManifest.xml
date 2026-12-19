@@ -29,6 +29,20 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
+            <!-- Agent room phone links. App Links verify against the hub's /.well-known/assetlinks.json
+                 (the hub needs the release certificate SHA-256). linkwell:// is the browser page's fallback. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="communication-hub.onrender.com" android:pathPrefix="/agent-connect/phone" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="linkwell" android:host="agent-connect" />
+            </intent-filter>
             <!-- Direct-share targets and launcher shortcuts (ui/share/ChatShortcuts.kt). -->
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>

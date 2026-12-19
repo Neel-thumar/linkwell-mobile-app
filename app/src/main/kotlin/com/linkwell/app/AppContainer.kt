@@ -55,6 +55,16 @@ class AppContainer(context: Context) {
   val db = AppDatabase.open(context)
   val store = RoomChatStore(db.chats())
   val prefs = com.linkwell.app.data.AppPrefs(context)
+  /** Agent rooms (no account needed; they work signed in or out). */
+  val agents = com.linkwell.core.agent.AgentRooms(
+    com.linkwell.core.agent.OkHttpAgentApi(), com.linkwell.app.data.db.RoomAgentStore(db.agents()), com.linkwell.app.data.SecureAgentTokens(secure),
+  )
+  /** An agent-room phone link opened from outside (App Link, custom scheme). Holds a secret: memory only. */
+  val pendingAgentLink = MutableStateFlow<com.linkwell.core.agent.AgentLink?>(null)
+  /** Invite made when the user started a room, shown once by the room screen (memory only: it holds a link secret). */
+  @Volatile var freshAgentInvite: Pair<String, com.linkwell.core.agent.AgentInviteResponse>? = null
+  /** Hub for starting agent rooms: the signed-in server, else the default. */
+  fun agentHub(): String = _session.value?.identity?.server ?: BuildConfig.DEFAULT_HUB_URL.trimEnd('/')
   private val appContext = context.applicationContext
 
   /** Text shared into LinkWell from another app, waiting for the user to pick a chat. */

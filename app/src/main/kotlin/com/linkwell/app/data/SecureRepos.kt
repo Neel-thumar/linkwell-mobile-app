@@ -40,3 +40,12 @@ class SecureChatKeys(private val secure: SecureStore) : ChatKeys {
 
   private companion object { const val PREFIX = "chatkey:" }
 }
+
+/** Agent room tokens (`lwa_`), one secure entry per room. */
+class SecureAgentTokens(private val secure: SecureStore) : com.linkwell.core.agent.AgentTokens {
+  override suspend fun token(roomKey: String): String? = secure.get(PREFIX + roomKey)
+  override suspend fun save(roomKey: String, token: String) = secure.put(PREFIX + roomKey, token)
+  override suspend fun remove(roomKey: String) = secure.put(PREFIX + roomKey, null)
+
+  private companion object { const val PREFIX = "agenttoken:" }
+}
