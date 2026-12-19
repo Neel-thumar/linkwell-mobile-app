@@ -10,6 +10,8 @@ Verified: 2026-12-20
 - Does: enc1 test vector and round trips, payload encode/decode for all channel kinds, QR link round trips.
 ### [AgentRoomsTest.kt](./AgentRoomsTest.kt)
 - Does: `AgentLinksTest` (link formats) and `AgentRoomsTest` (join, chat without duplicates, idempotent retry, start + invite, agent link refused, extend/replace/close, 401 → ended) against a fake one-room hub.
+### [UpdatesTest.kt](./UpdatesTest.kt)
+- Does: release feed parsing (only published `android-v*` with an APK, notes without the install text, digest) and version comparison.
 ### [FilesTest.kt](./FilesTest.kt)
 - Does: FileCrypto round trip/tamper/wrong key; photo through the fake relay (store sees only ciphertext, receiver decrypts, ack), damaged → FAILED, gone → EXPIRED, failed upload retried once, encrypted-chat and size rules, delete for everyone removes the file.
 ### [ChatEngineTest.kt](./ChatEngineTest.kt)

@@ -47,7 +47,7 @@ Hub bridge (local, outside this repo): read `/home/neel/commut/mobile-bridge/HUB
 - Rename for me, pin, archive, drafts, stars, search, share in, shortcuts, app lock: [local chat features](./_context/local-chat-features.md)
 - Agent rooms (chat with and control an AI agent, no account): [agent rooms](./_context/agent-rooms.md)
 - Photos, voice messages, files (encrypted relay): [files](./_context/files.md)
-- Build, sign and publish an APK: [releases](./_context/release.md)
+- Build, sign and publish an APK; in-app updates: [releases](./_context/release.md)
 
 ## Project rules
 - Build for the current hub; anything that depends on hub limits goes through `HubCapabilities` or `core/hub` so future hub upgrades are small changes.
@@ -88,9 +88,9 @@ Hub bridge (local, outside this repo): read `/home/neel/commut/mobile-bridge/HUB
 - 2026-12-18 On the emulator under memory pressure the Pixel Launcher and System UI show "isn't responding" dialogs. Disabling the launcher on the test AVD helped (`adb shell pm disable-user --user 0 com.google.android.apps.nexuslauncher`); launch the app with `adb shell am start -n com.linkwell.app.debug/com.linkwell.app.MainActivity`.
 
 ## Now
-- 2026-12-20 done and pushed (all checked on the owner's phone against the local hub with object storage): read ticks from the change feed, online/last seen, profile photos, files (photo both ways, document download, auto-download, viewer), app-lock crash fix, modern menus (⋮ dropdown, long-press list, round attach/new actions), wallpapers, media and files screen, text size, mark unread, floating composer. Database now v5 (upgrades tested by installing over older builds).
-- Not yet tried on a device: recording/playing a voice message (owner's voice), Camera capture, Document picker, guest agent rooms (signed out), App Link auto-verify (hub R-3).
-- Production already runs `read-events`, `presence`, `avatars`, `blobs` (B2 free tier: 2,500 downloads/day).
-- No release yet: versionName 1.0.0; bump and release only when the owner asks.
-- Ideas next: widget, two-pane layout, multi-select, video thumbnails/player, markdown in agent messages, notifications (needs hub push and the owner's OK).
+- 2026-12-20 v1.1.0 built and released in this repo (tag v1.1.0, GitHub release with APKs and NOTES.md): everything since 1.0.0 plus in-app updates. Checked on the owner's phone (Dev app only): update check, notes, strip, download + SHA-256 + verification. Voice message and camera photo tried by the owner and verified intact on the receiving side.
+- WAITING on the hub: R-4 publish 1.1.0 on the website with `--notes "$(cat releases/v1.1.0/NOTES.md)"` (users and the in-app check read that public release); R-3 App Links fingerprint.
+- The real end-to-end install of an update (release app updating itself) can first happen from 1.1.0 to the next version; 1.0.0 → 1.1.0 is manual.
+- Not yet tried on a device: Document picker, guest agent rooms (signed out).
+- Ideas next: widget, two-pane layout, multi-select, video thumbnails/player, markdown in agent messages (Markdown.kt exists now), notifications (needs hub push and the owner's OK).
 - Open items: [app](./app/_CONTEXT.md#open-items), [ui](./app/src/main/kotlin/com/linkwell/app/ui/_CONTEXT.md#open-items).

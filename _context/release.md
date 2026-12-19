@@ -1,26 +1,33 @@
 # Releases
 > Context note. Follows the Context Notes Protocol: read `AGENTS.md` in the project root before editing this file or the code it describes.
 
-Summary: How to build, sign and publish a LinkWell APK. v1.0.0 released 2026-12-18.
-Verified: 2026-12-18
+Summary: How to build, sign and publish a LinkWell APK, and how installed apps update themselves. v1.0.0 released 2026-12-18, v1.1.0 built 2026-12-20.
+Verified: 2026-12-20
 
 ## How it works
 1. Bump `versionCode` (+1) and `versionName` in [app/build.gradle.kts](../app/build.gradle.kts).
 2. `./gradlew :core:test :app:testDebugUnitTest :app:assembleRelease :app:assembleDebug` (wait until no other Gradle build runs).
 3. Release signing reads git-ignored `.local/release-signing.properties` + `.local/linkwell-release.jks`. Without them the release APK is unsigned (cannot be installed).
-4. Copy APKs to `releases/v<version>/` (APKs git-ignored; README and SHA256SUMS committed), then `git tag v<version>` and `gh release create v<version> releases/v<version>/*.apk`.
+4. Copy APKs to `releases/v<version>/` (APKs git-ignored; README, NOTES.md and SHA256SUMS committed), then `git tag v<version>` and `gh release create v<version> … --notes-file releases/v<version>/NOTES.md`.
+5. Write `releases/v<version>/NOTES.md` for users ("What's new", light markdown: `##`, `-`, `**bold**`): it is shown inside the app's update screen.
+6. Ask the hub project (bridge REQUESTS.md) to run `scripts/publish-apk.sh <apk> --notes "$(cat NOTES.md)"`: that public release is what users and the in-app check see.
 
 ## Where users get it
 - The hub's website home page ("Mobile app" section) offers the APK. The parent project publishes it as a GitHub release asset of its public repo (`Neel-thumar/communication-hub`, tag `android-v<version>`, file `linkwell-<version>.apk`) with `scripts/publish-apk.sh`, and lists version, size and SHA-256 in `commut/apps/admin-web/src/site/mobileApp.ts`.
 - v1.0.0 there was checked byte-identical to `releases/v1.0.0/LinkWell-1.0.0.apk` (same SHA-256) on 2026-12-18.
 - New version: build here, then hand the signed APK to the hub project to publish (do not edit hub code from this project; ask through `commut/mobile-bridge/REQUESTS.md`).
-- The future in-app update check can read the latest version from the hub website or that GitHub release.
+
+## In-app updates
+1. [core Updates](../core/src/main/kotlin/com/linkwell/core/update/Updates.kt) reads the public GitHub releases (`android-v*`, `linkwell-*.apk`, `sha256:` digest, notes = text before `**Install:**`).
+2. [UpdateManager](../app/src/main/kotlin/com/linkwell/app/update/UpdateManager.kt): quiet check 3 min after coming to the foreground, max once a day → a closable strip on the chat list; Settings › App version › [UpdateScreen](../app/src/main/kotlin/com/linkwell/app/ui/settings/UpdateScreen.kt) checks on demand and shows what's new.
+3. Download → verify SHA-256, package, higher versionCode, same signing certificate → "Allow updates" (Install unknown apps, once) → Android's installer (user taps Install). Data stays (same key).
+4. 1.0.0 has no check: its users update once by hand from the website.
 
 ## Careful
 - The release key must never change or be lost: Android refuses updates signed with another key. Back up `.local/linkwell-release.jks` and its properties file outside the laptop. Never commit them.
 - Release default server is production (HTTPS only); debug default is the local hub.
 - Lint's release check is off (`lint { checkReleaseBuilds = false }`): it ran out of memory with the 1.5 GB Gradle heap. Run `./gradlew :app:lint` on its own when there is memory.
-- Future (owner's plan): in-app update check; APKs hosted on the LinkWell website or similar. Not built.
+- The owner's phone has BOTH apps: LinkWell (`com.linkwell.app`, production, real account) and LinkWell Dev (`.debug`, local hub). Agents test only on Dev; never install a release over the owner's app without asking.
 
 ## Related
 - [dev and testing](./dev-and-testing.md), [root note](../_CONTEXT.md)
