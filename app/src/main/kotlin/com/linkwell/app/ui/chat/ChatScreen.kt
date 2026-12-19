@@ -130,6 +130,8 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
   val reactions by remember(chatId) { dao.reactionsFlow(chatId) }.collectAsStateWithLifecycle(emptyList())
   val prefs by remember(chatId) { dao.prefsFlow(chatId) }.collectAsStateWithLifecycle(null)
   val starredIds by remember(chatId) { dao.starredIds(chatId).map { it.toSet() } }.collectAsStateWithLifecycle(emptySet())
+  val attachments by remember(chatId) { dao.attachmentsFlow(chatId).map { l -> l.associate { it.messageLocalId to it.toModel() } } }
+    .collectAsStateWithLifecycle(emptyMap())
   val enterSends by container.prefs.enterSends.collectAsStateWithLifecycle()
   val snackbar = remember { SnackbarHostState() }
   val runner = rememberRunner(snackbar)
@@ -151,6 +153,73 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
   var hitIndex by remember { mutableStateOf(0) }
   // Message flashed after jumping to it (search, starred, reply quote).
   var flashId by remember { mutableStateOf<String?>(null) }
+  // Files: attach sheet, camera target, save target, voice recording.
+  var attachSheet by remember { mutableStateOf(false) }
+  var cameraFile by remember { mutableStateOf<java.io.File?>(null) }
+  var saveTarget by remember { mutableStateOf<com.linkwell.core.chat.Attachment?>(null) }
+  val recorder = remember { VoiceRecorder(context) }
+  var recording by remember { mutableStateOf(false) }
+  DisposableEffect(Unit) { onDispose { recorder.cancel(); VoicePlayer.stop() } }
+
+  /** Prepares (off the main thread) and sends one file; the caption is the current draft for the first one. */
+  fun sendPrepared(prepare: () -> Pair<ByteArray, com.linkwell.core.chat.FileMeta>) {
+    val caption = draft.trim().takeIf { it.isNotEmpty() }
+    val reply = replyTo?.serverId
+    if (caption != null) draft = ""
+    replyTo = null
+    AppScope.launch {
+      runCatching {
+        val (bytes, meta) = withContext(Dispatchers.Default) { prepare() }
+        session.engine.sendFile(chatId, bytes, meta, caption, reply)
+      }.onFailure { e -> withContext(Dispatchers.Main) { snackbar.showSnackbar(friendlyError(e)) } }
+    }
+  }
+  val maxFile = session.caps.blobMaxBytes - com.linkwell.core.crypto.FileCrypto.OVERHEAD
+  val pickPhotos = androidx.activity.compose.rememberLauncherForActivityResult(
+    androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia(10),
+  ) { uris -> uris.forEach { uri -> sendPrepared { FileActions.preparePhoto(context, uri) } } }
+  val takePicture = androidx.activity.compose.rememberLauncherForActivityResult(
+    androidx.activity.result.contract.ActivityResultContracts.TakePicture(),
+  ) { ok ->
+    val f = cameraFile ?: return@rememberLauncherForActivityResult
+    cameraFile = null
+    if (ok) sendPrepared { FileActions.preparePhoto(context, android.net.Uri.fromFile(f)).also { f.delete() } } else f.delete()
+  }
+  val pickFile = androidx.activity.compose.rememberLauncherForActivityResult(
+    androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+  ) { uri -> uri?.let { sendPrepared { FileActions.readDocument(context, it, maxFile) } } }
+  val saveFile = androidx.activity.compose.rememberLauncherForActivityResult(
+    androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/octet-stream"),
+  ) { uri ->
+    val a = saveTarget ?: return@rememberLauncherForActivityResult
+    saveTarget = null
+    uri?.let { runner.run(onDone = { snackbar.showSnackbar("Saved") }) { FileActions.copyTo(context, a, it) } }
+  }
+  val askMic = androidx.activity.compose.rememberLauncherForActivityResult(
+    androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+  ) { granted ->
+    if (granted) runCatching { recorder.start(); recording = true }.onFailure { e -> scope.launch { snackbar.showSnackbar(friendlyError(e)) } }
+    else scope.launch { snackbar.showSnackbar("LinkWell needs the microphone to record voice messages.") }
+  }
+  fun startRecording() {
+    val granted = androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) ==
+      android.content.pm.PackageManager.PERMISSION_GRANTED
+    if (!granted) { askMic.launch(android.Manifest.permission.RECORD_AUDIO); return }
+    VoicePlayer.stop()
+    runCatching { recorder.start(); recording = true }.onFailure { e -> scope.launch { snackbar.showSnackbar(friendlyError(e)) } }
+  }
+  fun stopRecording(send: Boolean) {
+    recording = false
+    if (!send) { recorder.cancel(); return }
+    val (bytes, ms) = recorder.finish() ?: run { scope.launch { snackbar.showSnackbar("Too short. Tap the mic, speak, then tap send.") }; return }
+    sendPrepared { bytes to com.linkwell.core.chat.FileMeta("audio/mp4", "Voice message.m4a", durationMs = ms) }
+  }
+  fun openAttachment(a: com.linkwell.core.chat.Attachment) {
+    when {
+      a.isImage -> open(com.linkwell.app.MediaKey(chatId, a.messageLocalId))
+      !FileActions.open(context, a) -> scope.launch { snackbar.showSnackbar("No app on this phone can open this file.") }
+    }
+  }
   val inputFocus = remember { FocusRequester() }
 
   // This chat is "open": polled every 5 s and marked read (see ForegroundSync).
@@ -322,6 +391,10 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
                   MessageRow(
                     item = item, group = group,
                     senderAvatarVersion = if (m.mine) null else peers.byDevice(m.senderDeviceId)?.avatarVersion,
+                    attachment = attachments[m.localId],
+                    quoteText = m.replyTo?.let { byServerId[it] }?.let { q -> attachments[q.localId]?.preview },
+                    onOpenAttachment = { attachments[m.localId]?.let { a -> openAttachment(a) } },
+                    onFetchAttachment = { AppScope.launch { session.engine.downloadAttachment(m.localId) } },
                     highlight = searchQuery.takeIf { searching },
                     starred = m.localId in starredIds,
                     flash = flashId == m.localId || (searching && hits.getOrNull(hitIndex) == m.localId),
@@ -344,6 +417,12 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
       }
       Composer(
         enabled = canWrite,
+        canAttach = session.caps.blobs && c?.encrypted == true && protocol,
+        onAttach = { attachSheet = true },
+        recorder = recorder,
+        recording = recording,
+        onStartRecording = { startRecording() },
+        onStopRecording = { send -> stopRecording(send) },
         disabledText = when {
           c?.gone == true -> "You can't send messages to this chat anymore."
           c?.readOnly == true -> "You can only read this chat."
@@ -365,6 +444,39 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
           }
         },
       )
+    }
+  }
+
+  if (attachSheet) {
+    ModalBottomSheet(onDismissRequest = { attachSheet = false }, containerColor = MaterialTheme.colorScheme.surface) {
+      Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp).navigationBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+          com.linkwell.app.ui.components.ActionCircle("Gallery", LwIcons.Image, com.linkwell.app.ui.components.ActionColors.Purple, {
+            attachSheet = false
+            pickPhotos.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
+          })
+          com.linkwell.app.ui.components.ActionCircle("Camera", LwIcons.Camera, com.linkwell.app.ui.components.ActionColors.Pink, {
+            attachSheet = false
+            val dir = java.io.File(context.cacheDir, "camera").apply { mkdirs() }
+            val file = java.io.File(dir, "capture-${System.currentTimeMillis()}.jpg")
+            cameraFile = file
+            takePicture.launch(FileActions.uriFor(context, file.absolutePath))
+          })
+          com.linkwell.app.ui.components.ActionCircle("Document", LwIcons.FileDoc, com.linkwell.app.ui.components.ActionColors.Blue, {
+            attachSheet = false
+            pickFile.launch(arrayOf("*/*"))
+          })
+          com.linkwell.app.ui.components.ActionCircle("Voice", LwIcons.Mic, com.linkwell.app.ui.components.ActionColors.Amber, {
+            attachSheet = false
+            startRecording()
+          })
+        }
+        Text(
+          "End-to-end encrypted · kept on the server only until everyone has them (max ${session.caps.blobTtlDays} days)",
+          style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.fillMaxWidth().padding(top = 10.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
+      }
     }
   }
 
@@ -416,6 +528,12 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
           SheetAction("Edit", LwIcons.Edit) { actionsFor = null; editing = m; replyTo = null; draft = m.body.orEmpty() }
           SheetAction("Delete for everyone", LwIcons.Delete, lw.danger) { actionsFor = null; runner.run { session.engine.deleteForEveryone(m) } }
         }
+        attachments[m.localId]?.let { a ->
+          if (a.state == com.linkwell.core.chat.AttState.READY && a.path != null) {
+            SheetAction("Save to…", LwIcons.Download) { actionsFor = null; saveTarget = a; saveFile.launch(a.name.ifBlank { "file" }) }
+            SheetAction("Share", LwIcons.Share) { actionsFor = null; FileActions.share(context, a, m.body) }
+          }
+        }
         SheetAction("Delete for me", LwIcons.Delete, lw.danger) { actionsFor = null; runner.run { session.engine.deleteForMe(m) } }
       }
     }
@@ -437,6 +555,12 @@ private fun JumpToLatest(visible: Boolean, modifier: Modifier, onClick: () -> Un
 @Composable
 private fun Composer(
   enabled: Boolean,
+  canAttach: Boolean,
+  onAttach: () -> Unit,
+  recorder: VoiceRecorder,
+  recording: Boolean,
+  onStartRecording: () -> Unit,
+  onStopRecording: (send: Boolean) -> Unit,
   disabledText: String,
   draft: String,
   onDraft: (String) -> Unit,
@@ -474,7 +598,14 @@ private fun Composer(
           IconButton(onClick = onCancel) { Icon(LwIcons.Close, "Cancel", Modifier.size(18.dp)) }
         }
       }
+      if (recording) {
+        RecordingBar(recorder, onCancel = { onStopRecording(false) }, onSend = { onStopRecording(true) })
+        return@Column
+      }
       Row(verticalAlignment = Alignment.Bottom) {
+        if (canAttach && editing == null) {
+          IconButton(onClick = onAttach, modifier = Modifier.size(48.dp)) { Icon(LwIcons.Attach, "Attach", tint = colors.onSurfaceVariant) }
+        }
         // TextFieldValue so text set from outside (Edit) puts the cursor at the end.
         var field by remember { mutableStateOf(TextFieldValue(draft, TextRange(draft.length))) }
         if (field.text != draft) field = TextFieldValue(draft, TextRange(draft.length))
@@ -498,6 +629,14 @@ private fun Composer(
         }
         Spacer(Modifier.width(8.dp))
         val ready = draft.isNotBlank()
+        if (!ready && canAttach && editing == null) {
+          // Empty box: the button records a voice message instead.
+          Box(
+            Modifier.size(48.dp).clip(CircleShape).background(BrandGradient).clickable(onClick = onStartRecording).testTag("mic"),
+            contentAlignment = Alignment.Center,
+          ) { Icon(LwIcons.Mic, "Record voice message", Modifier.size(22.dp), tint = Color.White) }
+          return@Row
+        }
         val scale by animateFloatAsState(if (ready) 1f else 0.86f, label = "send")
         Box(
           Modifier.size(48.dp).scale(scale).clip(CircleShape)
@@ -562,5 +701,23 @@ private fun SearchBar(
     }
     IconButton(onClick = onOlder, enabled = position != null) { Icon(LwIcons.ArrowUp, "Older match") }
     IconButton(onClick = onNewer, enabled = position != null) { Icon(LwIcons.ArrowDown, "Newer match") }
+  }
+}
+
+/** Replaces the composer while recording: time, cancel, send. */
+@Composable
+private fun RecordingBar(recorder: VoiceRecorder, onCancel: () -> Unit, onSend: () -> Unit) {
+  var elapsed by remember { mutableStateOf(0L) }
+  LaunchedEffect(Unit) { while (true) { elapsed = recorder.elapsedMs; kotlinx.coroutines.delay(200) } }
+  val colors = MaterialTheme.colorScheme
+  Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+    IconButton(onClick = onCancel) { Icon(LwIcons.Delete, "Cancel recording", tint = LinkWellTheme.colors.danger) }
+    Box(Modifier.size(10.dp).clip(CircleShape).background(LinkWellTheme.colors.danger))
+    Spacer(Modifier.width(10.dp))
+    Text("Recording  " + clock(elapsed), style = MaterialTheme.typography.bodyLarge, color = colors.onSurface, modifier = Modifier.weight(1f))
+    Box(
+      Modifier.size(48.dp).clip(CircleShape).background(BrandGradient).clickable(onClick = onSend),
+      contentAlignment = Alignment.Center,
+    ) { Icon(LwIcons.Send, "Send voice message", Modifier.size(22.dp), tint = Color.White) }
   }
 }

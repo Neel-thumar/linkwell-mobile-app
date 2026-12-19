@@ -40,11 +40,13 @@ class OkHttpHub(
   private val deviceToken: () -> String?,
   private val appToken: () -> String? = { null },
   client: OkHttpClient = defaultClient(),
-) : PublicApi, AccountApi, DeviceApi {
+) : PublicApi, AccountApi, DeviceApi, FileTransfer {
 
   private val api: HttpUrl = (baseUrl.trimEnd('/') + "/api/v1/").toHttpUrl()
   private val cookies = MemoryCookieJar()
   private val http = client.newBuilder().cookieJar(cookies).build()
+  /** For file bytes: no cookies, and room for 25 MiB on a slow phone connection (the API client gives up after 90 s). */
+  private val transferHttp = client.newBuilder().callTimeout(10, TimeUnit.MINUTES).readTimeout(2, TimeUnit.MINUTES).writeTimeout(2, TimeUnit.MINUTES).build()
   @Volatile private var csrfToken: String? = null
   /** Token from [appLogin] during sign-in, before an Identity holds it. */
   @Volatile private var loginAppToken: String? = null
@@ -192,6 +194,25 @@ class OkHttpHub(
     null
   }
 
+  override suspend fun createBlob(channelId: String, size: Long): BlobCreateResponse =
+    call(post("channels/$channelId/blobs", obj { put("size", size) }).bearer())
+
+  override suspend fun completeBlob(blobId: String): BlobStatusResponse = call(post("blobs/$blobId/complete", null).bearer())
+
+  override suspend fun blobDownload(blobId: String): BlobDownloadResponse = call(get("blobs/$blobId").bearer())
+
+  override suspend fun ackBlob(blobId: String): Boolean = call<BlobAckResponse>(post("blobs/$blobId/ack", null).bearer()).deleted
+
+  // The signed links point at the object store, not the hub: no cookies, no bearer, and the headers
+  // must be exactly the ones the hub signed (Content-Length is part of the signature).
+  override suspend fun upload(url: String, headers: Map<String, String>, bytes: ByteArray) {
+    val b = Request.Builder().url(url).put(bytes.toRequestBody(null))
+    headers.forEach { (k, v) -> if (!k.equals("content-length", ignoreCase = true) && !k.equals("host", ignoreCase = true)) b.header(k, v) }
+    executeBytes(b, plain = transferHttp)
+  }
+
+  override suspend fun download(url: String): ByteArray = executeBytes(Request.Builder().url(url).get(), plain = transferHttp)
+
   override suspend fun signOutDevice() = callUnit(post("devices/me/sign-out", null).bearer())
 
   // ---- plumbing ----
@@ -225,8 +246,8 @@ class OkHttpHub(
 
   // enqueue + cancel instead of a blocking execute(), so a cancelled coroutine
   // (app left the screen) also ends a waiting changes request on the hub.
-  private suspend fun executeBytes(builder: Request.Builder): ByteArray = suspendCancellableCoroutine { cont ->
-    val call = http.newCall(builder.build())
+  private suspend fun executeBytes(builder: Request.Builder, plain: OkHttpClient = http): ByteArray = suspendCancellableCoroutine { cont ->
+    val call = plain.newCall(builder.build())
     cont.invokeOnCancellation { call.cancel() }
     call.enqueue(object : Callback {
       override fun onFailure(call: Call, e: IOException) {

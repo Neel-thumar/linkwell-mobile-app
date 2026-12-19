@@ -89,6 +89,11 @@ fun MessageRow(
   onTap: () -> Unit,
   highlight: String? = null,
   senderAvatarVersion: String? = null,
+  attachment: com.linkwell.core.chat.Attachment? = null,
+  /** Text for the quoted message when it is a photo or file without a caption. */
+  quoteText: String? = null,
+  onOpenAttachment: () -> Unit = {},
+  onFetchAttachment: () -> Unit = {},
   starred: Boolean = false,
   /** Briefly marks this message (after jumping to it). */
   flash: Boolean = false,
@@ -162,7 +167,12 @@ fun MessageRow(
           if (group && !m.mine && item.first) {
             Text(m.senderName, style = MaterialTheme.typography.labelLarge, color = senderColor, modifier = Modifier.padding(bottom = 2.dp))
           }
-          if (m.replyTo != null && !m.deleted) Box(Modifier.clickable(enabled = replied != null, onClick = onQuoteTap)) { ReplyQuote(replied, m.mine, senderColor) }
+          if (m.replyTo != null && !m.deleted) Box(Modifier.clickable(enabled = replied != null, onClick = onQuoteTap)) { ReplyQuote(replied, m.mine, senderColor, quoteText) }
+          if (attachment != null && !m.deleted) {
+            Box(Modifier.padding(top = 2.dp, bottom = if (m.body.isNullOrBlank()) 2.dp else 6.dp)) {
+              AttachmentContent(attachment, m.mine, onOpenAttachment, onFetchAttachment)
+            }
+          }
           val body: String
           var italic = false
           when {
@@ -171,10 +181,11 @@ fun MessageRow(
             m.content == Content.TOO_NEW -> { body = "Update LinkWell to see this message."; italic = true }
             else -> body = m.body.orEmpty()
           }
+          val showText = italic || !(m.content == Content.MEDIA && body.isBlank())
           val linkColor = if (m.mine) Color.White else colors.primary
           val hl = if (m.mine) Color.White.copy(alpha = 0.32f) else colors.primaryContainer
-          Text(
-            if (italic || m.content != Content.TEXT) androidx.compose.ui.text.AnnotatedString(body) else richText(body, highlight, linkColor, hl),
+          if (showText) Text(
+            if (italic || (m.content != Content.TEXT && m.content != Content.MEDIA)) androidx.compose.ui.text.AnnotatedString(body) else richText(body, highlight, linkColor, hl),
             style = if (m.content == Content.OTHER) MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
             else MaterialTheme.typography.bodyLarge,
             color = if (italic) meta else textColor,
@@ -207,7 +218,7 @@ fun MessageRow(
 }
 
 @Composable
-private fun ReplyQuote(replied: ChatMessage?, mine: Boolean, accent: Color) {
+private fun ReplyQuote(replied: ChatMessage?, mine: Boolean, accent: Color, quoteText: String? = null) {
   val bar = if (mine) Color.White else if (replied != null) SenderColors[stableIndex(replied.senderDeviceId, SenderColors.size)] else accent
   val bg = if (mine) Color.White.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant
   val fg = if (mine) Color.White else MaterialTheme.colorScheme.onSurface
@@ -217,7 +228,7 @@ private fun ReplyQuote(replied: ChatMessage?, mine: Boolean, accent: Color) {
       if (replied != null) {
         Text(if (replied.mine) "You" else replied.senderName, style = MaterialTheme.typography.labelMedium, color = if (mine) Color.White else bar)
         Text(
-          when { replied.deleted -> "Message deleted"; replied.content == Content.LOCKED -> "Encrypted message"; else -> replied.body.orEmpty() },
+          when { replied.deleted -> "Message deleted"; replied.content == Content.LOCKED -> "Encrypted message"; else -> replied.body?.takeIf { it.isNotBlank() } ?: quoteText.orEmpty() },
           style = MaterialTheme.typography.bodySmall, color = fg.copy(alpha = 0.8f), maxLines = 2, overflow = TextOverflow.Ellipsis,
         )
       } else {

@@ -25,6 +25,8 @@ data class Envelope(
   @SerialName("ref") val ref: String? = null,
   /** Emoji for react; empty string removes the reaction. */
   @SerialName("e") val emoji: String? = null,
+  /** A shared file (kind `file`); `b` is then the caption. */
+  @SerialName("f") val file: FileInfo? = null,
   /** Plain-text fallback for clients that only show {"text"} (the hub's web chat). Never set when encrypted. */
   @SerialName("text") val fallbackText: String? = null,
 ) {
@@ -35,9 +37,32 @@ data class Envelope(
     const val REACT = "react"
     /** Renames the group for everyone: `b` = new name. The newest (highest cursor) wins. */
     const val RENAME = "name"
+    /** A photo, voice note or file in the hub's temporary file relay: `f` says where and how to open it. */
+    const val FILE = "file"
   }
 
   companion object {
     const val VERSION = 1
   }
 }
+
+/** Where a shared file is and how to open it (inside an encrypted message). Short names are wire format. */
+@Serializable
+data class FileInfo(
+  /** Hub file id. */
+  @SerialName("id") val blobId: String,
+  /** base64url AES-256 key of this file. */
+  @SerialName("key") val key: String,
+  /** SHA-256 (hex) of the encrypted bytes the hub holds. */
+  @SerialName("sha") val sha256: String,
+  @SerialName("mime") val mime: String,
+  /** Original size in bytes. */
+  @SerialName("size") val size: Long,
+  @SerialName("name") val name: String = "",
+  @SerialName("w") val width: Int = 0,
+  @SerialName("h") val height: Int = 0,
+  /** Voice notes: milliseconds. */
+  @SerialName("dur") val durationMs: Long = 0,
+  /** Base64 JPEG preview. */
+  @SerialName("thumb") val thumb: String? = null,
+)

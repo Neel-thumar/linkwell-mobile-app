@@ -81,7 +81,6 @@ import com.linkwell.app.sync.SyncStatus
 import com.linkwell.app.ui.common.friendlyError
 import com.linkwell.app.ui.common.rememberRunner
 import com.linkwell.app.ui.common.shortTime
-import com.linkwell.app.ui.components.ActionTile
 import com.linkwell.app.ui.components.Avatar
 import com.linkwell.app.ui.components.EmptyState
 import com.linkwell.app.ui.components.GradientButton
@@ -295,29 +294,23 @@ fun ChatListScreen(open: (NavKey) -> Unit, archived: Boolean = false, back: () -
 
   if (sheet) {
     ModalBottomSheet(onDismissRequest = { sheet = false }, containerColor = MaterialTheme.colorScheme.surface) {
-      Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp).navigationBarsPadding()) {
-        Text("Start something", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = 16.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-          ActionTile("New chat", "One person scans your code", LwIcons.AddComment, { sheet = false; newChat() }, Modifier.weight(1f))
-          ActionTile("New group", "Name it, share one code", LwIcons.GroupAdd, { sheet = false; askGroupName = true }, Modifier.weight(1f))
+      Column(Modifier.padding(horizontal = 12.dp).padding(bottom = 20.dp).navigationBarsPadding()) {
+        Text("Start something", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 12.dp, bottom = 8.dp))
+        val c = com.linkwell.app.ui.components.ActionColors
+        com.linkwell.app.ui.components.ActionRow("New chat", "Show a QR to one person", LwIcons.AddComment, c.Purple) { sheet = false; newChat() }
+        com.linkwell.app.ui.components.ActionRow("New group", "Name it, share one code", LwIcons.GroupAdd, c.Pink) { sheet = false; askGroupName = true }
+        com.linkwell.app.ui.components.ActionRow("Scan a QR", "Join a chat someone shows you", LwIcons.Scan, c.Teal) { sheet = false; scan() }
+        com.linkwell.app.ui.components.ActionRow("Agent room", "Chat with an AI agent, no account needed", LwIcons.Agent, c.Amber) {
+          sheet = false; open(com.linkwell.app.AgentRoomsKey)
         }
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-          ActionTile("Scan QR", "Join a chat you were shown", LwIcons.Scan, { sheet = false; scan() }, Modifier.weight(1f))
-          ActionTile("Add a device", "Use your account on another phone", LwIcons.Devices, {
-            sheet = false
-            runner.run {
-              val qr = session.flows.addDeviceQr("LinkWell · added device")
-              withContext(Dispatchers.Main) {
-                open(QrKey("Add a device", "On the new phone open LinkWell and tap \"Scan from my other phone\". Works once, for 10 minutes.", qr, avatarName = session.identity.username))
-              }
+        com.linkwell.app.ui.components.ActionRow("Add a device", "Use your account on another phone", LwIcons.Devices, c.Blue) {
+          sheet = false
+          runner.run {
+            val qr = session.flows.addDeviceQr("LinkWell · added device")
+            withContext(Dispatchers.Main) {
+              open(QrKey("Add a device", "On the new phone open LinkWell and tap \"Scan from my other phone\". Works once, for 10 minutes.", qr, avatarName = session.identity.username))
             }
-          }, Modifier.weight(1f))
-        }
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-          ActionTile("Agent room", "Chat with an AI agent", LwIcons.Agent, { sheet = false; open(com.linkwell.app.AgentRoomsKey) }, Modifier.weight(1f))
-          Spacer(Modifier.weight(1f))
+          }
         }
       }
     }
@@ -446,6 +439,7 @@ private fun ChatRowItem(row: ChatRow, modifier: Modifier = Modifier, online: Boo
     row.lastDeleted == true -> "Message deleted"
     row.lastContent == Content.LOCKED.name -> "Encrypted message"
     row.lastContent == Content.SYSTEM.name -> row.lastBody.orEmpty()
+    row.lastContent == Content.MEDIA.name -> (if (row.lastMine != true && !row.direct) "${row.lastSender}: " else "") + mediaPreview(row)
     else -> (if (row.lastMine != true && !row.direct) "${row.lastSender}: " else "") + row.lastBody.orEmpty()
   }
   Row(
@@ -582,4 +576,16 @@ internal fun snippet(body: String, query: String): String {
   val i = body.indexOf(query.trim(), ignoreCase = true)
   if (i < 40) return body
   return "…" + body.substring(i - 30).trimStart()
+}
+
+/** "📷 Photo", "🎤 Voice message", "📎 report.pdf", followed by the caption if there is one. */
+internal fun mediaPreview(row: ChatRow): String {
+  val mime = row.lastMime.orEmpty()
+  val label = when {
+    mime.startsWith("image/") -> "📷 Photo"
+    mime.startsWith("audio/") -> "🎤 Voice message"
+    mime.startsWith("video/") -> "🎬 Video"
+    else -> "📎 " + (row.lastFileName?.ifBlank { null } ?: "File")
+  }
+  return row.lastBody?.takeIf { it.isNotBlank() }?.let { "$label · $it" } ?: label
 }

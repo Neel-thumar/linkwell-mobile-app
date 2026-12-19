@@ -50,6 +50,26 @@ data class ChatPrefsEntity(
   val draft: String? = null,
 )
 
+/** v4: a photo, voice note or file of a message (see core Attachment and _context/files.md). */
+@Entity(tableName = "attachments", indices = [Index("chatId"), Index("state")])
+data class AttachmentEntity(
+  @androidx.room.PrimaryKey val messageLocalId: String,
+  val chatId: String,
+  val blobId: String,
+  /** File key until the file is on this phone (then emptied). */
+  val fileKey: String,
+  val sha256: String,
+  val mime: String,
+  val size: Long,
+  val name: String,
+  val width: Int,
+  val height: Int,
+  val durationMs: Long,
+  val thumb: String?,
+  val path: String?,
+  val state: String,
+)
+
 /** v2: starred messages (by local id, so unsent ones can be starred too). */
 @Entity(tableName = "starred", indices = [Index("chatId")])
 data class StarredEntity(@androidx.room.PrimaryKey val localId: String, val chatId: String, val starredAt: Long)
@@ -108,6 +128,9 @@ data class ChatRow(
   val lastMine: Boolean?,
   val lastDeleted: Boolean?,
   val lastContent: String?,
+  /** v4: the last message's attachment type and name (chat list preview "Photo", "Voice message", file name). */
+  val lastMime: String?,
+  val lastFileName: String?,
   val lastAt: String?,
   val lastState: String?,
   val lastCursor: Long?,
@@ -152,6 +175,8 @@ interface ChatDao {
       (SELECT m.mine $LAST) AS lastMine,
       (SELECT m.deleted $LAST) AS lastDeleted,
       (SELECT m.content $LAST) AS lastContent,
+      (SELECT a.mime FROM attachments a WHERE a.messageLocalId = (SELECT m.localId $LAST)) AS lastMime,
+      (SELECT a.name FROM attachments a WHERE a.messageLocalId = (SELECT m.localId $LAST)) AS lastFileName,
       (SELECT m.createdAt $LAST) AS lastAt,
       (SELECT m.state $LAST) AS lastState,
       (SELECT m.cursor $LAST) AS lastCursor,
@@ -178,6 +203,21 @@ interface ChatDao {
   )
   suspend fun search(q: String): List<SearchHit>
 
+  // Attachments.
+  @Query("SELECT * FROM attachments WHERE messageLocalId = :id") suspend fun attachment(id: String): AttachmentEntity?
+  @Upsert suspend fun upsertAttachment(a: AttachmentEntity)
+  @Query("DELETE FROM attachments WHERE messageLocalId = :id") suspend fun deleteAttachment(id: String)
+  @Query("SELECT * FROM attachments WHERE chatId = :chatId AND state = 'REMOTE'") suspend fun attachmentsToFetch(chatId: String): List<AttachmentEntity>
+  @Query("SELECT * FROM attachments WHERE state = :state") suspend fun attachmentsInState(state: String): List<AttachmentEntity>
+  @Query("SELECT * FROM attachments WHERE chatId = :chatId") fun attachmentsFlow(chatId: String): Flow<List<AttachmentEntity>>
+  @Query("DELETE FROM attachments WHERE chatId = :chatId") suspend fun deleteAttachments(chatId: String)
+  /** Photos and videos of a chat that are on this phone, newest first (chat info "Media"). */
+  @Query(
+    """SELECT a.* FROM attachments a JOIN messages m ON m.localId = a.messageLocalId
+    WHERE a.chatId = :chatId AND a.state = 'READY' AND m.hidden = 0 AND m.deleted = 0 ORDER BY m.createdAt DESC""",
+  )
+  fun readyAttachments(chatId: String): Flow<List<AttachmentEntity>>
+
   // Starred.
   @Upsert suspend fun star(s: StarredEntity)
   @Query("DELETE FROM starred WHERE localId = :localId") suspend fun unstar(localId: String)
@@ -194,7 +234,8 @@ interface ChatDao {
   @Query(
     """SELECT c.id AS chatId, COALESCE(p.customName, c.title) AS title, c.direct,
       (SELECT COUNT(*) FROM messages m WHERE m.chatId = c.id) AS messages,
-      (SELECT COALESCE(SUM(LENGTH(COALESCE(m.body, '')) + LENGTH(COALESCE(m.raw, '')) + 120), 0) FROM messages m WHERE m.chatId = c.id) AS bytes
+      (SELECT COALESCE(SUM(LENGTH(COALESCE(m.body, '')) + LENGTH(COALESCE(m.raw, '')) + 120), 0) FROM messages m WHERE m.chatId = c.id)
+        + (SELECT COALESCE(SUM(a.size), 0) FROM attachments a WHERE a.chatId = c.id AND a.state = 'READY') AS bytes
     FROM chats c LEFT JOIN chat_prefs p ON p.chatId = c.id ORDER BY bytes DESC""",
   )
   fun usage(): Flow<List<ChatUsage>>
@@ -231,13 +272,16 @@ interface ChatDao {
 @Database(
   entities = [
     ChatEntity::class, MessageEntity::class, ReactionEntity::class, PendingOpEntity::class, DeviceNameEntity::class,
-    ChatPrefsEntity::class, StarredEntity::class, AgentRoomEntity::class, AgentMessageEntity::class,
+    ChatPrefsEntity::class, StarredEntity::class, AgentRoomEntity::class, AgentMessageEntity::class, AttachmentEntity::class,
   ],
-  version = 3,
+  version = 4,
   exportSchema = true,
   // v2 only adds tables and columns with defaults, so Room writes the migration.
   // v3 adds the agent room tables (AgentDb.kt).
-  autoMigrations = [androidx.room.AutoMigration(from = 1, to = 2), androidx.room.AutoMigration(from = 2, to = 3)],
+  // v4 adds attachments.
+  autoMigrations = [
+    androidx.room.AutoMigration(from = 1, to = 2), androidx.room.AutoMigration(from = 2, to = 3), androidx.room.AutoMigration(from = 3, to = 4),
+  ],
 )
 abstract class AppDatabase : RoomDatabase() {
   abstract fun chats(): ChatDao

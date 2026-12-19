@@ -245,20 +245,6 @@ fun BubbleArt() {
   }
 }
 
-/** Big tappable tile with a tinted icon (the + sheet). */
-@Composable
-fun ActionTile(title: String, subtitle: String, icon: Painter, onClick: () -> Unit, modifier: Modifier = Modifier) {
-  Surface(onClick = onClick, shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = modifier) {
-    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-      Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(BrandGradient), contentAlignment = Alignment.Center) {
-        Icon(icon, null, tint = Color.White, modifier = Modifier.size(22.dp))
-      }
-      Text(title, style = MaterialTheme.typography.titleSmall)
-      Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, minLines = 2)
-    }
-  }
-}
-
 /** Rounded group of rows (settings, info). */
 @Composable
 fun SectionCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {

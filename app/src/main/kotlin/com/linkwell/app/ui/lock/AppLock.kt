@@ -88,13 +88,18 @@ fun LockGate(content: @Composable () -> Unit) {
   val legacy = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
     if (it.resultCode == Activity.RESULT_OK) lock.unlock()
   }
+  fun screenLockCheck() {
+    @Suppress("DEPRECATION")
+    context.getSystemService(KeyguardManager::class.java)
+      .createConfirmDeviceCredentialIntent("Unlock LinkWell", null)?.let { legacy.launch(it) } ?: lock.unlock()
+  }
   fun ask() {
+    // If the biometric prompt can't start (missing permission, vendor quirk), fall back to the
+    // phone's own screen-lock check instead of crashing: a crash here would lock the user out.
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-      prompt(context) { lock.unlock() }
+      runCatching { prompt(context) { lock.unlock() } }.onFailure { screenLockCheck() }
     } else {
-      @Suppress("DEPRECATION")
-      context.getSystemService(KeyguardManager::class.java)
-        .createConfirmDeviceCredentialIntent("Unlock LinkWell", null)?.let { legacy.launch(it) } ?: lock.unlock()
+      screenLockCheck()
     }
   }
   LaunchedEffect(Unit) { ask() }

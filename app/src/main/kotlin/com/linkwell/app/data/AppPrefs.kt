@@ -45,6 +45,11 @@ class AppPrefs(context: Context) {
   val enterSends: StateFlow<Boolean> = _enterSends.asStateFlow()
   fun setEnterSends(v: Boolean) { sp.edit().putBoolean(ENTER_SENDS, v).apply(); _enterSends.value = v }
 
+  /** Download received photos and voice messages as soon as they arrive (other files wait for a tap). */
+  private val _autoDownload = MutableStateFlow(sp.getBoolean(AUTO_DOWNLOAD, true))
+  val autoDownload: StateFlow<Boolean> = _autoDownload.asStateFlow()
+  fun setAutoDownload(v: Boolean) { sp.edit().putBoolean(AUTO_DOWNLOAD, v).apply(); _autoDownload.value = v }
+
   /** Version of the profile photo this device uploaded (the hub does not list me among my peers). Cleared on sign-out. */
   private val _myAvatar = MutableStateFlow(sp.getString(MY_AVATAR, null))
   val myAvatarVersion: StateFlow<String?> = _myAvatar.asStateFlow()
@@ -60,5 +65,6 @@ class AppPrefs(context: Context) {
     const val SECURE_SCREEN = "secure_screen"
     const val ENTER_SENDS = "enter_sends"
     const val MY_AVATAR = "my_avatar_version"
+    const val AUTO_DOWNLOAD = "auto_download"
   }
 }

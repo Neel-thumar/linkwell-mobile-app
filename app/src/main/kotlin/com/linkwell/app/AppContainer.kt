@@ -33,6 +33,8 @@ class Session(
   caps: HubCapabilities,
   store: ChatStore,
   keys: ChatKeys,
+  media: com.linkwell.core.chat.MediaStore,
+  autoFetch: (com.linkwell.core.chat.Attachment) -> Boolean,
   onAccountSignedOut: () -> Unit,
 ) {
   @Volatile var identity: Identity = identity
@@ -40,7 +42,7 @@ class Session(
   @Volatile var caps: HubCapabilities = caps
     internal set
   val hub = OkHttpHub(identity.server, deviceToken = { this.identity.token }, appToken = { this.identity.appToken })
-  val engine = ChatEngine(hub, store, keys, { Me(this.identity.deviceId, this.identity.username) }, { this.caps })
+  val engine = ChatEngine(hub, store, keys, { Me(this.identity.deviceId, this.identity.username) }, { this.caps }, media, hub, autoFetch)
   val flows = AccountFlows(hub, { this.identity }, keys, { this.caps }, onAccountSignedOut)
 }
 
@@ -55,6 +57,7 @@ class AppContainer(context: Context) {
   val db = AppDatabase.open(context)
   val store = RoomChatStore(db.chats())
   val prefs = com.linkwell.app.data.AppPrefs(context)
+  val media = com.linkwell.app.data.AppMediaStore(context)
   /** Profile photos (mine and my peers'), fetched through the current session. */
   val avatars = com.linkwell.app.data.AvatarCache(context) { _session.value?.hub }
   /** Agent rooms (no account needed; they work signed in or out). */
@@ -86,7 +89,11 @@ class AppContainer(context: Context) {
   val defaultDeviceName: String = "LinkWell · ${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}"
 
   private fun buildSession(id: Identity, caps: HubCapabilities) =
-    Session(id, caps, store, keys, onAccountSignedOut = { signedOutByHub.value = true })
+    Session(id, caps, store, keys, media, ::autoFetch, onAccountSignedOut = { signedOutByHub.value = true })
+
+  /** Received photos and voice notes download at once (when allowed); other files wait for a tap. */
+  private fun autoFetch(a: com.linkwell.core.chat.Attachment): Boolean =
+    prefs.autoDownload.value && (a.isImage || a.isAudio) && a.size <= 16L * 1024 * 1024
 
   suspend fun signIn(server: String, username: String, password: String) = start(server) { hub, caps ->
     AccountFlows.signIn(hub, server, username.trim(), password, defaultDeviceName, caps)
@@ -162,6 +169,7 @@ class AppContainer(context: Context) {
     pendingOpenChat.value = null
     prefs.setMyAvatarVersion(null)
     avatars.clear()
+    media.deleteAll()
     secure.clear()
     db.clearAllTables()
     com.linkwell.app.ui.share.ChatShortcuts.clear(appContext)
@@ -174,6 +182,8 @@ class AppContainer(context: Context) {
     dao.deleteReactions(chatId)
     dao.deleteStarred(chatId)
     dao.deletePendingOpsOf(chatId)
+    dao.deleteAttachments(chatId)
+    media.deleteChat(chatId)
     // No older paging, or scrolling up would bring the history back.
     store.chat(chatId)?.let { store.upsertChat(it.copy(olderCursor = null)) }
   }

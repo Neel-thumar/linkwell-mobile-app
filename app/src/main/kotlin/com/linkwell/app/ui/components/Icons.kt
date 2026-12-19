@@ -69,4 +69,13 @@ object LwIcons {
   val Agent: Painter @Composable get() = painterResource(R.drawable.ic_smart_toy)
   val Timer: Painter @Composable get() = painterResource(R.drawable.ic_timer)
   val AddLink: Painter @Composable get() = painterResource(R.drawable.ic_add_link)
+  val Attach: Painter @Composable get() = painterResource(R.drawable.ic_attach_file)
+  val Mic: Painter @Composable get() = painterResource(R.drawable.ic_mic)
+  val Camera: Painter @Composable get() = painterResource(R.drawable.ic_photo_camera)
+  val Image: Painter @Composable get() = painterResource(R.drawable.ic_image)
+  val FileDoc: Painter @Composable get() = painterResource(R.drawable.ic_description)
+  val Play: Painter @Composable get() = painterResource(R.drawable.ic_play_arrow_fill)
+  val Pause: Painter @Composable get() = painterResource(R.drawable.ic_pause_fill)
+  val Download: Painter @Composable get() = painterResource(R.drawable.ic_download)
+  val Stop: Painter @Composable get() = painterResource(R.drawable.ic_stop_fill)
 }

@@ -16,7 +16,7 @@ import com.linkwell.core.protocol.PayloadCodec
  *  - An op whose target is not stored yet waits in pending ops.
  *  - Applying the same hub message twice changes nothing.
  */
-class MessageApplier(private val store: ChatStore) {
+class MessageApplier(private val store: ChatStore, private val media: MediaStore? = null) {
   companion object {
     /** Longest group name a `name` op may set. */
     const val MAX_NAME = 80
@@ -76,6 +76,15 @@ class MessageApplier(private val store: ChatStore) {
         val target = store.message(ref)
         if (target == null) store.savePendingOp(op) else applyOp(op, target)
       }
+      Envelope.Kind.FILE -> {
+        val f = e.file ?: return
+        // The attachment first: a delete that was waiting for this message then finds and removes it.
+        store.upsertAttachment(Attachment(
+          base.localId, dto.channelId, f.blobId, f.key, f.sha256, f.mime, f.size, f.name.take(200), f.width, f.height, f.durationMs, f.thumb,
+          path = null, state = AttState.REMOTE,
+        ))
+        insert(base.copy(content = Content.MEDIA, body = e.body?.takeIf { it.isNotBlank() }, senderName = name, raw = null))
+      }
       Envelope.Kind.RENAME -> {
         val newName = e.body?.trim()?.take(MAX_NAME).orEmpty()
         if (newName.isEmpty()) return
@@ -106,6 +115,7 @@ class MessageApplier(private val store: ChatStore) {
         target.copy(body = op.body.orEmpty(), edited = true).also { store.upsertMessage(it) }
       } else target
       Envelope.Kind.DELETE -> if (sameSender) {
+        dropAttachment(target.localId)
         target.copy(body = null, deleted = true, raw = null).also { store.upsertMessage(it) }
       } else target
       Envelope.Kind.REACT -> {
@@ -116,5 +126,12 @@ class MessageApplier(private val store: ChatStore) {
       }
       else -> target
     }
+  }
+
+  /** Removes a message's file from this phone (deleted for everyone, or just for me). */
+  suspend fun dropAttachment(messageLocalId: String) {
+    val a = store.attachment(messageLocalId) ?: return
+    a.path?.let { runCatching { media?.delete(it) } }
+    store.deleteAttachment(messageLocalId)
   }
 }

@@ -1,6 +1,13 @@
 package com.linkwell.core.chat
 
+import com.linkwell.core.crypto.FileCrypto
 import com.linkwell.core.hub.ChangesResponse
+import com.linkwell.core.hub.FileTransfer
+import com.linkwell.core.protocol.FileInfo
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import com.linkwell.core.hub.ReadsDto
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -58,12 +65,19 @@ class ChatEngine(
   private val keys: ChatKeys,
   private val me: () -> Me,
   private val capsOf: () -> HubCapabilities = { HubCapabilities.CURRENT },
+  /** Where received and sent files live on this phone (null: no file support, e.g. in tests). */
+  private val media: MediaStore? = null,
+  /** Moves file bytes to and from the hub's object storage. */
+  private val transfer: FileTransfer? = null,
+  /** Which received files to download as soon as they arrive (the rest wait for a tap). */
+  private val autoFetch: (Attachment) -> Boolean = { false },
+  private val fetchScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) {
   constructor(api: DeviceApi, store: ChatStore, keys: ChatKeys, me: () -> Me, caps: HubCapabilities) :
     this(api, store, keys, me, { caps })
 
   private val caps get() = capsOf()
-  private val applier = MessageApplier(store)
+  private val applier = MessageApplier(store, media)
   private val locks = ConcurrentHashMap<String, Mutex>()
   private fun lock(chatId: String) = locks.getOrPut(chatId) { Mutex() }
 
@@ -217,6 +231,7 @@ class ChatEngine(
     val first = store.chat(chatId)?.syncCursor == null
     val count = syncLocked(chatId)
     resolveDirectTitle(chatId, count > 0 || first)
+    if (count > 0 && media != null) fetchScope.launch { runCatching { fetchPending(chatId) } }
     return count
   }
 
@@ -289,6 +304,10 @@ class ChatEngine(
     val m = store.messageByLocalId(localId)?.takeIf { it.state == SendState.FAILED } ?: return null
     val chat = store.chat(m.chatId) ?: return null
     store.upsertMessage(m.copy(state = SendState.SENDING))
+    store.attachment(m.localId)?.let { a ->
+      store.upsertAttachment(a.copy(state = AttState.UPLOADING))
+      return uploadAndPublish(chat, m)
+    }
     return publishLocal(chat, m)
   }
 
@@ -330,7 +349,10 @@ class ChatEngine(
   }
 
   /** Hides a message on this phone only. */
-  suspend fun deleteForMe(message: ChatMessage) = store.upsertMessage(message.copy(hidden = true))
+  suspend fun deleteForMe(message: ChatMessage) {
+    applier.dropAttachment(message.localId)
+    store.upsertMessage(message.copy(hidden = true))
+  }
 
   private suspend fun sendOp(target: ChatMessage, envelope: Envelope) {
     val chat = requireNotNull(store.chat(target.chatId)) { "Unknown chat" }
@@ -342,6 +364,119 @@ class ChatEngine(
       // Apply now so the change shows at once; when sync brings the same op back, applying it again changes nothing.
       val op = PendingOp(sent.id, chat.id, target.serverId, e.kind, me().deviceId, e.from.orEmpty(), e.body, e.emoji)
       store.message(target.serverId)?.let { applier.applyOp(op, it) }
+    }
+  }
+
+  // ---- shared files (feature `blobs`; spec: _context/files.md) ----
+
+  private val fetching = ConcurrentHashMap<String, Mutex>()
+
+  /**
+   * Sends a photo, voice note or file. [bytes] is the original; it is saved on this phone, then
+   * encrypted with a fresh key and uploaded, and a `file` message tells the chat where it is.
+   * Shows at once as SENDING; FAILED can be retried with [retry]. Needs an encrypted chat.
+   */
+  suspend fun sendFile(chatId: String, bytes: ByteArray, meta: FileMeta, caption: String? = null, replyTo: String? = null): ChatMessage {
+    val chat = requireNotNull(store.chat(chatId)) { "Unknown chat" }
+    val files = requireNotNull(media) { "Files are not available" }
+    require(caps.blobs) { "This server can't share files yet" }
+    require(chat.encrypted && chat.format.supportsProtocol) { "Files can only be sent in end-to-end encrypted chats" }
+    require(bytes.isNotEmpty()) { "That file is empty" }
+    val limit = caps.blobMaxBytes - FileCrypto.OVERHEAD
+    require(bytes.size <= limit) { "That file is too big. The limit is ${limit / (1024 * 1024)} MB." }
+    val localId = "local-" + UUID.randomUUID()
+    val path = files.save(chatId, localId, bytes)
+    store.upsertAttachment(Attachment(
+      localId, chatId, blobId = "", key = FileCrypto.newKey(), sha256 = "", mime = meta.mime, size = bytes.size.toLong(),
+      name = meta.name, width = meta.width, height = meta.height, durationMs = meta.durationMs, thumb = meta.thumb,
+      path = path, state = AttState.UPLOADING,
+    ))
+    val local = ChatMessage(
+      localId = localId, serverId = null, chatId = chatId, cursor = null, senderDeviceId = me().deviceId, senderName = me().displayName,
+      mine = true, body = caption?.trim()?.takeIf { it.isNotEmpty() }, content = Content.MEDIA, replyTo = replyTo,
+      createdAt = java.time.Instant.now().toString(), state = SendState.SENDING,
+    )
+    store.upsertMessage(local)
+    return uploadAndPublish(chat, local)
+  }
+
+  /** Encrypt, upload (once: a retry after a failed publish reuses the uploaded file), then publish the `file` message. */
+  private suspend fun uploadAndPublish(chat: Chat, local: ChatMessage): ChatMessage {
+    val files = requireNotNull(media); val net = requireNotNull(transfer) { "Files are not available" }
+    var att = requireNotNull(store.attachment(local.localId)) { "Attachment missing" }
+    try {
+      if (att.blobId.isEmpty()) {
+        val plain = files.read(att.path ?: error("The file is no longer on this phone")) ?: error("The file is no longer on this phone")
+        val enc = FileCrypto.encrypt(plain, att.key)
+        val made = api.createBlob(chat.id, enc.bytes.size.toLong())
+        net.upload(made.upload.url, made.upload.headers, enc.bytes)
+        api.completeBlob(made.blobId)
+        att = att.copy(blobId = made.blobId, sha256 = enc.sha256).also { store.upsertAttachment(it) }
+      }
+      val info = FileInfo(att.blobId, att.key, att.sha256, att.mime, att.size, att.name, att.width, att.height, att.durationMs, att.thumb)
+      val envelope = Envelope(kind = Envelope.Kind.FILE, body = local.body, from = me().displayName, file = info)
+      return lock(chat.id).withLock {
+        val payload = PayloadCodec.encode(envelope, chat.format, keys.key(chat.id))
+        val sent = api.publish(chat.id, payload, local.replyTo)
+        store.upsertAttachment(att.copy(state = AttState.READY, key = ""))
+        local.copy(serverId = sent.id, cursor = sent.cursor.toLongOrNull(), createdAt = sent.createdAt, state = SendState.SENT)
+          .also { store.upsertMessage(it) }
+      }
+    } catch (e: Exception) {
+      store.upsertAttachment(att.copy(state = AttState.FAILED))
+      store.upsertMessage(local.copy(state = SendState.FAILED))
+      throw e
+    }
+  }
+
+  /**
+   * Downloads, verifies and decrypts a received file, saves it on this phone, then tells the hub
+   * so it can delete its copy once everyone has it. Never throws for hub or network trouble:
+   * look at the returned [Attachment.state] (EXPIRED: gone from the hub; FAILED: tap to retry;
+   * REMOTE: the sender's upload is still finishing).
+   */
+  suspend fun downloadAttachment(messageLocalId: String): Attachment? {
+    val files = media ?: return null; val net = transfer ?: return null
+    return fetching.getOrPut(messageLocalId) { Mutex() }.withLock {
+      var a = store.attachment(messageLocalId) ?: return@withLock null
+      if (a.state == AttState.READY || a.state == AttState.UPLOADING || a.blobId.isEmpty()) return@withLock a
+      a = a.copy(state = AttState.DOWNLOADING).also { store.upsertAttachment(it) }
+      try {
+        val link = api.blobDownload(a.blobId)
+        val enc = net.download(link.url)
+        check(FileCrypto.sha256Hex(enc) == a.sha256) { "The file arrived damaged" }
+        val plain = checkNotNull(FileCrypto.decrypt(enc, a.key)) { "The file could not be opened" }
+        val path = files.save(a.chatId, a.messageLocalId, plain)
+        a = a.copy(path = path, state = AttState.READY, key = "").also { store.upsertAttachment(it) }
+        runCatching { api.ackBlob(a.blobId) } // best effort: the hub also deletes it at its expiry
+        a
+      } catch (e: kotlinx.coroutines.CancellationException) {
+        store.upsertAttachment(a.copy(state = AttState.REMOTE)); throw e
+      } catch (e: HubException.Gone) {
+        a.copy(state = AttState.EXPIRED).also { store.upsertAttachment(it) }
+      } catch (e: HubException.NotFound) {
+        a.copy(state = AttState.EXPIRED).also { store.upsertAttachment(it) }
+      } catch (e: HubException.Conflict) {
+        a.copy(state = AttState.REMOTE).also { store.upsertAttachment(it) }
+      } catch (e: HubException.Unauthorized) {
+        a.copy(state = AttState.REMOTE).also { store.upsertAttachment(it) }.also { throw e }
+      } catch (e: Exception) {
+        a.copy(state = AttState.FAILED).also { store.upsertAttachment(it) }
+      }
+    }
+  }
+
+  /** Downloads this chat's waiting files that [autoFetch] allows. */
+  suspend fun fetchPending(chatId: String) {
+    for (a in store.attachmentsToFetch(chatId)) if (autoFetch(a)) downloadAttachment(a.messageLocalId)
+  }
+
+  /** After a crash or kill: downloads that were running start over, uploads that were running can be retried. Call at start. */
+  suspend fun recoverFiles() {
+    for (a in store.attachmentsInState(AttState.DOWNLOADING)) store.upsertAttachment(a.copy(state = AttState.REMOTE))
+    for (a in store.attachmentsInState(AttState.UPLOADING)) {
+      store.upsertAttachment(a.copy(state = AttState.FAILED))
+      store.messageByLocalId(a.messageLocalId)?.takeIf { it.state == SendState.SENDING }?.let { store.upsertMessage(it.copy(state = SendState.FAILED)) }
     }
   }
 

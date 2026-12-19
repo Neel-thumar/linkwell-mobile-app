@@ -65,6 +65,16 @@ class ForegroundSync(private val container: AppContainer) : DefaultLifecycleObse
       if (session == null) { delay(1_000); continue }
       if (_status.value != SyncStatus.OK) _status.value = SyncStatus.CONNECTING
       container.refreshHub(session)
+      if (recovered !== session) {
+        recovered = session
+        // Files interrupted by a kill restart; waiting ones are fetched (when auto-download allows).
+        scope.launch {
+          runCatching {
+            session.engine.recoverFiles()
+            for (chat in container.store.chats()) if (!chat.gone) session.engine.fetchPending(chat.id)
+          }
+        }
+      }
       if (session.caps.changesFeed) changesLoop(session) else pollLoop(session)
     }
   }
@@ -94,6 +104,7 @@ class ForegroundSync(private val container: AppContainer) : DefaultLifecycleObse
   }
 
   private var backoffMs = 0L
+  @Volatile private var recovered: Session? = null
 
   // ---- changes feed (new hubs) ----
 

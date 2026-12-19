@@ -1,6 +1,16 @@
 package com.linkwell.core
 
+import com.linkwell.core.chat.Attachment
+import com.linkwell.core.chat.AttState
 import com.linkwell.core.chat.Chat
+import com.linkwell.core.chat.MediaStore
+import com.linkwell.core.hub.BlobAckResponse
+import com.linkwell.core.hub.BlobCreateResponse
+import com.linkwell.core.hub.BlobDownloadResponse
+import com.linkwell.core.hub.BlobStatusResponse
+import com.linkwell.core.hub.BlobUploadDto
+import com.linkwell.core.hub.FileTransfer
+import com.linkwell.core.hub.HubException
 import com.linkwell.core.chat.ChatKeys
 import com.linkwell.core.chat.ChatMessage
 import com.linkwell.core.chat.ChatStore
@@ -30,6 +40,13 @@ class FakeStore : ChatStore {
   val ops = mutableListOf<PendingOp>()
   val reactions = mutableMapOf<Pair<String, String>, Reaction>()
   val names = mutableMapOf<String, String>()
+  val attachments = linkedMapOf<String, Attachment>()
+
+  override suspend fun attachment(messageLocalId: String) = attachments[messageLocalId]
+  override suspend fun upsertAttachment(attachment: Attachment) { attachments[attachment.messageLocalId] = attachment }
+  override suspend fun deleteAttachment(messageLocalId: String) { attachments.remove(messageLocalId) }
+  override suspend fun attachmentsToFetch(chatId: String) = attachments.values.filter { it.chatId == chatId && it.state == AttState.REMOTE }
+  override suspend fun attachmentsInState(state: AttState) = attachments.values.filter { it.state == state }
 
   override suspend fun chats() = chats.values.toList()
   override suspend fun chat(id: String) = chats[id]
@@ -73,6 +90,23 @@ class FakeHub {
   var peers = listOf<PeerDto>()
   var peersVersion = "1"
   val avatars = mutableMapOf<String, ByteArray>()
+  /** Object storage: signed url → bytes (what the hub's store holds: encrypted). */
+  val objects = mutableMapOf<String, ByteArray>()
+  val blobSizes = mutableMapOf<String, Long>()
+  val acks = mutableListOf<Pair<String, String>>()
+  val goneBlobs = mutableSetOf<String>()
+  private var blobSeq = 0
+  /** Fails the next N uploads (network). */
+  var failUploads = 0
+
+  val transfer = object : FileTransfer {
+    override suspend fun upload(url: String, headers: Map<String, String>, bytes: ByteArray) {
+      if (failUploads > 0) { failUploads--; throw HubException.Network(java.io.IOException("upload lost")) }
+      objects[url] = bytes
+    }
+    override suspend fun download(url: String): ByteArray = objects[url] ?: throw HubException.NotFound("no object")
+  }
+
   /** Every `changes` request, to check which cursors the app sent. */
   val changeCalls = mutableListOf<Triple<String?, String?, String?>>()
 
@@ -124,6 +158,28 @@ class FakeHub {
       }
       return ChangesResponse(cursor, latest, ids, reads, this@FakeHub.peersVersion)
     }
+    override suspend fun createBlob(channelId: String, size: Long): BlobCreateResponse {
+      val id = "b${++blobSeq}"; blobSizes[id] = size
+      return BlobCreateResponse(id, size, "2027-01-01T00:00:00Z", 1, BlobUploadDto("fake://store/$id", "PUT", mapOf("Content-Length" to size.toString())))
+    }
+    override suspend fun completeBlob(blobId: String): BlobStatusResponse {
+      val stored = objects["fake://store/$blobId"] ?: throw HubException.Conflict("not uploaded")
+      if (stored.size.toLong() != blobSizes[blobId]) throw HubException.Conflict("wrong size")
+      return BlobStatusResponse(blobId, "ready", stored.size.toLong())
+    }
+    override suspend fun blobDownload(blobId: String): BlobDownloadResponse {
+      if (blobId in goneBlobs) throw HubException.Gone("gone")
+      if ("fake://store/$blobId" !in objects) throw HubException.NotFound("unknown")
+      return BlobDownloadResponse(blobId, 0, "", "fake://store/$blobId")
+    }
+    override suspend fun ackBlob(blobId: String): Boolean { acks += blobId to deviceId; return false }
     override suspend fun signOutDevice() { signedOutDevices += deviceId }
   }
+}
+
+class FakeMedia : MediaStore {
+  val files = mutableMapOf<String, ByteArray>()
+  override suspend fun save(chatId: String, localId: String, bytes: ByteArray): String = "media/$chatId/$localId".also { files[it] = bytes }
+  override suspend fun read(path: String) = files[path]
+  override suspend fun delete(path: String) { files.remove(path) }
 }

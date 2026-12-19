@@ -106,14 +106,13 @@ fun AgentRoomsScreen(open: (NavKey) -> Unit, back: () -> Unit) {
   Scaffold(snackbarHost = { SnackbarHost(snackbar) }, containerColor = MaterialTheme.colorScheme.background) { pad ->
     Column(Modifier.fillMaxSize().padding(bottom = pad.calculateBottomPadding())) {
       ScreenHeader("Agent rooms", back, subtitle = "Chat with an AI agent and run the room. No account needed.")
-      Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        GradientButton("New agent room", { starting = true }, Modifier.fillMaxWidth(), loading = runner.busy, icon = LwIcons.Agent)
-        Row {
-          TonalButton("Scan QR", { scan() }, Modifier.weight(1f), icon = LwIcons.Scan)
-          Spacer(Modifier.width(10.dp))
-          TonalButton("Paste link", { pasting = true }, Modifier.weight(1f), icon = LwIcons.AddLink)
-        }
+      Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+        val c = com.linkwell.app.ui.components.ActionColors
+        com.linkwell.app.ui.components.ActionCircle("New room", LwIcons.Agent, c.Amber, { if (!runner.busy) starting = true })
+        com.linkwell.app.ui.components.ActionCircle("Scan QR", LwIcons.Scan, c.Teal, { scan() })
+        com.linkwell.app.ui.components.ActionCircle("Paste link", LwIcons.AddLink, c.Purple, { pasting = true })
       }
+      if (runner.busy) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 20.dp))
       if (rows.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
           EmptyState(

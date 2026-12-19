@@ -15,6 +15,13 @@ interface ChatStore {
   /** Sender name of the newest readable message from another device in [chatId], or null. */
   suspend fun otherSenderName(chatId: String): String?
 
+  suspend fun attachment(messageLocalId: String): Attachment?
+  suspend fun upsertAttachment(attachment: Attachment)
+  suspend fun deleteAttachment(messageLocalId: String)
+  /** Attachments of [chatId] still to download (state REMOTE). */
+  suspend fun attachmentsToFetch(chatId: String): List<Attachment>
+  suspend fun attachmentsInState(state: AttState): List<Attachment>
+
   suspend fun savePendingOp(op: PendingOp)
   suspend fun pendingOps(ref: String): List<PendingOp>
   suspend fun deletePendingOps(ref: String)

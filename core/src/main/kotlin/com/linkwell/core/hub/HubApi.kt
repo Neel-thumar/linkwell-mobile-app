@@ -67,6 +67,22 @@ interface DeviceApi {
   suspend fun removeAvatar()
   /** A device's photo, or null when it has none. */
   suspend fun avatar(deviceId: String, version: String?): ByteArray?
+
+  // ---- shared files (feature `blobs`); the bytes move through [FileTransfer] ----
+  /** Asks for an upload slot for exactly [size] (encrypted) bytes. 403 over quota, 400 too big. */
+  suspend fun createBlob(channelId: String, size: Long): BlobCreateResponse
+  /** Tells the hub the bytes are uploaded. 409 if they are not there or the wrong size. */
+  suspend fun completeBlob(blobId: String): BlobStatusResponse
+  /** A short-lived download link. 410 gone, 409 still uploading, 404 unknown. */
+  suspend fun blobDownload(blobId: String): BlobDownloadResponse
+  /** This device has the file; once every recipient did, the hub deletes it. */
+  suspend fun ackBlob(blobId: String): Boolean
   /** Disables this device on the hub (feature `device-sign-out`); its tokens stop working. */
   suspend fun signOutDevice()
+}
+
+/** Moves encrypted bytes straight to and from the hub's object storage through signed links (no auth header). */
+interface FileTransfer {
+  suspend fun upload(url: String, headers: Map<String, String>, bytes: ByteArray)
+  suspend fun download(url: String): ByteArray
 }

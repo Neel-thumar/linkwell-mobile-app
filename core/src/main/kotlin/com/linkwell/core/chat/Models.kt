@@ -47,8 +47,8 @@ data class Chat(
   }
 }
 
-/** SYSTEM: an event shown as a centered note (group renamed), [ChatMessage.body] is its text. */
-enum class Content { TEXT, LOCKED, TOO_NEW, OTHER, SYSTEM }
+/** SYSTEM: an event shown as a centered note (group renamed), [ChatMessage.body] is its text. MEDIA: a photo, voice note or file ([Attachment]); [ChatMessage.body] is the caption. */
+enum class Content { TEXT, LOCKED, TOO_NEW, OTHER, SYSTEM, MEDIA }
 
 enum class SendState { SENDING, SENT, FAILED }
 

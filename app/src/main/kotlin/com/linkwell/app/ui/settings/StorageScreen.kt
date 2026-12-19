@@ -67,7 +67,7 @@ fun StorageScreen(open: (NavKey) -> Unit, back: () -> Unit) {
   val lw = LinkWellTheme.colors
   LaunchedEffect(usage) {
     dbBytes = withContext(Dispatchers.IO) {
-      listOf("linkwell.db", "linkwell.db-wal", "linkwell.db-shm").sumOf { context.getDatabasePath(it).length() }
+      listOf("linkwell.db", "linkwell.db-wal", "linkwell.db-shm").sumOf { context.getDatabasePath(it).length() } + container.media.totalBytes()
     }
   }
   val total = usage.sumOf { it.bytes }.coerceAtLeast(1)
@@ -80,7 +80,7 @@ fun StorageScreen(open: (NavKey) -> Unit, back: () -> Unit) {
         item {
           Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surface).padding(20.dp)) {
             Text(Formatter.formatShortFileSize(context, dbBytes), style = MaterialTheme.typography.headlineMedium)
-            Text("${com.linkwell.app.ui.common.plural(messages, "message")} in ${com.linkwell.app.ui.common.plural(usage.size, "chat")} on this phone", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("${com.linkwell.app.ui.common.plural(messages, "message")} and their files in ${com.linkwell.app.ui.common.plural(usage.size, "chat")} on this phone", color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(10.dp))
             Text(
               "Your history lives only here: the server keeps just the newest messages for a short time. Export a chat from its info page to keep a copy.",

@@ -63,6 +63,8 @@ import kotlinx.serialization.Serializable
   val group: Boolean = false,
 ) : NavKey
 @Serializable data object SettingsKey : NavKey
+/** Full-screen photo of message [localId]. */
+@Serializable data class MediaKey(val chatId: String, val localId: String) : NavKey
 @Serializable data object AgentRoomsKey : NavKey
 @Serializable data class AgentRoomKey(val key: String) : NavKey
 /** [secret] is the one-time phone link secret; it lives only in this app's memory (like QrKey). */
@@ -156,6 +158,7 @@ fun AppNavigation() {
           })
         }
         agentEntries(backStack)
+        entry<MediaKey> { k -> com.linkwell.app.ui.chat.PhotoViewerScreen(k.chatId, k.localId, back = { backStack.removeLastOrNull() }) }
         entry<SettingsKey> { SettingsScreen(open = { backStack.add(it) }, back = { backStack.removeLastOrNull() }) }
       },
     )

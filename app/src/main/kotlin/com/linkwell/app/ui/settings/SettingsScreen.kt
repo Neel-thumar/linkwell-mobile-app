@@ -219,6 +219,7 @@ private fun AppearanceAndPrivacy(snackbar: SnackbarHostState) {
   val lockAfter by prefs.lockAfter.collectAsStateWithLifecycle()
   val secure by prefs.secureScreen.collectAsStateWithLifecycle()
   val enterSends by prefs.enterSends.collectAsStateWithLifecycle()
+  val autoDownload by prefs.autoDownload.collectAsStateWithLifecycle()
   val scope = rememberCoroutineScope()
   val lw = LinkWellTheme.colors
   var pickTheme by remember { mutableStateOf(false) }
@@ -226,6 +227,10 @@ private fun AppearanceAndPrivacy(snackbar: SnackbarHostState) {
 
   SectionCard {
     SettingRow("Theme", when (theme) { ThemeMode.SYSTEM -> "Same as the phone"; ThemeMode.LIGHT -> "Light"; ThemeMode.DARK -> "Dark" }, LwIcons.Contrast, onClick = { pickTheme = true })
+    HorizontalDivider(Modifier.padding(start = 70.dp), color = lw.divider)
+    SettingRow("Download photos and voice automatically", "Other files wait until you tap them", LwIcons.Download, trailing = {
+      Switch(autoDownload, { prefs.setAutoDownload(it) })
+    })
     HorizontalDivider(Modifier.padding(start = 70.dp), color = lw.divider)
     SettingRow("Enter key sends", "Send with the keyboard's Enter key instead of adding a new line", LwIcons.EnterKey, trailing = {
       Switch(enterSends, { prefs.setEnterSends(it) })

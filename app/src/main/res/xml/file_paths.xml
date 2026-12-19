@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Chat files (decrypted, app-private) and camera captures; see data/AppMediaStore.kt. -->
+<paths>
+    <files-path name="media" path="media/" />
+    <cache-path name="camera" path="camera/" />
+</paths>

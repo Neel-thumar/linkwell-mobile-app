@@ -1,5 +1,7 @@
 package com.linkwell.app.data.db
 
+import com.linkwell.core.chat.AttState
+import com.linkwell.core.chat.Attachment
 import com.linkwell.core.chat.Chat
 import com.linkwell.core.chat.ChatMessage
 import com.linkwell.core.chat.ChatStore
@@ -18,6 +20,11 @@ class RoomChatStore(private val dao: ChatDao) : ChatStore {
   override suspend fun upsertMessage(message: ChatMessage) = dao.upsertMessage(message.toEntity())
   override suspend fun lockedMessages(chatId: String) = dao.locked(chatId).map { it.toModel() }
   override suspend fun otherSenderName(chatId: String) = dao.otherSenderName(chatId)
+  override suspend fun attachment(messageLocalId: String) = dao.attachment(messageLocalId)?.toModel()
+  override suspend fun upsertAttachment(attachment: Attachment) = dao.upsertAttachment(attachment.toEntity())
+  override suspend fun deleteAttachment(messageLocalId: String) = dao.deleteAttachment(messageLocalId)
+  override suspend fun attachmentsToFetch(chatId: String) = dao.attachmentsToFetch(chatId).map { it.toModel() }
+  override suspend fun attachmentsInState(state: AttState) = dao.attachmentsInState(state.name).map { it.toModel() }
   override suspend fun savePendingOp(op: PendingOp) =
     dao.savePendingOp(PendingOpEntity(op.serverId, op.chatId, op.ref, op.kind, op.senderDeviceId, op.senderName, op.body, op.emoji))
   override suspend fun pendingOps(ref: String) =
@@ -45,4 +52,13 @@ fun MessageEntity.toModel() = ChatMessage(
 fun ChatMessage.toEntity() = MessageEntity(
   localId, serverId, chatId, cursor, senderDeviceId, senderName, mine, body, content.name, replyTo, createdAt,
   edited, deleted, hidden, state.name, raw,
+)
+
+fun AttachmentEntity.toModel() = Attachment(
+  messageLocalId, chatId, blobId, fileKey, sha256, mime, size, name, width, height, durationMs, thumb, path,
+  runCatching { AttState.valueOf(state) }.getOrDefault(AttState.FAILED),
+)
+
+fun Attachment.toEntity() = AttachmentEntity(
+  messageLocalId, chatId, blobId, key, sha256, mime, size, name, width, height, durationMs, thumb, path, state.name,
 )
