@@ -50,6 +50,16 @@ class AppPrefs(context: Context) {
   val autoDownload: StateFlow<Boolean> = _autoDownload.asStateFlow()
   fun setAutoDownload(v: Boolean) { sp.edit().putBoolean(AUTO_DOWNLOAD, v).apply(); _autoDownload.value = v }
 
+  /** Wallpaper for chats without their own (same format as chat_prefs.wallpaper). */
+  private val _wallpaper = MutableStateFlow(sp.getString(WALLPAPER, null))
+  val defaultWallpaper: StateFlow<String?> = _wallpaper.asStateFlow()
+  fun setDefaultWallpaper(v: String?) { sp.edit().putString(WALLPAPER, v).apply(); _wallpaper.value = v }
+
+  /** Message text size in chats (1.0 = normal). */
+  private val _textScale = MutableStateFlow(sp.getFloat(TEXT_SCALE, 1f))
+  val textScale: StateFlow<Float> = _textScale.asStateFlow()
+  fun setTextScale(v: Float) { sp.edit().putFloat(TEXT_SCALE, v).apply(); _textScale.value = v }
+
   /** Version of the profile photo this device uploaded (the hub does not list me among my peers). Cleared on sign-out. */
   private val _myAvatar = MutableStateFlow(sp.getString(MY_AVATAR, null))
   val myAvatarVersion: StateFlow<String?> = _myAvatar.asStateFlow()
@@ -66,5 +76,7 @@ class AppPrefs(context: Context) {
     const val ENTER_SENDS = "enter_sends"
     const val MY_AVATAR = "my_avatar_version"
     const val AUTO_DOWNLOAD = "auto_download"
+    const val WALLPAPER = "default_wallpaper"
+    const val TEXT_SCALE = "text_scale"
   }
 }

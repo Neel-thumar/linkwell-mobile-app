@@ -67,6 +67,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
@@ -133,8 +134,11 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
   val attachments by remember(chatId) { dao.attachmentsFlow(chatId).map { l -> l.associate { it.messageLocalId to it.toModel() } } }
     .collectAsStateWithLifecycle(emptyMap())
   val enterSends by container.prefs.enterSends.collectAsStateWithLifecycle()
+  val defaultWallpaper by container.prefs.defaultWallpaper.collectAsStateWithLifecycle()
+  val textScale by container.prefs.textScale.collectAsStateWithLifecycle()
   val snackbar = remember { SnackbarHostState() }
   val runner = rememberRunner(snackbar)
+  val exportChat = rememberChatExporter(snackbar)
   val clipboard = LocalClipboard.current
   val scope = rememberCoroutineScope()
   val lw = LinkWellTheme.colors
@@ -214,6 +218,12 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
     val (bytes, ms) = recorder.finish() ?: run { scope.launch { snackbar.showSnackbar("Too short. Tap the mic, speak, then tap send.") }; return }
     sendPrepared { bytes to com.linkwell.core.chat.FileMeta("audio/mp4", "Voice message.m4a", durationMs = ms) }
   }
+  fun takePhoto() {
+    val dir = java.io.File(context.cacheDir, "camera").apply { mkdirs() }
+    val file = java.io.File(dir, "capture-${System.currentTimeMillis()}.jpg")
+    cameraFile = file
+    takePicture.launch(FileActions.uriFor(context, file.absolutePath))
+  }
   fun openAttachment(a: com.linkwell.core.chat.Attachment) {
     when {
       a.isImage -> open(com.linkwell.app.MediaKey(chatId, a.messageLocalId))
@@ -225,6 +235,7 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
   // This chat is "open": polled every 5 s and marked read (see ForegroundSync).
   DisposableEffect(chatId) {
     container.openChatId.value = chatId
+    AppScope.launch { dao.prefs(chatId)?.takeIf { it.markedUnread }?.let { dao.upsertPrefs(it.copy(markedUnread = false)) } }
     AppScope.launch { runCatching { session.engine.sync(chatId); session.engine.markRead(chatId) } }
     onDispose { if (container.openChatId.value == chatId) container.openChatId.value = null }
   }
@@ -347,33 +358,26 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
           IconButton(onClick = { searching = true }) { Icon(LwIcons.Search, "Search in chat") }
           Box {
             IconButton(onClick = { menu = true }) { Icon(LwIcons.More, "More") }
-            DropdownMenu(menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(16.dp)) {
-              if (session.identity.canManage && c != null && !c.gone) {
-                DropdownMenuItem(text = { Text("Invite with QR") }, leadingIcon = { Icon(LwIcons.QrCode, null, Modifier.size(20.dp)) }, onClick = {
-                  menu = false
-                  runner.run {
-                    val qr = session.flows.inviteQr(c)
-                    withContext(Dispatchers.Main) {
-                      open(QrKey(
-                        if (c.direct) "Scan to chat" else title,
-                        if (c.direct) "Works once, valid for 7 days." else "Anyone who scans this joins the group for 7 days.",
-                        qr, avatarName = if (c.direct) session.identity.username else title, group = !c.direct,
-                      ))
-                    }
-                  }
-                })
-              }
-              DropdownMenuItem(text = { Text("Chat info") }, leadingIcon = { Icon(LwIcons.Info, null, Modifier.size(20.dp)) }, onClick = { menu = false; open(ChatInfoKey(chatId)) })
-              DropdownMenuItem(text = { Text("Starred messages") }, leadingIcon = { Icon(LwIcons.Star, null, Modifier.size(20.dp)) }, onClick = { menu = false; open(StarredKey(chatId)) })
-            }
+            ChatMenu(
+              chatId, expanded = menu, snackbar = snackbar, open = open,
+              onDismiss = { menu = false }, onExport = { exportChat(chatId) }, onSearch = { searching = true }, onLeft = back,
+            )
           }
         }
       }
     },
     snackbarHost = { SnackbarHost(snackbar) },
   ) { pad ->
-    Column(Modifier.fillMaxSize().padding(top = pad.calculateTopPadding()).imePadding()) {
-      Box(Modifier.weight(1f).fillMaxWidth().background(Brush.verticalGradient(listOf(lw.chatGlow, lw.chatBackground)))) {
+    // The wallpaper fills everything under the top bar, also behind the floating composer.
+    Box(Modifier.fillMaxSize().padding(top = pad.calculateTopPadding())) {
+    WallpaperBackground(prefs?.wallpaper ?: defaultWallpaper, Modifier.matchParentSize())
+    Column(Modifier.fillMaxSize().imePadding()) {
+      Box(Modifier.weight(1f).fillMaxWidth()) {
+        // Message text size (Settings): scales only the conversation.
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        androidx.compose.runtime.CompositionLocalProvider(
+          androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density, density.fontScale * textScale),
+        ) {
         LazyColumn(
           state = listState, reverseLayout = true, modifier = Modifier.fillMaxSize().testTag("messages"),
           // Bottom-aligned so a short chat sits above the composer, like other chat apps.
@@ -413,12 +417,14 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
           }
           if (messages.isEmpty()) item { EncryptedNotice(c?.encrypted == true) }
         }
+        }
         JumpToLatest(!atBottom, Modifier.align(Alignment.BottomEnd).padding(16.dp)) { scope.launch { listState.animateScrollToItem(0) } }
       }
       Composer(
         enabled = canWrite,
         canAttach = session.caps.blobs && c?.encrypted == true && protocol,
         onAttach = { attachSheet = true },
+        onCamera = { takePhoto() },
         recorder = recorder,
         recording = recording,
         onStartRecording = { startRecording() },
@@ -445,6 +451,7 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
         },
       )
     }
+    }
   }
 
   if (attachSheet) {
@@ -457,10 +464,7 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
           })
           com.linkwell.app.ui.components.ActionCircle("Camera", LwIcons.Camera, com.linkwell.app.ui.components.ActionColors.Pink, {
             attachSheet = false
-            val dir = java.io.File(context.cacheDir, "camera").apply { mkdirs() }
-            val file = java.io.File(dir, "capture-${System.currentTimeMillis()}.jpg")
-            cameraFile = file
-            takePicture.launch(FileActions.uriFor(context, file.absolutePath))
+            takePhoto()
           })
           com.linkwell.app.ui.components.ActionCircle("Document", LwIcons.FileDoc, com.linkwell.app.ui.components.ActionColors.Blue, {
             attachSheet = false
@@ -557,6 +561,7 @@ private fun Composer(
   enabled: Boolean,
   canAttach: Boolean,
   onAttach: () -> Unit,
+  onCamera: () -> Unit,
   recorder: VoiceRecorder,
   recording: Boolean,
   onStartRecording: () -> Unit,
@@ -571,49 +576,64 @@ private fun Composer(
   onCancel: () -> Unit,
   onSend: () -> Unit,
 ) {
+  // Floating pieces over the wallpaper (no full-width bar): attach circle, message pill with the
+  // mic at its end, camera circle that turns into send once there is text.
   val colors = MaterialTheme.colorScheme
-  Surface(color = colors.surface, shadowElevation = 6.dp) {
-    Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 10.dp, vertical = 8.dp)) {
-      if (!enabled) {
-        Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-          Icon(LwIcons.Info, null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
-          Spacer(Modifier.width(8.dp))
-          Text(disabledText, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-        }
-        return@Column
+  val pill = colors.surface
+  Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 8.dp)) {
+    if (!enabled) {
+      Row(
+        Modifier.fillMaxWidth().shadow(2.dp, RoundedCornerShape(24.dp)).clip(RoundedCornerShape(24.dp)).background(pill).padding(14.dp),
+        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Icon(LwIcons.Info, null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
+        Spacer(Modifier.width(8.dp))
+        Text(disabledText, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
       }
-      AnimatedVisibility(replyTo != null || editing != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-        val target = editing ?: replyTo
-        val accent = if (editing != null) colors.primary else target?.let { SenderColors[stableIndex(it.senderDeviceId, SenderColors.size)] } ?: colors.primary
-        Row(
-          Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(RoundedCornerShape(14.dp)).background(colors.surfaceVariant).height(IntrinsicSize.Min),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Box(Modifier.width(4.dp).fillMaxHeight().background(accent))
-          Icon(if (editing != null) LwIcons.Edit else LwIcons.Reply, null, Modifier.padding(start = 10.dp).size(18.dp), tint = accent)
-          Column(Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 8.dp)) {
-            Text(if (editing != null) "Edit message" else "Reply to ${target?.senderName.orEmpty()}", style = MaterialTheme.typography.labelLarge, color = accent)
-            Text(target?.body.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-          }
-          IconButton(onClick = onCancel) { Icon(LwIcons.Close, "Cancel", Modifier.size(18.dp)) }
+      return@Column
+    }
+    AnimatedVisibility(replyTo != null || editing != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+      val target = editing ?: replyTo
+      val accent = if (editing != null) colors.primary else target?.let { SenderColors[stableIndex(it.senderDeviceId, SenderColors.size)] } ?: colors.primary
+      Row(
+        Modifier.fillMaxWidth().padding(bottom = 6.dp).shadow(2.dp, RoundedCornerShape(18.dp)).clip(RoundedCornerShape(18.dp)).background(pill)
+          .height(IntrinsicSize.Min),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Box(Modifier.width(4.dp).fillMaxHeight().background(accent))
+        Icon(if (editing != null) LwIcons.Edit else LwIcons.Reply, null, Modifier.padding(start = 10.dp).size(18.dp), tint = accent)
+        Column(Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 8.dp)) {
+          Text(if (editing != null) "Edit message" else "Reply to ${target?.senderName.orEmpty()}", style = MaterialTheme.typography.labelLarge, color = accent)
+          Text(target?.body.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         }
+        IconButton(onClick = onCancel) { Icon(LwIcons.Close, "Cancel", Modifier.size(18.dp)) }
       }
-      if (recording) {
+    }
+    if (recording) {
+      Box(Modifier.fillMaxWidth().shadow(2.dp, RoundedCornerShape(26.dp)).clip(RoundedCornerShape(26.dp)).background(pill).padding(4.dp)) {
         RecordingBar(recorder, onCancel = { onStopRecording(false) }, onSend = { onStopRecording(true) })
-        return@Column
       }
-      Row(verticalAlignment = Alignment.Bottom) {
-        if (canAttach && editing == null) {
-          IconButton(onClick = onAttach, modifier = Modifier.size(48.dp)) { Icon(LwIcons.Attach, "Attach", tint = colors.onSurfaceVariant) }
-        }
-        // TextFieldValue so text set from outside (Edit) puts the cursor at the end.
-        var field by remember { mutableStateOf(TextFieldValue(draft, TextRange(draft.length))) }
-        if (field.text != draft) field = TextFieldValue(draft, TextRange(draft.length))
+      return@Column
+    }
+    val files = canAttach && editing == null
+    val ready = draft.isNotBlank()
+    Row(verticalAlignment = Alignment.Bottom) {
+      if (files) {
         Box(
-          Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).background(colors.surfaceVariant)
-            .padding(horizontal = 18.dp, vertical = 13.dp),
-          contentAlignment = Alignment.CenterStart,
-        ) {
+          Modifier.size(48.dp).shadow(2.dp, CircleShape).clip(CircleShape).background(pill).clickable(onClick = onAttach),
+          contentAlignment = Alignment.Center,
+        ) { Icon(LwIcons.Attach, "Attach", Modifier.size(22.dp), tint = colors.onSurfaceVariant) }
+        Spacer(Modifier.width(6.dp))
+      }
+      // TextFieldValue so text set from outside (Edit) puts the cursor at the end.
+      var field by remember { mutableStateOf(TextFieldValue(draft, TextRange(draft.length))) }
+      if (field.text != draft) field = TextFieldValue(draft, TextRange(draft.length))
+      Row(
+        Modifier.weight(1f).heightIn(min = 48.dp).shadow(2.dp, RoundedCornerShape(24.dp)).clip(RoundedCornerShape(24.dp)).background(pill)
+          .padding(start = 18.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Box(Modifier.weight(1f).padding(vertical = 13.dp), contentAlignment = Alignment.CenterStart) {
           if (draft.isEmpty()) Text("Message", style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
           BasicTextField(
             value = field, onValueChange = { field = it; onDraft(it.text.take(4000)) },
@@ -627,28 +647,29 @@ private fun Composer(
             modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("composer"),
           )
         }
-        Spacer(Modifier.width(8.dp))
-        val ready = draft.isNotBlank()
-        if (!ready && canAttach && editing == null) {
-          // Empty box: the button records a voice message instead.
-          Box(
-            Modifier.size(48.dp).clip(CircleShape).background(BrandGradient).clickable(onClick = onStartRecording).testTag("mic"),
-            contentAlignment = Alignment.Center,
-          ) { Icon(LwIcons.Mic, "Record voice message", Modifier.size(22.dp), tint = Color.White) }
-          return@Row
-        }
-        val scale by animateFloatAsState(if (ready) 1f else 0.86f, label = "send")
-        Box(
-          Modifier.size(48.dp).scale(scale).clip(CircleShape)
-            .then(if (ready) Modifier.background(BrandGradient) else Modifier.background(colors.surfaceVariant))
-            .clickable(enabled = ready, onClick = onSend).testTag("send"),
-          contentAlignment = Alignment.Center,
-        ) {
-          Icon(
-            if (editing != null) LwIcons.Check else LwIcons.Send, if (editing != null) "Save" else "Send",
-            Modifier.size(22.dp), tint = if (ready) Color.White else colors.onSurfaceVariant,
-          )
-        }
+        // Mic at the end of the box while it is empty.
+        if (files && !ready) {
+          IconButton(onClick = onStartRecording, modifier = Modifier.size(40.dp).testTag("mic")) {
+            Icon(LwIcons.Mic, "Record voice message", Modifier.size(22.dp), tint = colors.onSurfaceVariant)
+          }
+        } else Spacer(Modifier.width(14.dp))
+      }
+      Spacer(Modifier.width(6.dp))
+      // Camera while empty (when files are possible), send once there is text.
+      val camera = files && !ready
+      val active = ready || camera
+      val scale by animateFloatAsState(if (active) 1f else 0.9f, label = "send")
+      Box(
+        Modifier.size(48.dp).scale(scale).shadow(if (active) 3.dp else 2.dp, CircleShape).clip(CircleShape)
+          .then(if (active) Modifier.background(BrandGradient) else Modifier.background(pill))
+          .clickable(enabled = active, onClick = if (camera) onCamera else onSend).testTag(if (camera) "camera" else "send"),
+        contentAlignment = Alignment.Center,
+      ) {
+        Icon(
+          when { camera -> LwIcons.Camera; editing != null -> LwIcons.Check; else -> LwIcons.Send },
+          when { camera -> "Take a photo"; editing != null -> "Save"; else -> "Send" },
+          Modifier.size(22.dp), tint = if (active) Color.White else colors.onSurfaceVariant,
+        )
       }
     }
   }

@@ -146,7 +146,7 @@ fun SettingsScreen(open: (NavKey) -> Unit, back: () -> Unit) {
         HorizontalDivider(Modifier.padding(start = 70.dp), color = lw.divider)
         SettingRow("Storage", "Space used by chats on this phone", LwIcons.Storage, onClick = { open(StorageKey) }, trailing = { Chevron() })
       }
-      AppearanceAndPrivacy(snackbar)
+      AppearanceAndPrivacy(snackbar, open)
       if (id.appToken != null) SignedInPhones(session, runner)
       SectionCard {
         SettingRow("End-to-end encrypted", "Chat keys are shared only inside QR codes and never reach the server.", LwIcons.Shield)
@@ -211,7 +211,7 @@ private fun Chevron() = Icon(LwIcons.ArrowForward, null, Modifier.size(18.dp), t
 
 /** Theme, app lock, screen privacy and typing settings (all stored on this phone, see AppPrefs). */
 @Composable
-private fun AppearanceAndPrivacy(snackbar: SnackbarHostState) {
+private fun AppearanceAndPrivacy(snackbar: SnackbarHostState, open: (NavKey) -> Unit) {
   val context = LocalContext.current
   val prefs = context.app.container.prefs
   val theme by prefs.theme.collectAsStateWithLifecycle()
@@ -220,6 +220,9 @@ private fun AppearanceAndPrivacy(snackbar: SnackbarHostState) {
   val secure by prefs.secureScreen.collectAsStateWithLifecycle()
   val enterSends by prefs.enterSends.collectAsStateWithLifecycle()
   val autoDownload by prefs.autoDownload.collectAsStateWithLifecycle()
+  val textScale by prefs.textScale.collectAsStateWithLifecycle()
+  var pickSize by remember { mutableStateOf(false) }
+  val textSizes = listOf(0.9f to "Small", 1f to "Normal", 1.15f to "Large", 1.3f to "Extra large")
   val scope = rememberCoroutineScope()
   val lw = LinkWellTheme.colors
   var pickTheme by remember { mutableStateOf(false) }
@@ -227,6 +230,10 @@ private fun AppearanceAndPrivacy(snackbar: SnackbarHostState) {
 
   SectionCard {
     SettingRow("Theme", when (theme) { ThemeMode.SYSTEM -> "Same as the phone"; ThemeMode.LIGHT -> "Light"; ThemeMode.DARK -> "Dark" }, LwIcons.Contrast, onClick = { pickTheme = true })
+    HorizontalDivider(Modifier.padding(start = 70.dp), color = lw.divider)
+    SettingRow("Chat wallpaper", "Background for your chats", LwIcons.DarkMode, onClick = { open(com.linkwell.app.WallpaperKey(null)) })
+    HorizontalDivider(Modifier.padding(start = 70.dp), color = lw.divider)
+    SettingRow("Message text size", textSizes.firstOrNull { it.first == textScale }?.second ?: "Normal", LwIcons.Edit, onClick = { pickSize = true })
     HorizontalDivider(Modifier.padding(start = 70.dp), color = lw.divider)
     SettingRow("Download photos and voice automatically", "Other files wait until you tap them", LwIcons.Download, trailing = {
       Switch(autoDownload, { prefs.setAutoDownload(it) })
@@ -256,6 +263,8 @@ private fun AppearanceAndPrivacy(snackbar: SnackbarHostState) {
   if (pickTheme) ChoiceDialog("Theme", ThemeMode.entries, theme, {
     when (it) { ThemeMode.SYSTEM -> "Same as the phone"; ThemeMode.LIGHT -> "Light"; ThemeMode.DARK -> "Dark" }
   }, onDismiss = { pickTheme = false }) { prefs.setTheme(it) }
+  if (pickSize) ChoiceDialog("Message text size", textSizes.map { it.first }, textScale, { v -> textSizes.first { it.first == v }.second },
+    onDismiss = { pickSize = false }) { prefs.setTextScale(it) }
   if (pickLockAfter) ChoiceDialog("Lock LinkWell", LockAfter.entries, lockAfter, { it.label }, onDismiss = { pickLockAfter = false }) { prefs.setLockAfter(it) }
 }
 

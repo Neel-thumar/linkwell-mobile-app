@@ -184,6 +184,12 @@ fun ChatInfoScreen(chatId: String, open: (NavKey) -> Unit, back: () -> Unit, clo
         }
 
         SectionCard {
+          SettingRow("Media and files", "Photos, documents and voice messages in this chat", LwIcons.Image, onClick = { open(com.linkwell.app.MediaFilesKey(chatId)) }, trailing = {
+            Icon(LwIcons.ArrowForward, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+          })
+          HorizontalDivider(Modifier.padding(start = 70.dp), color = lw.divider)
+          SettingRow("Wallpaper", if (prefs?.wallpaper != null) "Own background" else "Same as your other chats", LwIcons.DarkMode, onClick = { open(com.linkwell.app.WallpaperKey(chatId)) })
+          HorizontalDivider(Modifier.padding(start = 70.dp), color = lw.divider)
           SettingRow("Starred messages", if (starred.isEmpty()) "None yet. Long-press a message to star it." else "${starred.size} starred", LwIcons.Star, onClick = { open(StarredKey(chatId)) }, trailing = {
             Icon(LwIcons.ArrowForward, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
           })

@@ -188,6 +188,13 @@ class AppContainer(context: Context) {
     store.chat(chatId)?.let { store.upsertChat(it.copy(olderCursor = null)) }
   }
 
+  /** Removes a chat this phone can no longer use (left or removed) entirely from the phone. */
+  suspend fun deleteChatLocally(chatId: String) = withContext(Dispatchers.IO) {
+    clearHistory(chatId)
+    db.chats().deleteChat(chatId)
+    db.chats().deletePrefs(chatId)
+  }
+
   companion object {
     fun normalize(url: String): String = url.trim().trimEnd('/').let { if ("://" in it) it else "https://$it" }
   }

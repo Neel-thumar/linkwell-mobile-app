@@ -48,6 +48,10 @@ data class ChatPrefsEntity(
   @androidx.room.ColumnInfo(defaultValue = "0") val archived: Boolean = false,
   /** Unsent text in the composer. */
   val draft: String? = null,
+  /** v5: chat background (see ui/chat/Wallpapers.kt: "preset:<id>" or "image:<path>"); null = the app default. */
+  val wallpaper: String? = null,
+  /** v5: "Mark as unread" (shows a dot until the chat is opened). */
+  @androidx.room.ColumnInfo(defaultValue = "0") val markedUnread: Boolean = false,
 )
 
 /** v4: a photo, voice note or file of a message (see core Attachment and _context/files.md). */
@@ -142,6 +146,7 @@ data class ChatRow(
   val customName: String?,
   val readOnly: Boolean,
   val type: String,
+  val markedUnread: Boolean,
 )
 
 /** A message found by search, with its chat's name. */
@@ -183,7 +188,7 @@ interface ChatDao {
       c.othersReadCursor AS othersReadCursor,
       (SELECT COUNT(*) FROM messages m WHERE m.chatId = c.id AND m.mine = 0 AND m.hidden = 0 AND m.content != 'SYSTEM' AND m.cursor > c.readCursor) AS unread,
       p.pinnedAt AS pinnedAt, COALESCE(p.archived, 0) AS archived, p.draft AS draft, p.customName AS customName,
-      c.readOnly AS readOnly, c.type AS type
+      c.readOnly AS readOnly, c.type AS type, COALESCE(p.markedUnread, 0) AS markedUnread
     FROM chats c LEFT JOIN chat_prefs p ON p.chatId = c.id
     ORDER BY c.gone ASC, (p.pinnedAt IS NULL) ASC, p.pinnedAt DESC, COALESCE(lastAt, '') DESC, c.title""",
   )
@@ -193,6 +198,7 @@ interface ChatDao {
   @Query("SELECT * FROM chat_prefs WHERE chatId = :chatId") suspend fun prefs(chatId: String): ChatPrefsEntity?
   @Query("SELECT * FROM chat_prefs WHERE chatId = :chatId") fun prefsFlow(chatId: String): Flow<ChatPrefsEntity?>
   @Upsert suspend fun upsertPrefs(prefs: ChatPrefsEntity)
+  @Query("DELETE FROM chat_prefs WHERE chatId = :chatId") suspend fun deletePrefs(chatId: String)
 
   // Search: plain LIKE over local history (small enough on a phone; FTS if it ever gets slow).
   @Query(
@@ -274,13 +280,14 @@ interface ChatDao {
     ChatEntity::class, MessageEntity::class, ReactionEntity::class, PendingOpEntity::class, DeviceNameEntity::class,
     ChatPrefsEntity::class, StarredEntity::class, AgentRoomEntity::class, AgentMessageEntity::class, AttachmentEntity::class,
   ],
-  version = 4,
+  version = 5,
   exportSchema = true,
   // v2 only adds tables and columns with defaults, so Room writes the migration.
   // v3 adds the agent room tables (AgentDb.kt).
   // v4 adds attachments.
   autoMigrations = [
     androidx.room.AutoMigration(from = 1, to = 2), androidx.room.AutoMigration(from = 2, to = 3), androidx.room.AutoMigration(from = 3, to = 4),
+    androidx.room.AutoMigration(from = 4, to = 5),
   ],
 )
 abstract class AppDatabase : RoomDatabase() {

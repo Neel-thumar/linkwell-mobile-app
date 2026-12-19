@@ -86,7 +86,6 @@ import com.linkwell.app.ui.components.EmptyState
 import com.linkwell.app.ui.components.GradientButton
 import com.linkwell.app.ui.components.LwIcons
 import com.linkwell.app.ui.components.LwTextField
-import com.linkwell.app.ui.components.SheetAction
 import com.linkwell.app.ui.components.TextInputDialog
 import com.linkwell.app.ui.components.ScreenHeader
 import com.linkwell.app.ui.share.ChatShortcuts
@@ -94,6 +93,7 @@ import com.linkwell.app.ui.components.StatusPill
 import com.linkwell.app.ui.components.TonalButton
 import com.linkwell.app.ui.qr.scanQr
 import com.linkwell.app.ui.theme.BrandGradient
+import com.linkwell.app.ui.theme.LinkWellTheme
 import com.linkwell.core.chat.Content
 import com.linkwell.core.chat.SendState
 import com.linkwell.core.hub.InvitePreview
@@ -133,14 +133,13 @@ fun ChatListScreen(open: (NavKey) -> Unit, archived: Boolean = false, back: () -
   var joinPreview by remember { mutableStateOf<Pair<QrLink.Join, InvitePreview>?>(null) }
   var filter by remember { mutableStateOf(Filter.ALL) }
   var rowActions by remember { mutableStateOf<ChatRow?>(null) }
-  var renameRow by remember { mutableStateOf<ChatRow?>(null) }
   var hits by remember { mutableStateOf<List<SearchHit>>(emptyList()) }
   val fabExpanded by remember { derivedStateOf { listState.firstVisibleItemIndex == 0 } }
   val shown = remember(rows, query, filter) {
     rows.filter { r ->
       when (filter) {
         Filter.ALL -> true
-        Filter.UNREAD -> r.unread > 0
+        Filter.UNREAD -> r.unread > 0 || r.markedUnread
         Filter.GROUPS -> !r.direct
         Filter.DIRECT -> r.direct
       } && (query.isBlank() || r.title.contains(query.trim(), ignoreCase = true) || r.hubTitle.contains(query.trim(), ignoreCase = true))
@@ -338,44 +337,7 @@ fun ChatListScreen(open: (NavKey) -> Unit, archived: Boolean = false, back: () -
     )
   }
 
-  rowActions?.let { row ->
-    val pinned = row.pinnedAt != null
-    ModalBottomSheet(onDismissRequest = { rowActions = null }, containerColor = MaterialTheme.colorScheme.surface) {
-      Column(Modifier.padding(bottom = 20.dp).navigationBarsPadding()) {
-        Row(Modifier.padding(horizontal = 24.dp).padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-          Avatar(row.title, 40.dp, icon = if (row.direct) null else LwIcons.Group)
-          Spacer(Modifier.width(12.dp))
-          Text(row.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        fun prefs(change: (com.linkwell.app.data.db.ChatPrefsEntity) -> com.linkwell.app.data.db.ChatPrefsEntity) {
-          rowActions = null
-          AppScope.launch { dao.updatePrefs(row.id, change) }
-        }
-        SheetAction(if (pinned) "Unpin" else "Pin to top", if (pinned) LwIcons.Pin else LwIcons.PinFill) {
-          prefs { it.copy(pinnedAt = if (pinned) null else System.currentTimeMillis()) }
-        }
-        if (row.unread > 0) SheetAction("Mark as read", LwIcons.MarkRead) {
-          rowActions = null
-          AppScope.launch { runCatching { session.engine.markRead(row.id) } }
-        }
-        SheetAction("Rename for me", LwIcons.Edit) { rowActions = null; renameRow = row }
-        SheetAction(if (row.archived) "Unarchive" else "Archive", if (row.archived) LwIcons.Unarchive else LwIcons.Archive) {
-          prefs { it.copy(archived = !row.archived, pinnedAt = null) }
-          if (!row.archived) scope.launch { snackbar.showSnackbar("Chat archived") }
-        }
-        SheetAction("Chat info", LwIcons.Info) { rowActions = null; open(ChatInfoKey(row.id)) }
-      }
-    }
-  }
-
-  renameRow?.let { row ->
-    TextInputDialog(
-      title = "Rename for me",
-      body = "Only you see this name, on this phone. Leave it empty to use \"${row.hubTitle}\" again.",
-      label = "Name", initial = row.customName.orEmpty(), icon = LwIcons.Edit, allowEmpty = true,
-      onDismiss = { renameRow = null },
-    ) { name -> AppScope.launch { dao.updatePrefs(row.id) { it.copy(customName = name.ifEmpty { null }) } } }
-  }
+  rowActions?.let { row -> QuickActions(row, snackbar, onDismiss = { rowActions = null }, openInfo = { open(ChatInfoKey(row.id)) }) }
 
   joinPreview?.let { (link, preview) ->
     AlertDialog(
@@ -431,7 +393,7 @@ private fun SearchBox(value: String, onChange: (String) -> Unit, modifier: Modif
 @Composable
 private fun ChatRowItem(row: ChatRow, modifier: Modifier = Modifier, online: Boolean = false, photoOf: com.linkwell.core.chat.Peer? = null, onLongClick: () -> Unit, onClick: () -> Unit) {
   val colors = MaterialTheme.colorScheme
-  val unread = row.unread > 0
+  val unread = row.unread > 0 || row.markedUnread
   val preview = when {
     row.gone -> "You no longer have access"
     row.lastBody == null && row.lastContent == null -> "No messages yet · say hi 👋"
@@ -499,10 +461,12 @@ private fun ChatRowItem(row: ChatRow, modifier: Modifier = Modifier, online: Boo
         if (unread) {
           Spacer(Modifier.width(8.dp))
           Box(
-            Modifier.heightIn(min = 22.dp).clip(CircleShape).background(BrandGradient).padding(horizontal = 7.dp, vertical = 2.dp),
+            // A count, or just a dot for "marked as unread".
+            if (row.unread > 0) Modifier.heightIn(min = 22.dp).clip(CircleShape).background(BrandGradient).padding(horizontal = 7.dp, vertical = 2.dp)
+            else Modifier.size(12.dp).clip(CircleShape).background(BrandGradient),
             contentAlignment = Alignment.Center,
           ) {
-            Text(if (row.unread > 99) "99+" else row.unread.toString(), color = Color.White, style = MaterialTheme.typography.labelSmall)
+            if (row.unread > 0) Text(if (row.unread > 99) "99+" else row.unread.toString(), color = Color.White, style = MaterialTheme.typography.labelSmall)
           }
         }
       }
@@ -517,7 +481,7 @@ private fun FilterRow(selected: Filter, onSelect: (Filter) -> Unit, rows: List<C
     horizontalArrangement = Arrangement.spacedBy(8.dp),
   ) {
     Filter.entries.forEach { f ->
-      val count = when (f) { Filter.UNREAD -> rows.count { it.unread > 0 }; else -> 0 }
+      val count = when (f) { Filter.UNREAD -> rows.count { it.unread > 0 || it.markedUnread }; else -> 0 }
       FilterChip(
         selected = selected == f, onClick = { onSelect(f) },
         label = { Text(if (count > 0) "${f.label} $count" else f.label) },
@@ -588,4 +552,84 @@ internal fun mediaPreview(row: ChatRow): String {
     else -> "📎 " + (row.lastFileName?.ifBlank { null } ?: "File")
   }
   return row.lastBody?.takeIf { it.isNotBlank() }?.let { "$label · $it" } ?: label
+}
+
+/**
+ * Long-press on a chat: quick list management as a plain list (pin, read/unread, rename, archive, info),
+ * plus "Delete from this phone" for chats you can no longer use. Conversation things
+ * (search, media, wallpaper, export, clear, leave) are in the chat's ⋮ menu.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun QuickActions(row: ChatRow, snackbar: SnackbarHostState, onDismiss: () -> Unit, openInfo: () -> Unit) {
+  val context = LocalContext.current
+  val container = context.app.container
+  val session = container.session.collectAsStateWithLifecycle().value ?: return
+  val dao = container.db.chats()
+  val peers by session.engine.peers.collectAsStateWithLifecycle()
+  val runner = rememberRunner(snackbar)
+  val scope = rememberCoroutineScope()
+  var rename by remember { mutableStateOf(false) }
+  var confirmDelete by remember { mutableStateOf(false) }
+  val pinned = row.pinnedAt != null
+  val unread = row.unread > 0 || row.markedUnread
+  fun prefs(message: String? = null, change: (com.linkwell.app.data.db.ChatPrefsEntity) -> com.linkwell.app.data.db.ChatPrefsEntity) {
+    onDismiss()
+    AppScope.launch { dao.updatePrefs(row.id, change) }
+    message?.let { scope.launch { snackbar.showSnackbar(it) } }
+  }
+
+  ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
+    Column(Modifier.padding(bottom = 20.dp).navigationBarsPadding()) {
+      Row(Modifier.padding(horizontal = 24.dp).padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        val photo = if (row.direct) peers.inChat(row.id).firstOrNull { it.avatarVersion != null } else null
+        com.linkwell.app.ui.components.PeerAvatar(photo?.deviceId, photo?.avatarVersion, row.title, 44.dp, icon = if (row.direct) null else LwIcons.Group)
+        Spacer(Modifier.width(14.dp))
+        Text(row.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+      }
+      val action = @Composable { label: String, icon: androidx.compose.ui.graphics.painter.Painter, onClick: () -> Unit ->
+        com.linkwell.app.ui.components.SheetAction(label, icon, onClick = onClick)
+      }
+      action(if (pinned) "Unpin" else "Pin to top", if (pinned) LwIcons.Pin else LwIcons.PinFill) {
+        prefs { it.copy(pinnedAt = if (pinned) null else System.currentTimeMillis(), archived = false) }
+      }
+      action(if (unread) "Mark as read" else "Mark as unread", if (unread) LwIcons.MarkRead else LwIcons.MarkUnread) {
+        if (unread) {
+          onDismiss()
+          AppScope.launch { dao.updatePrefs(row.id) { it.copy(markedUnread = false) }; runCatching { session.engine.markRead(row.id) } }
+        } else prefs { it.copy(markedUnread = true) }
+      }
+      action("Rename for me", LwIcons.Edit) { rename = true }
+      action(if (row.archived) "Unarchive" else "Archive", if (row.archived) LwIcons.Unarchive else LwIcons.Archive) {
+        prefs(if (row.archived) null else "Chat archived") { it.copy(archived = !row.archived, pinnedAt = null) }
+      }
+      action("Chat info", LwIcons.Info) { onDismiss(); openInfo() }
+      if (row.gone) {
+        com.linkwell.app.ui.components.SheetAction("Delete from this phone", LwIcons.Delete, LinkWellTheme.colors.danger) { confirmDelete = true }
+      }
+    }
+  }
+
+  if (rename) {
+    TextInputDialog(
+      title = "Rename for me",
+      body = "Only you see this name, on this phone. Leave it empty to use \"${row.hubTitle}\" again.",
+      label = "Name", initial = row.customName.orEmpty(), icon = LwIcons.Edit, allowEmpty = true,
+      onDismiss = { rename = false },
+    ) { name -> prefs { it.copy(customName = name.ifEmpty { null }) } }
+  }
+  if (confirmDelete) {
+    AlertDialog(
+      onDismissRequest = { confirmDelete = false },
+      shape = RoundedCornerShape(28.dp),
+      title = { Text("Delete from this phone?") },
+      text = { Text("You no longer have access to this chat. Its messages and files are removed from this phone.") },
+      confirmButton = {
+        TextButton(onClick = { confirmDelete = false; onDismiss(); runner.run { container.deleteChatLocally(row.id) } }) {
+          Text("Delete", color = LinkWellTheme.colors.danger)
+        }
+      },
+      dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+    )
+  }
 }
