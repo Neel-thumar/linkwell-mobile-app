@@ -15,6 +15,7 @@ Verified: 2026-12-19
 7. Look at the app: `android --no-metrics screen capture -o shot.png`, `android --no-metrics layout` (UI tree), `adb shell input tap X Y` / `input text`.
 
 ## Careful
+- Owner's rule: stop whatever you started (local hub, emulator, `adb reverse` rules, background shells) as soon as your testing is done. Leave things you did not start (Postgres, the RustFS objectstore container) alone.
 - Find tap targets by text with `android --no-metrics layout --flat` (JSON with `text`, `content-desc`, `center`) instead of guessing coordinates; the keyboard moves things.
 - Release builds allow only HTTPS; the debug build may talk plain HTTP to 127.0.0.1, localhost and 10.0.2.2 only ([debug network config](../app/src/debug/res/xml/network_security_config.xml)).
 - After hub code changes, the running hub keeps the old code: rebuild and restart it (`pnpm build && pnpm start` in commut, Node 24). Check with `curl 127.0.0.1:3000/api/v1/capabilities`.
