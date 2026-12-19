@@ -2,7 +2,7 @@
 > Context note. Follows the Context Notes Protocol: read `AGENTS.md` in the project root before editing this file or the code it describes.
 
 Summary: What LinkWell apps put inside hub messages so app-to-app chats get edit, delete for everyone and reactions, which the hub itself does not have. The hub only relays; every app applies the rules.
-Verified: 2026-12-19
+Verified: 2026-12-20
 
 ## How it works
 1. App chats are hub channels of type `json`, encrypted (`enc1`) by default. Created by [AccountFlows.createChat](../core/src/main/kotlin/com/linkwell/core/account/AccountFlows.kt).
@@ -11,6 +11,7 @@ Verified: 2026-12-19
    - `edit`: `ref` = target hub id, `b` = new text.
    - `del`: delete for everyone, `ref` = target.
    - `react`: `ref` = target, `e` = emoji; empty `e` removes this device's reaction.
+   - `file`: a photo, voice note or document in the hub's file relay; `f` = {id, key, sha, mime, size, name, w, h, dur, thumb}, `b` = caption. Encrypted chats only. See [files](./files.md).
    - `name`: renames a group for everyone, `b` = new name (max 80). Any member may; the op with the highest hub cursor wins. Each one shows as a SYSTEM note ("alice renamed the group to …"). The hub channel name is not changed (only the owner could, and only with the account session).
 3. [PayloadCodec](../core/src/main/kotlin/com/linkwell/core/protocol/PayloadCodec.kt) wraps it:
    - encrypted json channel: `{"enc":"1","kid","ct"}` where ct = enc1(JSON of the envelope). The hub enforces this shape.

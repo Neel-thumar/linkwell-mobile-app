@@ -22,6 +22,7 @@ Verified: 2026-12-19
 - Gradle daemons are capped in `gradle.properties` for memory. Stop them with `./gradlew --stop` before starting the emulator if RAM is short.
 - QR scanning needs Google Play services (the emulator's google_apis image has them) and a camera. On the emulator, test joins by putting the QR text through the same code path, or use a real phone.
 - The owner offered their phone for testing: ask them to connect it when real-camera or real-device tests are needed. Their phone also has the release app (production, real account): never touch `com.linkwell.app`, only `.debug`.
+- Files and photos locally: the hub needs object storage: `pnpm files:up` in commut (RustFS on :9000), then start the API with the four OBJECT_STORE_* values from commut's `.env.example`; on the phone also `adb reverse tcp:9000 tcp:9000`. Use a pushed test image (`adb push … /sdcard/Download/` + media scan) instead of the owner's own photos, and delete it afterwards.
 - Testing a database migration: build the previous version in a git worktree (`git worktree add <scratch>/v1 <old commit>`, copy `local.properties`), install its debug APK, sign in and make data, then `adb install -r` the new one. Remove the worktree afterwards.
 - OPPO phones show an "install finished" screen over the app after `adb install`; press BACK first. `adb shell input text` breaks on `(`; use `%s` for spaces. Select all in a field: `adb shell input keycombination KEYCODE_CTRL_LEFT KEYCODE_A`.
 

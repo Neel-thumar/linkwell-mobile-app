@@ -4,8 +4,8 @@
 Verified: 2026-12-19
 
 ## Project
-Android chat app, client side only, built entirely by AI agents. Sign in, see chats, tap + to start a chat or group and show its QR, scan someone's QR to join, add your other devices by QR. App-to-app chats are end-to-end encrypted and support replies, edit, delete for everyone, reactions, read ticks and group rename. User controls on the phone: rename for me, pin, archive, filters, drafts, star, search everywhere, forward/share, export, clear, storage, app lock, screen privacy, theme, share-in and chat shortcuts. History is stored on the phone.
-Owner's goal: a WhatsApp/Signal/Telegram-class app with more user control; later channels with agents and the user's other devices. Media waits for the hub's temporary file relay (bridge R-2).
+Android chat app, client side only, built entirely by AI agents. Sign in, see chats, tap + to start a chat or group and show its QR, scan someone's QR to join, add your other devices by QR. App-to-app chats are end-to-end encrypted and support replies, edit, delete for everyone, reactions, read ticks, group rename, photos, voice messages and files (through the hub's temporary relay), profile photos, online status and last seen. User controls on the phone: rename for me, pin, archive, mark unread, filters, drafts, star, search everywhere, forward/share, export, clear, storage, media and files per chat, wallpapers, text size, app lock, screen privacy, theme, share-in and chat shortcuts. Agent rooms: chat with and control an AI agent, no account. History is stored on the phone.
+Owner's goal: a WhatsApp/Signal/Telegram-class app with more user control; later channels with agents and the user's other devices. Files use the hub's temporary relay (deleted once everyone has them).
 Backend: the owner's Linkwell hub. Source at `/home/neel/commut` (read its root `_CONTEXT.md`; agents may browse it, use its local server and admin tools; never copy values from `commut/neel/` credential files into this repo). Production: https://communication-hub.onrender.com. Give every agent `<hub>/llms.txt` first.
 Hub bridge (local, outside this repo): read `/home/neel/commut/mobile-bridge/HUB-UPDATES.md` before hub-related work (changes, current hub facts); put needs for the hub (features, bugs, questions) in `/home/neel/commut/mobile-bridge/REQUESTS.md` in its format. Never edit hub code or HUB-UPDATES.md from here.
 
@@ -46,6 +46,7 @@ Hub bridge (local, outside this repo): read `/home/neel/commut/mobile-bridge/HUB
 - Look and feel, components, interaction rules: [design system](./_context/design-system.md)
 - Rename for me, pin, archive, drafts, stars, search, share in, shortcuts, app lock: [local chat features](./_context/local-chat-features.md)
 - Agent rooms (chat with and control an AI agent, no account): [agent rooms](./_context/agent-rooms.md)
+- Photos, voice messages, files (encrypted relay): [files](./_context/files.md)
 - Build, sign and publish an APK: [releases](./_context/release.md)
 
 ## Project rules
@@ -69,6 +70,8 @@ Hub bridge (local, outside this repo): read `/home/neel/commut/mobile-bridge/HUB
 - 2026-12-19 Group rename is a protocol op any member may send (newest wins), not the hub's owner-only channel rename, because every member should be able to and the app's device token cannot rename channels.
 - 2026-12-19 Files and media: the owner builds a temporary relay in the hub (kept until members fetch, then deleted); no permanent storage. App waits for it (bridge R-2) instead of chunking into messages.
 - 2026-12-19 Agent rooms are a separate list (not mixed into chats) and work signed out, because they are account-free and short-lived on the hub.
+- 2026-12-19 Files: per-file AES-GCM key inside the encrypted message, signed-link upload/download, ack after download; only in encrypted chats; photos and voice auto-download (≤16 MB), other files on tap.
+- 2026-12-20 Menus follow the owner's taste: ⋮ is a dropdown by the button; long-press on a chat is a plain list with list actions only; no tile grids. Composer floats over the wallpaper.
 - 2026-12-19 App lock uses the platform BiometricPrompt (no androidx.biometric/Fragment dependency).
 
 ## Lessons
@@ -79,13 +82,15 @@ Hub bridge (local, outside this repo): read `/home/neel/commut/mobile-bridge/HUB
 - 2026-12-18 The hub refuses two channels with the same name per owner: direct chats are named `Direct · <creator> #<tag>`.
 - 2026-12-18 OPPO phones blank screenshots while a password field is focused; read the screen with `adb shell uiautomator dump` instead.
 - 2026-12-18 Compose 1.13 (BOM 2026.12) needs compileSdk 37.1+; the app uses `compileSdk { version = release(37) { minorApiLevel = 2 } }` and platform `android-37.2` is installed.
+- 2026-12-20 App lock crashed the app at launch: platform BiometricPrompt needs `android.permission.USE_BIOMETRIC` in the manifest (SecurityException otherwise). The prompt now also falls back to the keyguard check on any failure, so a lock bug can't lock the user out.
+- 2026-12-20 Material Symbols SVGs are not all 960-unit: push_pin has a 24-unit grid; fetch_icons.py now reads the viewBox (a wrong grid renders an empty icon, no error).
 - 2026-12-19 Bug "chat shows my own name": the creator of a direct chat titled it with the other member only on a chat-list refresh, which does not happen when someone joins an existing chat. Now resolved on every sync (ChatEngine.resolveDirectTitle).
 - 2026-12-18 On the emulator under memory pressure the Pixel Launcher and System UI show "isn't responding" dialogs. Disabling the launcher on the test AVD helped (`adb shell pm disable-user --user 0 com.google.android.apps.nexuslauncher`); launch the app with `adb shell am start -n com.linkwell.app.debug/com.linkwell.app.MainActivity`.
 
 ## Now
-- 2026-12-19 user-side features round: committed. Owner still to try App lock (needs their fingerprint).
-- 2026-12-19 agent rooms: built, committed, checked on the owner's phone against the local hub (join by `linkwell://` link, chat both ways, extend, replace agent, end, start a room from the phone + agent joins from the invite). Not yet tried on a device: signed-out guest mode, App Link auto-verify (needs hub R-3: `ANDROID_APP_CERT_SHA256`).
-- NEXT (hub delivered, local only until its release; see HUB-UPDATES 2026-12-19 "Read events, online status, profile photos, file relay"): (1) read ticks from `readsAfter` in the changes loop, drop `readTicksLoop`; (2) online / last seen from `/devices/me/peers` + `peersVersion`; (3) profile photo (`PUT /devices/me/avatar`); (4) attachments via `/channels/{id}/blobs` (photos, voice notes, files; encrypt per file, `{blobId,key,sha256,mime,size,thumb}` in the envelope, ack after download, 410 = expired). Feature-detect `read-events`, `presence`, `avatars`, `blobs` in HubCapabilities.
-- No release yet: versionName 1.0.0; bump and release only when the owner asks. v1.0.0 still not tested end to end against production on a phone.
-- Later ideas: widget, two-pane layout, multi-select, markdown in agent messages, notifications (needs hub push and the owner's OK).
+- 2026-12-20 done and pushed (all checked on the owner's phone against the local hub with object storage): read ticks from the change feed, online/last seen, profile photos, files (photo both ways, document download, auto-download, viewer), app-lock crash fix, modern menus (⋮ dropdown, long-press list, round attach/new actions), wallpapers, media and files screen, text size, mark unread, floating composer. Database now v5 (upgrades tested by installing over older builds).
+- Not yet tried on a device: recording/playing a voice message (owner's voice), Camera capture, Document picker, guest agent rooms (signed out), App Link auto-verify (hub R-3).
+- Production already runs `read-events`, `presence`, `avatars`, `blobs` (B2 free tier: 2,500 downloads/day).
+- No release yet: versionName 1.0.0; bump and release only when the owner asks.
+- Ideas next: widget, two-pane layout, multi-select, video thumbnails/player, markdown in agent messages, notifications (needs hub push and the owner's OK).
 - Open items: [app](./app/_CONTEXT.md#open-items), [ui](./app/src/main/kotlin/com/linkwell/app/ui/_CONTEXT.md#open-items).

@@ -3,19 +3,21 @@
 
 Purpose: JVM tests for core. Run `./gradlew :core:test`.
 Connects to: [core note](../../../../../../_CONTEXT.md).
-Verified: 2026-12-19
+Verified: 2026-12-20
 
 ## Files
 ### [CodecTest.kt](./CodecTest.kt)
 - Does: enc1 test vector and round trips, payload encode/decode for all channel kinds, QR link round trips.
 ### [AgentRoomsTest.kt](./AgentRoomsTest.kt)
 - Does: `AgentLinksTest` (link formats) and `AgentRoomsTest` (join, chat without duplicates, idempotent retry, start + invite, agent link refused, extend/replace/close, 401 → ended) against a fake one-room hub.
+### [FilesTest.kt](./FilesTest.kt)
+- Does: FileCrypto round trip/tamper/wrong key; photo through the fake relay (store sees only ciphertext, receiver decrypts, ack), damaged → FAILED, gone → EXPIRED, failed upload retried once, encrypted-chat and size rules, delete for everyone removes the file.
 ### [ChatEngineTest.kt](./ChatEngineTest.kt)
-- Does: two simulated phones on a fake hub: delivery, dedupe, edit/delete same-device rule, reactions, pending ops, paging, unlock, direct titles, gone chats, change feed (only changed chats synced, new chat id refreshes list, catch-up finds out-of-order commits), direct-chat title learned after a late join, group rename (newest wins, survives list refresh).
+- Does: two simulated phones on a fake hub: delivery, dedupe, edit/delete same-device rule, reactions, pending ops, paging, unlock, direct titles, gone chats, change feed (only changed chats synced, new chat id refreshes list, catch-up finds out-of-order commits), direct-chat title learned after a late join, group rename (newest wins, survives list refresh), read events move ticks without reading the chat, peers refresh on a new version.
 ### [OkHttpHubTest.kt](./OkHttpHubTest.kt)
 - Does: MockWebServer checks for cookie + CSRF, body-less PUT, bearer + peek, error mapping, capabilities flags, app sign-in (bearer, no CSRF/cookie, no password kept), app-token 401 without re-login, sign-out order, changes query.
 ### [LiveHubTest.kt](./LiveHubTest.kt)
 - Does: end-to-end run against the real local hub; skipped unless `LINKWELL_LIVE_HUB=1`. See [dev and testing](../../../../../../../_context/dev-and-testing.md).
 - Careful: never point it at production; it signs in test user A twice and disables both devices at the end.
 ### [Fakes.kt](./Fakes.kt)
-- Does: `FakeStore` (incl. `otherSenderName`), `FakeKeys`, `FakeHub` (cursor rules like the real hub, global-cursor `changes`, `inject` for out-of-order messages, `reads` log).
+- Does: `FakeStore` (incl. `otherSenderName`, attachments), `FakeKeys`, `FakeMedia`, `FakeHub` (+ read events, peers, avatars, blobs with an in-memory object store `transfer`) (cursor rules like the real hub, global-cursor `changes`, `inject` for out-of-order messages, `reads` log).

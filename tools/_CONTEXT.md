@@ -3,11 +3,11 @@
 
 Purpose: Dev-only helpers for testing the app without a second phone. Not part of the app build.
 Connects to: [root note](../_CONTEXT.md), [dev and testing](../_context/dev-and-testing.md), [message protocol](../_context/message-protocol.md).
-Verified: 2026-12-19
+Verified: 2026-12-20
 
 ## Files
 ### [peer.py](./peer.py)
-- Does: a second chat participant from the laptop: join from QR text, send/edit/delete/react/rename (group `name` op), read (decrypts), list chats. Speaks protocol v1 with enc1.
+- Does: a second chat participant from the laptop: join from QR text, send/edit/delete/react/rename (group `name` op), `sendfile`/`getfiles` (file relay, same crypto as the app), `avatar` (profile photo; re-issues its token with device:write if needed), read (decrypts), list chats. Speaks protocol v1 with enc1.
 - Needs: Python `cryptography`; `.local/test-accounts.env` (HUB_URL, TEST_PASSWORD). Keeps its device token and chat keys in `.local/peer-<user>.json`.
 - Careful: keep it in step with [PayloadCodec](../core/src/main/kotlin/com/linkwell/core/protocol/PayloadCodec.kt) when the protocol changes; it doubles as an independent check of the wire format.
 ### [QrDecode.java](./QrDecode.java)

@@ -2,7 +2,7 @@
 > Context note. Follows the Context Notes Protocol: read `AGENTS.md` in the project root before editing this file or the code it describes.
 
 Summary: Everything the user controls on their own phone, without the hub: their own chat names, pinned and archived chats, drafts, starred messages, search, storage, export, sharing text in, launcher/share shortcuts, app lock, theme. Shared state (group name) goes through the protocol instead.
-Verified: 2026-12-19
+Verified: 2026-12-20
 
 ## How it works
 1. Per-chat settings are rows in `chat_prefs` ([Database.kt](../app/src/main/kotlin/com/linkwell/app/data/db/Database.kt)), changed with `ChatDao.updatePrefs`. `chatRows()` joins them: title = `customName ?: chats.title`, pinned first.
@@ -11,7 +11,9 @@ Verified: 2026-12-19
 4. Group rename for everyone: protocol `name` op ([message protocol](./message-protocol.md)), `ChatEngine.renameGroup`.
 5. Share in: another app's `ACTION_SEND text/plain` → [MainActivity](../app/src/main/kotlin/com/linkwell/app/MainActivity.kt) `handle` → `AppContainer.pendingShare` → `AppNavigation` opens [SharePickerScreen](../app/src/main/kotlin/com/linkwell/app/ui/share/SharePickerScreen.kt) → text becomes that chat's draft. A direct-share or launcher shortcut carries the chat id (`pendingOpenChat`) and skips the picker. Forward uses the same picker.
 6. Shortcuts: [ChatShortcuts](../app/src/main/kotlin/com/linkwell/app/ui/share/ChatShortcuts.kt) publishes the top 4 chats, matching `res/xml/shortcuts.xml` share-target category.
-7. App-wide settings (theme, app lock, screen privacy, Enter sends): [AppPrefs](../app/src/main/kotlin/com/linkwell/app/data/AppPrefs.kt); lock in [AppLock](../app/src/main/kotlin/com/linkwell/app/ui/lock/AppLock.kt).
+7. Chat ⋮ menu ([ChatMenu](../app/src/main/kotlin/com/linkwell/app/ui/chat/ChatMenu.kt)): search, media and files, wallpaper, info, starred, invite, export, clear, leave. Long-press in the list (`QuickActions` in [ChatListScreen](../app/src/main/kotlin/com/linkwell/app/ui/chats/ChatListScreen.kt)): pin, read/unread, rename, archive, info, delete-from-phone for gone chats. The owner wants these two kept different.
+8. Wallpaper per chat (`chat_prefs.wallpaper`, db v5) or default for all (`AppPrefs.defaultWallpaper`): "preset:<id>" or "image:<path>" (copied to `files/wallpapers/`). Mark as unread: `chat_prefs.markedUnread`, cleared when the chat opens. Message text size: `AppPrefs.textScale`, applied to the message list only.
+9. App-wide settings (theme, app lock, screen privacy, Enter sends, auto-download, wallpaper, text size): [AppPrefs](../app/src/main/kotlin/com/linkwell/app/data/AppPrefs.kt); lock in [AppLock](../app/src/main/kotlin/com/linkwell/app/ui/lock/AppLock.kt).
 
 ## Why it is this way
 - The owner wants more user control, like WhatsApp/Signal/Telegram, while the hub stays a thin relay: anything personal stays on the phone.
