@@ -121,6 +121,7 @@ fun ChatListScreen(open: (NavKey) -> Unit, archived: Boolean = false, back: () -
   val allRows by remember { dao.chatRows() }.collectAsStateWithLifecycle(emptyList())
   val rows = remember(allRows, archived) { allRows.filter { it.archived == archived } }
   val archivedCount = remember(allRows) { allRows.count { it.archived } }
+  val peers by session.engine.peers.collectAsStateWithLifecycle()
   val status by sync.status.collectAsStateWithLifecycle()
   val snackbar = remember { SnackbarHostState() }
   val runner = rememberRunner(snackbar)
@@ -259,7 +260,10 @@ fun ChatListScreen(open: (NavKey) -> Unit, archived: Boolean = false, back: () -
             ArchivedRow(archivedCount, Modifier.animateItem()) { open(ArchivedKey) }
           }
           items(shown, key = { it.id }) { row ->
-            ChatRowItem(row, Modifier.animateItem(), onLongClick = { rowActions = row }) { open(ChatKey(row.id)) }
+            ChatRowItem(
+              row, Modifier.animateItem(), online = row.direct && peers.inChat(row.id).any { it.online },
+              onLongClick = { rowActions = row },
+            ) { open(ChatKey(row.id)) }
           }
           if (shown.isEmpty() && hits.isEmpty()) item {
             Text(
@@ -431,7 +435,7 @@ private fun SearchBox(value: String, onChange: (String) -> Unit, modifier: Modif
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ChatRowItem(row: ChatRow, modifier: Modifier = Modifier, onLongClick: () -> Unit, onClick: () -> Unit) {
+private fun ChatRowItem(row: ChatRow, modifier: Modifier = Modifier, online: Boolean = false, onLongClick: () -> Unit, onClick: () -> Unit) {
   val colors = MaterialTheme.colorScheme
   val unread = row.unread > 0
   val preview = when {
@@ -447,7 +451,10 @@ private fun ChatRowItem(row: ChatRow, modifier: Modifier = Modifier, onLongClick
     modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(horizontal = 20.dp, vertical = 10.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    Avatar(row.title, 54.dp, icon = if (row.direct) null else LwIcons.Group)
+    Box {
+      Avatar(row.title, 54.dp, icon = if (row.direct) null else LwIcons.Group)
+      if (online) com.linkwell.app.ui.components.OnlineDot(Modifier.align(Alignment.BottomEnd))
+    }
     Spacer(Modifier.width(14.dp))
     Column(Modifier.weight(1f)) {
       Row(verticalAlignment = Alignment.CenterVertically) {

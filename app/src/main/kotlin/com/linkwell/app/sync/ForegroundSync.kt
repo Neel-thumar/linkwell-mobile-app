@@ -98,7 +98,8 @@ class ForegroundSync(private val container: AppContainer) : DefaultLifecycleObse
   // ---- changes feed (new hubs) ----
 
   private suspend fun changesLoop(session: Session) = coroutineScope {
-    val readTicks = launch { readTicksLoop(session) }
+    // Hubs with `read-events` deliver read positions in the feed; older ones need the open chat re-read.
+    val readTicks = if (session.caps.readEvents) null else launch { readTicksLoop(session) }
     var cursor: String? = null
     var lastCatchUp = 0L
     var seenKick = kick.value
@@ -128,7 +129,7 @@ class ForegroundSync(private val container: AppContainer) : DefaultLifecycleObse
       }
       if (!ok) break
     }
-    readTicks.cancel()
+    readTicks?.cancel()
   }
 
   /** One long-poll; returns null if [refreshNow] interrupted it (the next turn does a full check). */
@@ -145,7 +146,7 @@ class ForegroundSync(private val container: AppContainer) : DefaultLifecycleObse
     }
   }
 
-  /** The change feed has no read events, so the open chat is re-read now and then for ✓✓. */
+  /** Hubs without `read-events`: the open chat is re-read now and then for ✓✓. */
   private suspend fun readTicksLoop(session: Session) {
     while (current(session)) {
       val open = container.openChatId.value

@@ -8,6 +8,10 @@ sealed class HubException(message: String, cause: Throwable? = null) : Exception
   class Forbidden(message: String) : HubException(message)
   /** 404: missing, disabled or unassigned (the hub makes these indistinguishable). */
   class NotFound(message: String) : HubException(message)
+  /** 409: still uploading, or the uploaded bytes are missing or the wrong size. */
+  class Conflict(message: String) : HubException(message)
+  /** 410: a shared file is gone (everyone fetched it, or it expired). */
+  class Gone(message: String) : HubException(message)
   /** 400: the hub rejected the input. */
   class BadRequest(message: String) : HubException(message)
   /** 429: wait [retryAfterSeconds] before trying again. */

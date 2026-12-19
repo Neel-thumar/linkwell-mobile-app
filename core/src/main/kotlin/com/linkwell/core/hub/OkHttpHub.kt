@@ -166,13 +166,30 @@ class OkHttpHub(
   override suspend fun members(channelId: String): List<MemberDto> =
     call<MemberListResponse>(get("channels/$channelId/members").bearer()).members
 
-  override suspend fun changes(after: String?, waitSeconds: Int): ChangesResponse {
+  override suspend fun changes(after: String?, waitSeconds: Int, readsAfter: String?, peersVersion: String?): ChangesResponse {
     val url = api.resolve("devices/me/changes")!!.newBuilder()
       .apply {
         after?.let { addQueryParameter("after", it) }
         if (waitSeconds > 0) addQueryParameter("wait", waitSeconds.toString())
+        // An EMPTY readsAfter asks for the current reads cursor (first call).
+        readsAfter?.let { addQueryParameter("readsAfter", it) }
+        peersVersion?.let { addQueryParameter("peersVersion", it) }
       }.build()
     return call(Request.Builder().url(url).get().bearer())
+  }
+
+  override suspend fun peers(): PeersResponse = call(get("devices/me/peers").bearer())
+
+  override suspend fun setAvatar(bytes: ByteArray, type: String): AvatarResponse =
+    call(Request.Builder().url(api.resolve("devices/me/avatar")!!).put(bytes.toRequestBody(type.toMediaType())).bearer())
+
+  override suspend fun removeAvatar() = callUnit(request("devices/me/avatar", "DELETE", null).bearer())
+
+  override suspend fun avatar(deviceId: String, version: String?): ByteArray? = try {
+    val url = api.resolve("devices/$deviceId/avatar")!!.newBuilder().apply { version?.let { addQueryParameter("v", it) } }.build()
+    executeBytes(Request.Builder().url(url).get().bearer())
+  } catch (e: HubException.NotFound) {
+    null
   }
 
   override suspend fun signOutDevice() = callUnit(post("devices/me/sign-out", null).bearer())
@@ -204,9 +221,11 @@ class OkHttpHub(
 
   private suspend fun callUnit(builder: Request.Builder) { execute(builder) }
 
+  private suspend fun execute(builder: Request.Builder): String = executeBytes(builder).decodeToString()
+
   // enqueue + cancel instead of a blocking execute(), so a cancelled coroutine
   // (app left the screen) also ends a waiting changes request on the hub.
-  private suspend fun execute(builder: Request.Builder): String = suspendCancellableCoroutine { cont ->
+  private suspend fun executeBytes(builder: Request.Builder): ByteArray = suspendCancellableCoroutine { cont ->
     val call = http.newCall(builder.build())
     cont.invokeOnCancellation { call.cancel() }
     call.enqueue(object : Callback {
@@ -221,15 +240,18 @@ class OkHttpHub(
     })
   }
 
-  private fun read(response: Response): String = response.use { r ->
-    val text = try { r.body.string() } catch (e: IOException) { throw HubException.Network(e) }
-    if (r.isSuccessful) return@use text
-    val message = runCatching { HubJson.decodeFromString<ErrorBody>(text).error.message }.getOrNull() ?: "HTTP ${r.code}"
+  private fun read(response: Response): ByteArray = response.use { r ->
+    val bytes = try { r.body.bytes() } catch (e: IOException) { throw HubException.Network(e) }
+    if (r.isSuccessful) return@use bytes
+    val text = bytes.decodeToString()
+    val message = runCatching { HubJson.decodeFromString<ErrorBody>(text).error.message }.getOrNull()?.takeIf { it.isNotBlank() } ?: "HTTP ${r.code}"
     throw when (r.code) {
       400 -> HubException.BadRequest(message)
       401 -> HubException.Unauthorized(message).also { if (r.request.header("X-CSRF-Token") != null) csrfToken = null }
       403 -> HubException.Forbidden(message)
       404 -> HubException.NotFound(message)
+      409 -> HubException.Conflict(message)
+      410 -> HubException.Gone(message)
       429 -> HubException.RateLimited(r.header("Retry-After")?.toLongOrNull() ?: 5)
       else -> HubException.Server(r.code, message)
     }

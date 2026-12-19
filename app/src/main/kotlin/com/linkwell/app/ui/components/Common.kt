@@ -1,5 +1,6 @@
 package com.linkwell.app.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -122,4 +123,13 @@ fun richText(text: String, query: String?, linkColor: Color, highlight: Color): 
       i = text.indexOf(q, i + q.length, ignoreCase = true)
     }
   }
+}
+
+/** Small green "online" dot with a ring in the surface colour; place at an avatar's bottom end. */
+@Composable
+fun OnlineDot(modifier: Modifier = Modifier, size: androidx.compose.ui.unit.Dp = 14.dp) {
+  androidx.compose.foundation.layout.Box(
+    modifier.size(size).background(MaterialTheme.colorScheme.background, androidx.compose.foundation.shape.CircleShape)
+      .padding(2.dp).background(Color(0xFF22C55E), androidx.compose.foundation.shape.CircleShape),
+  )
 }

@@ -1,6 +1,10 @@
 package com.linkwell.core.chat
 
 import com.linkwell.core.hub.ChangesResponse
+import com.linkwell.core.hub.ReadsDto
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import com.linkwell.core.hub.DeviceApi
 import com.linkwell.core.hub.HubCapabilities
 import com.linkwell.core.hub.HubException
@@ -14,6 +18,25 @@ import kotlinx.coroutines.sync.withLock
 
 /** Who this phone is on the hub. */
 data class Me(val deviceId: String, val displayName: String)
+
+/** Another device in my chats, with what the hub knows about it (feature `presence`). */
+data class Peer(
+  val deviceId: String,
+  val name: String,
+  val chatIds: Set<String>,
+  val online: Boolean,
+  /** ISO time, or null if never seen. */
+  val lastSeenAt: String?,
+  /** Null = no profile photo. */
+  val avatarVersion: String?,
+)
+
+/** All peers at one moment. */
+data class Peers(val version: String? = null, val list: List<Peer> = emptyList()) {
+  /** Peers in [chatId]. */
+  fun inChat(chatId: String): List<Peer> = list.filter { chatId in it.chatIds }
+  fun byDevice(deviceId: String): Peer? = list.firstOrNull { it.deviceId == deviceId }
+}
 
 /** One answer of the hub's change feed: the cursor to wait after next, and the chats that were synced. */
 data class ChangeCheck(val cursor: String?, val synced: List<String>)
@@ -47,6 +70,13 @@ class ChatEngine(
   /** Chat ids the change feed reported last; a difference means the chat list changed. */
   @Volatile private var feedChatIds: Set<String>? = null
 
+  /** Read-events cursor (feature `read-events`); null until the first answer. Not persisted: a restart asks for a fresh one. */
+  @Volatile private var readsCursor: String? = null
+
+  private val _peers = MutableStateFlow(Peers())
+  /** Who is online, last seen and photo versions of the people I chat with (feature `presence`). */
+  val peers: StateFlow<Peers> = _peers.asStateFlow()
+
   /**
    * Full check (app open/resume, and every few minutes): asks the change feed WITHOUT
    * `after` and syncs every chat whose newest message is past its local syncCursor.
@@ -54,11 +84,19 @@ class ChatEngine(
    * that only waits `after` the global cursor can step over. Returns the cursor to wait after.
    */
   suspend fun catchUp(): String? {
-    val r = api.changes(after = null, waitSeconds = 0)
+    val r = fetchChanges(null, 0)
     feedChatIds = null // always refresh the list on a full check
     applyChanges(r)
+    if (caps.presence && _peers.value.version == null) refreshPeers()
     return r.cursor
   }
+
+  /** One changes request with the read-events cursor and presence version the hub supports. */
+  private suspend fun fetchChanges(after: String?, waitSeconds: Int): ChangesResponse = api.changes(
+    after, waitSeconds,
+    readsAfter = if (caps.readEvents) readsCursor.orEmpty() else null,
+    peersVersion = if (caps.presence) _peers.value.version else null,
+  )
 
   /**
    * Waits (up to [waitSeconds]) for messages after the global [after] cursor and syncs
@@ -66,11 +104,13 @@ class ChatEngine(
    * returns, so a failed sync is retried next time.
    */
   suspend fun awaitChanges(after: String?, waitSeconds: Int): ChangeCheck {
-    val r = api.changes(after, waitSeconds)
+    val r = fetchChanges(after, waitSeconds)
     return ChangeCheck(r.cursor ?: after, applyChanges(r))
   }
 
   private suspend fun applyChanges(r: ChangesResponse): List<String> {
+    applyReads(r.reads)
+    if (caps.presence && r.peersVersion != null && r.peersVersion != _peers.value.version) refreshPeers()
     val ids = r.channelIds.toSet()
     if (ids != feedChatIds) {
       refreshChats()
@@ -87,6 +127,36 @@ class ChatEngine(
       synced += chat.id
     }
     return synced
+  }
+
+  /**
+   * Moves "read by others" ticks forward from the feed's read events. Our own moves are not
+   * listed. While `more`, asks again at once (reads only; nothing else is waited for).
+   */
+  private suspend fun applyReads(first: ReadsDto?) {
+    var reads = first ?: return
+    var rounds = 0
+    while (true) {
+      for (e in reads.events) {
+        if (e.deviceId == me().deviceId) continue
+        val chat = store.chat(e.channelId) ?: continue
+        val cursor = e.latestReadCursor.toLongOrNull() ?: continue
+        if (cursor > chat.othersReadCursor) store.upsertChat(chat.copy(othersReadCursor = cursor))
+      }
+      readsCursor = reads.cursor ?: readsCursor
+      if (!reads.more || ++rounds >= 20) return
+      reads = api.changes(null, 0, readsAfter = readsCursor.orEmpty()).reads ?: return
+    }
+  }
+
+  /** Reloads who is online and their photo versions. Failures keep the old picture. */
+  suspend fun refreshPeers() {
+    val r = runCatching { api.peers() }.getOrNull() ?: return
+    val mine = me().deviceId
+    _peers.value = Peers(
+      r.version,
+      r.peers.filter { it.deviceId != mine }.map { Peer(it.deviceId, it.name, it.channelIds.toSet(), it.online, it.lastSeenAt, it.avatarVersion) },
+    )
   }
 
   /** Refreshes the chat list from the hub. Chats no longer listed are marked gone. */

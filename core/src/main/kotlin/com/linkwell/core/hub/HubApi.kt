@@ -59,7 +59,14 @@ interface DeviceApi {
    * Which chats have messages after [after] (feature `changes`). With [waitSeconds] > 0
    * (feature `changes-wait`) an empty answer is held until a message lands or time runs out.
    */
-  suspend fun changes(after: String?, waitSeconds: Int = 0): ChangesResponse
+  suspend fun changes(after: String?, waitSeconds: Int = 0, readsAfter: String? = null, peersVersion: String? = null): ChangesResponse
+  /** Other devices in my chats with online state, last seen and photo version (feature `presence`). */
+  suspend fun peers(): PeersResponse
+  /** Sets this device's profile photo (feature `avatars`); [type] is image/jpeg, image/png or image/webp, up to `avatarMaxBytes`. */
+  suspend fun setAvatar(bytes: ByteArray, type: String): AvatarResponse
+  suspend fun removeAvatar()
+  /** A device's photo, or null when it has none. */
+  suspend fun avatar(deviceId: String, version: String?): ByteArray?
   /** Disables this device on the hub (feature `device-sign-out`); its tokens stop working. */
   suspend fun signOutDevice()
 }

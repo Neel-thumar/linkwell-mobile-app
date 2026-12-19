@@ -96,6 +96,7 @@ import com.linkwell.app.data.db.updatePrefs
 import com.linkwell.app.ui.components.SheetAction
 import com.linkwell.app.ui.common.AppScope
 import com.linkwell.app.ui.common.friendlyError
+import com.linkwell.app.ui.common.presenceText
 import com.linkwell.app.ui.common.rememberRunner
 import com.linkwell.app.ui.components.Avatar
 import com.linkwell.app.ui.components.LwIcons
@@ -224,12 +225,16 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
   val group = c?.direct == false
   val title = prefs?.customName ?: c?.title.orEmpty()
   val waiting = c != null && session.engine.waitingForOther(c)
+  val peers by session.engine.peers.collectAsStateWithLifecycle()
+  val chatPeers = peers.inChat(chatId)
+  val presence = presenceText(chatPeers, group)
   val subtitle = when {
     c == null -> ""
     c.gone -> "You no longer have access"
     waiting -> "Waiting for someone to scan your code"
     c.encrypted && !hasKey -> "Key missing · scan this chat's QR again"
-    group && members != null -> members!!.joinToString(", ") { it.username }
+    presence != null && !group -> presence
+    group && members != null -> members!!.joinToString(", ") { it.username } + (presence?.let { " · $it" } ?: "")
     c.encrypted -> "End-to-end encrypted"
     !protocol -> "Plain chat"
     else -> "Not encrypted"

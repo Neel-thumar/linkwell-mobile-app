@@ -10,6 +10,7 @@ import com.linkwell.core.crypto.Enc1Key
 import com.linkwell.core.hub.ChannelDto
 import com.linkwell.core.hub.HubCapabilities
 import com.linkwell.core.hub.MemberDto
+import com.linkwell.core.hub.PeerDto
 import com.linkwell.core.protocol.ChannelFormat
 import com.linkwell.core.protocol.Envelope
 import com.linkwell.core.protocol.PayloadCodec
@@ -172,6 +173,52 @@ class ChatEngineTest {
     val carol = Phone("dC", "carol")
     carol.engine.refreshChats(); carol.engine.sync("c1")
     assertEquals("Trip", carol.store.chat("c1")!!.title)
+  }
+
+  private val readCaps = HubCapabilities(
+    features = setOf("changes", "changes-wait", "read-events", "presence"), changesWaitSeconds = 25,
+  )
+
+  @Test fun `read events from the feed move the ticks without polling the chat`() = runTest {
+    val alice = ChatEngine(hub.device("dA"), FakeStore().also { it.chats["x"] = Chat("x", "json", "x", false) }, FakeKeys(), { Me("dA", "alice") }, readCaps)
+    val aliceStore = FakeStore(); val keys = FakeKeys().apply { map["c1"] = key }
+    val a = ChatEngine(hub.device("dA"), aliceStore, keys, { Me("dA", "alice") }, readCaps)
+    a.refreshChats(); a.sync("c1")
+    val sent = a.send("c1", "hello")
+    var cursor = a.catchUp()
+    assertEquals(0L, aliceStore.chat("c1")!!.othersReadCursor)
+    // Bob reads it; the next wait returns the event and ticks move without reading the chat.
+    hub.readBy("dB", "c1", sent.cursor!!)
+    hub.reads.clear()
+    val check = a.awaitChanges(cursor, 25)
+    assertEquals(sent.cursor, aliceStore.chat("c1")!!.othersReadCursor)
+    assertTrue(hub.reads.isEmpty())
+    // Alice's own read position is never listed, and the cursor is sent back.
+    hub.readBy("dA", "c1", 9999)
+    a.awaitChanges(check.cursor, 25)
+    assertEquals(sent.cursor, aliceStore.chat("c1")!!.othersReadCursor)
+    assertEquals("", hub.changeCalls.first().second) // first call asks for the cursor
+    assertTrue(hub.changeCalls.last().second != "")
+    assertTrue(alice.peers.value.list.isEmpty())
+  }
+
+  @Test fun `peers refresh when the hub says the version changed, and I am not my own peer`() = runTest {
+    hub.peers = listOf(
+      PeerDto("dB", "bob phone", listOf("c1"), online = true, lastSeenAt = "2026-12-19T12:00:00Z", avatarVersion = "v3"),
+      PeerDto("dA", "alice phone", listOf("c1"), online = true, lastSeenAt = null, avatarVersion = null),
+    )
+    val a = ChatEngine(hub.device("dA"), FakeStore(), FakeKeys().apply { map["c1"] = key }, { Me("dA", "alice") }, readCaps)
+    a.catchUp()
+    val p = a.peers.value
+    assertEquals(listOf("dB"), p.list.map { it.deviceId })
+    assertEquals(true, p.inChat("c1").single().online)
+    assertEquals("v3", p.byDevice("dB")!!.avatarVersion)
+    // Bob goes offline: version changes, the next feed answer refreshes the picture.
+    hub.peers = listOf(PeerDto("dB", "bob phone", listOf("c1"), online = false, lastSeenAt = "2026-12-19T12:05:00Z"))
+    hub.peersVersion = "2"
+    a.awaitChanges(null, 25)
+    assertEquals(false, a.peers.value.list.single().online)
+    assertEquals("2", a.peers.value.version)
   }
 
   private fun plain(text: String) =

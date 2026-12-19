@@ -119,7 +119,42 @@ data class ChangesResponse(
   val channels: List<ChannelChangeDto> = emptyList(),
   /** Every chat this device can read now; a new or missing id means the chat list changed. */
   val channelIds: List<String> = emptyList(),
+  /** Feature `read-events`: other devices' read positions that moved since `readsAfter`. */
+  val reads: ReadsDto? = null,
+  /** Feature `presence`: changes when a peer goes online/offline or changes photo or name. */
+  val peersVersion: String? = null,
 )
+
+@Serializable data class ReadEventDto(val channelId: String, val deviceId: String, val latestReadCursor: String, val readAt: String = "")
+
+@Serializable data class ReadsDto(val events: List<ReadEventDto> = emptyList(), val cursor: String? = null, val more: Boolean = false)
+
+/** One other device in my chats (feature `presence`). */
+@Serializable
+data class PeerDto(
+  val deviceId: String,
+  val name: String = "",
+  val channelIds: List<String> = emptyList(),
+  val online: Boolean = false,
+  val lastSeenAt: String? = null,
+  /** Null = no profile photo. Cache the image by this. */
+  val avatarVersion: String? = null,
+)
+
+@Serializable data class PeersResponse(val peers: List<PeerDto> = emptyList(), val version: String = "")
+
+@Serializable data class AvatarResponse(val avatarVersion: String, val type: String = "", val bytes: Int = 0)
+
+// ---- shared files (feature `blobs`) ----
+@Serializable data class BlobUploadDto(val url: String, val method: String = "PUT", val headers: Map<String, String> = emptyMap(), val expiresAt: String = "")
+
+@Serializable data class BlobCreateResponse(val blobId: String, val size: Long = 0, val expiresAt: String = "", val recipients: Int = 0, val upload: BlobUploadDto)
+
+@Serializable data class BlobStatusResponse(val blobId: String = "", val status: String = "", val size: Long = 0, val expiresAt: String = "")
+
+@Serializable data class BlobDownloadResponse(val blobId: String = "", val size: Long = 0, val expiresAt: String = "", val url: String, val urlExpiresAt: String = "")
+
+@Serializable data class BlobAckResponse(val deleted: Boolean = false)
 
 /** `GET /capabilities` (no auth). Every limit is optional so an older or newer hub never breaks parsing. */
 @Serializable
@@ -140,6 +175,10 @@ data class CapabilityLimits(
   val encryptedTextMaxChars: Int? = null,
   val jsonPayloadMaxBytes: Int? = null,
   val messagePageMax: Int? = null,
+  val presenceOnlineSeconds: Int? = null,
+  val avatarMaxBytes: Int? = null,
+  val blobMaxBytes: Long? = null,
+  val blobTtlDays: Int? = null,
   val browserSessionHours: Int? = null,
   val browserIdleMinutes: Int? = null,
   val appSessionDays: Int? = null,

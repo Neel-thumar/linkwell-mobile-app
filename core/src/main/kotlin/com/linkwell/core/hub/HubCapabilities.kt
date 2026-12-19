@@ -22,7 +22,7 @@ data class HubCapabilities(
   val changesWaitSeconds: Int = 0,
   /** Changes flow: full catch-up (changes without `after`) this often, besides app open/resume. */
   val catchUpEveryMs: Long = 5 * 60_000,
-  /** Changes flow: the open chat is re-read this often only to refresh read ticks (the feed has no read events). */
+  /** Changes flow on hubs WITHOUT `read-events`: the open chat is re-read this often only to refresh read ticks. */
   val readTicksPollMs: Long = 15_000,
   /** Live delivery over WebSocket (/api/v1/live). The app has no WebSocket client yet. */
   val liveUpdates: Boolean = false,
@@ -30,6 +30,12 @@ data class HubCapabilities(
   val deviceTokenDays: Int = 365,
   /** Days an invite QR stays valid (hub max 90). */
   val inviteDays: Int = 7,
+  /** Profile photo limit (hub `avatarMaxBytes`). */
+  val avatarMaxBytes: Int = 512 * 1024,
+  /** Biggest shared file, as stored (encrypted) (hub `blobMaxBytes`). */
+  val blobMaxBytes: Long = 25L * 1024 * 1024,
+  /** Days a shared file waits on the hub for members who have not fetched it. */
+  val blobTtlDays: Int = 14,
   /** Feature names from `/capabilities` (only ever added to by the hub). Empty = old hub. */
   val features: Set<String> = emptySet(),
   /** True once this came from the hub (or the hub said it has no `/capabilities`). */
@@ -42,6 +48,15 @@ data class HubCapabilities(
   /** `POST /devices/me/sign-out` frees this phone's device slot. */
   val deviceSignOut: Boolean get() = F_DEVICE_SIGN_OUT in features
 
+  /** `devices/me/changes?readsAfter=` carries other devices' read positions: no polling for ✓✓. */
+  val readEvents: Boolean get() = F_READ_EVENTS in features && changesFeed
+  /** `devices/me/peers`: online, last seen, photo versions. */
+  val presence: Boolean get() = F_PRESENCE in features
+  /** Profile photos (`/devices/me/avatar`, `/devices/{id}/avatar`). */
+  val avatars: Boolean get() = F_AVATARS in features
+  /** Temporary encrypted file relay (`/channels/{id}/blobs`). */
+  val blobs: Boolean get() = F_BLOBS in features
+
   companion object {
     val CURRENT = HubCapabilities()
 
@@ -49,6 +64,10 @@ data class HubCapabilities(
     const val F_CHANGES = "changes"
     const val F_CHANGES_WAIT = "changes-wait"
     const val F_DEVICE_SIGN_OUT = "device-sign-out"
+    const val F_READ_EVENTS = "read-events"
+    const val F_PRESENCE = "presence"
+    const val F_AVATARS = "avatars"
+    const val F_BLOBS = "blobs"
 
     /** Hub limits over the defaults; a missing limit keeps the default. */
     fun from(r: CapabilitiesResponse, base: HubCapabilities = CURRENT): HubCapabilities {
@@ -60,6 +79,9 @@ data class HubCapabilities(
         openChatPollMs = l.minPollIntervalSeconds?.let { maxOf(it, 1) * 1000L } ?: base.openChatPollMs,
         changesWaitSeconds = l.changesMaxWaitSeconds ?: 0,
         deviceTokenDays = l.deviceTokenMaxDays ?: base.deviceTokenDays,
+        avatarMaxBytes = l.avatarMaxBytes ?: base.avatarMaxBytes,
+        blobMaxBytes = l.blobMaxBytes ?: base.blobMaxBytes,
+        blobTtlDays = l.blobTtlDays ?: base.blobTtlDays,
         features = r.features.toSet(),
         fromHub = true,
       )

@@ -17,6 +17,11 @@ import com.linkwell.core.hub.DeviceSessionResponse
 import com.linkwell.core.hub.MemberDto
 import com.linkwell.core.hub.MessageDto
 import com.linkwell.core.hub.MessageListResponse
+import com.linkwell.core.hub.PeerDto
+import com.linkwell.core.hub.PeersResponse
+import com.linkwell.core.hub.AvatarResponse
+import com.linkwell.core.hub.ReadEventDto
+import com.linkwell.core.hub.ReadsDto
 import kotlinx.serialization.json.JsonElement
 
 class FakeStore : ChatStore {
@@ -62,6 +67,19 @@ class FakeHub {
   /** Channel ids of every message-list request, to check which chats were synced. */
   val reads = mutableListOf<String>()
   val signedOutDevices = mutableSetOf<String>()
+  /** Read events with their own sequence, like the hub's `channel_read_event_seq`. */
+  private val readEvents = mutableListOf<Pair<Long, ReadEventDto>>()
+  private var readSeq = 0L
+  var peers = listOf<PeerDto>()
+  var peersVersion = "1"
+  val avatars = mutableMapOf<String, ByteArray>()
+  /** Every `changes` request, to check which cursors the app sent. */
+  val changeCalls = mutableListOf<Triple<String?, String?, String?>>()
+
+  /** [deviceId] read [channelId] up to [cursor]. */
+  fun readBy(deviceId: String, channelId: String, cursor: Long) {
+    readEvents += ++readSeq to ReadEventDto(channelId, deviceId, cursor.toString(), "2026-12-19T00:00:00Z")
+  }
 
   /** Adds a message as if another device had sent it, with an explicit [cursor] (for out-of-order tests). */
   fun inject(channelId: String, cursor: Long, payload: JsonElement, from: String = "dX") {
@@ -87,14 +105,24 @@ class FakeHub {
         .also { messages += it }
     override suspend fun members(channelId: String) = members[channelId].orEmpty()
     // Like the hub: one global cursor; per channel the newest message after `after`.
-    override suspend fun changes(after: String?, waitSeconds: Int): ChangesResponse {
+    override suspend fun peers() = PeersResponse(peers.filter { it.deviceId != deviceId }, peersVersion)
+    override suspend fun setAvatar(bytes: ByteArray, type: String): AvatarResponse { avatars[deviceId] = bytes; return AvatarResponse("v${bytes.size}", type, bytes.size) }
+    override suspend fun removeAvatar() { avatars.remove(deviceId) }
+    override suspend fun avatar(deviceId: String, version: String?) = avatars[deviceId]
+    override suspend fun changes(after: String?, waitSeconds: Int, readsAfter: String?, peersVersion: String?): ChangesResponse {
+      changeCalls += Triple(after, readsAfter, peersVersion)
       val ids = channels.map { it.id }
       val latest = ids.mapNotNull { id ->
         messages.filter { it.channelId == id && (after == null || it.cursor.toLong() > after.toLong()) }
           .maxByOrNull { it.cursor.toLong() }?.let { ChannelChangeDto(id, it.cursor) }
       }
       val cursor = (latest.map { it.latestCursor.toLong() } + listOfNotNull(after?.toLong())).maxOrNull()?.toString()
-      return ChangesResponse(cursor, latest, ids)
+      val reads = readsAfter?.let { ra ->
+        val from = ra.toLongOrNull() ?: 0L
+        val fresh = readEvents.filter { it.first > from && it.second.deviceId != deviceId }
+        ReadsDto(fresh.map { it.second }, readSeq.toString(), false)
+      }
+      return ChangesResponse(cursor, latest, ids, reads, this@FakeHub.peersVersion)
     }
     override suspend fun signOutDevice() { signedOutDevices += deviceId }
   }
