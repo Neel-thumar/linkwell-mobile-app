@@ -55,7 +55,7 @@ Hub bridge (local, outside this repo): read `/home/neel/commut/mobile-bridge/HUB
 - Never commit tokens, passwords or chat keys; local test secrets live in `.local/` (git-ignored). QR contents hold secrets: never log them or offer them as share text.
 - Admin accounts cannot own chats on the hub; test with `user` accounts.
 - Hub missing something? Ask in the hub bridge's `REQUESTS.md`; don't work around it silently. Note the workaround there too.
-- Commits: one short line, never author or co-author lines (owner's rule).
+- Commits: one short line, never author or co-author lines; push `main` to `origin` after every commit (owner's rules).
 - GitHub: same account as the parent project (`Neel-thumar`); this repo is `Neel-thumar/linkwell-mobile-app`.
 
 ## Decisions
