@@ -225,6 +225,7 @@ fun ChatListScreen(open: (NavKey) -> Unit, archived: Boolean = false, back: () -
           }
         }
       }
+      if (!archived) UpdateStrip(open)
       if (rows.isNotEmpty() && !archived) {
         SearchBox(query, { query = it }, Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 6.dp))
         if (query.isBlank()) FilterRow(filter, { filter = it }, rows)
@@ -631,5 +632,34 @@ private fun QuickActions(row: ChatRow, snackbar: SnackbarHostState, onDismiss: (
       },
       dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
     )
+  }
+}
+
+/**
+ * A quiet note under the header when a newer version is out: no popup, closable, and once
+ * closed it stays hidden for that version. Tapping it opens Settings › App updates.
+ */
+@Composable
+private fun UpdateStrip(open: (NavKey) -> Unit) {
+  val updates = LocalContext.current.app.updates
+  val state by updates.state.collectAsStateWithLifecycle()
+  val dismissed by updates.dismissed.collectAsStateWithLifecycle()
+  val release = (state as? com.linkwell.app.update.UpdateState.Available)?.release
+  AnimatedVisibility(release != null && release.version != dismissed, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+    val r = release ?: return@AnimatedVisibility
+    Row(
+      Modifier.padding(start = 20.dp, end = 20.dp, top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp))
+        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f))
+        .clickable { open(com.linkwell.app.UpdateKey) }.padding(start = 14.dp, top = 4.dp, bottom = 4.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Box(Modifier.size(8.dp).clip(CircleShape).background(Color(0xFF22C55E)))
+      Spacer(Modifier.width(10.dp))
+      Text(
+        "LinkWell ${r.version} is available", style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+      )
+      IconButton(onClick = { updates.dismiss(r.version) }, Modifier.size(36.dp)) { Icon(LwIcons.Close, "Not now", Modifier.size(16.dp)) }
+    }
   }
 }

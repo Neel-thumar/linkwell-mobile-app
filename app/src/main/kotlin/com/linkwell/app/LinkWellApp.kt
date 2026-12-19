@@ -11,12 +11,15 @@ class LinkWellApp : Application() {
     private set
   lateinit var lock: com.linkwell.app.ui.lock.AppLock
     private set
+  lateinit var updates: com.linkwell.app.update.UpdateManager
+    private set
 
   override fun onCreate() {
     super.onCreate()
     container = AppContainer(this)
     sync = ForegroundSync(container).also { it.install() }
     lock = com.linkwell.app.ui.lock.AppLock(container.prefs).also { it.install() }
+    updates = com.linkwell.app.update.UpdateManager(this).also { it.install() }
   }
 }
 

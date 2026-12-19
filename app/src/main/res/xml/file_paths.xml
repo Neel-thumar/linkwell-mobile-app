@@ -3,4 +3,6 @@
 <paths>
     <files-path name="media" path="media/" />
     <cache-path name="camera" path="camera/" />
+    <!-- Downloaded app updates, handed to Android's installer (update/UpdateManager.kt). -->
+    <cache-path name="updates" path="updates/" />
 </paths>

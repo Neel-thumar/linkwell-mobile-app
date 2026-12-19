@@ -161,6 +161,18 @@ fun SettingsScreen(open: (NavKey) -> Unit, back: () -> Unit) {
           tint = lw.danger, titleColor = lw.danger, onClick = { confirmSignOut = true },
         )
       }
+      val upd by context.app.updates.state.collectAsStateWithLifecycle()
+      val newVersion = (upd as? com.linkwell.app.update.UpdateState.Available)?.release?.version
+      SectionCard {
+        SettingRow(
+          "App version", "LinkWell ${BuildConfig.VERSION_NAME}" + (newVersion?.let { " · $it is available" } ?: " · Check for updates"),
+          LwIcons.Download, onClick = { open(com.linkwell.app.UpdateKey) },
+          trailing = {
+            if (newVersion != null) Box(Modifier.size(10.dp).clip(androidx.compose.foundation.shape.CircleShape).background(androidx.compose.ui.graphics.Color(0xFF22C55E)))
+            else Icon(LwIcons.ArrowForward, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+          },
+        )
+      }
       Text(
         "LinkWell ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp),

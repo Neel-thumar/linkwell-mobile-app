@@ -68,6 +68,7 @@ import kotlinx.serialization.Serializable
 /** Chat wallpaper; [chatId] null = the default for all chats. */
 @Serializable data class WallpaperKey(val chatId: String? = null) : NavKey
 @Serializable data class MediaFilesKey(val chatId: String) : NavKey
+@Serializable data object UpdateKey : NavKey
 @Serializable data object AgentRoomsKey : NavKey
 @Serializable data class AgentRoomKey(val key: String) : NavKey
 /** [secret] is the one-time phone link secret; it lives only in this app's memory (like QrKey). */
@@ -161,6 +162,7 @@ fun AppNavigation() {
           })
         }
         agentEntries(backStack)
+        entry<UpdateKey> { com.linkwell.app.ui.settings.UpdateScreen(back = { backStack.removeLastOrNull() }) }
         entry<WallpaperKey> { k -> com.linkwell.app.ui.chat.WallpaperScreen(k.chatId, back = { backStack.removeLastOrNull() }) }
         entry<MediaFilesKey> { k -> com.linkwell.app.ui.chat.MediaFilesScreen(k.chatId, open = { backStack.add(it) }, back = { backStack.removeLastOrNull() }) }
         entry<MediaKey> { k -> com.linkwell.app.ui.chat.PhotoViewerScreen(k.chatId, k.localId, back = { backStack.removeLastOrNull() }) }
