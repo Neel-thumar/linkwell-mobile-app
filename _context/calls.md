@@ -18,7 +18,7 @@ Verified: 2026-12-20
 
 ## Careful
 - Needs RECORD_AUDIO at call time (asked on first call/answer), foreground service type microphone.
-- 2026-12-20 tried on the owner's phone against the local hub with [call_peer.py](../tools/call_peer.py) (signalling only): ring screen, answer, phone-placed call (real SDP offer and ICE incl. STUN srflx reached the peer), clean end on a bad answer, no crash, service stopped. NOT tried: real audio between two devices, in-call screen, mute/speaker, hang-up over the data channel.
+- 2026-12-20 tried on the owner's phone against the local hub with [call_peer.py](../tools/call_peer.py) (signalling only): ring screen, answer, phone-placed call (real SDP offer and ICE incl. STUN srflx reached the peer), clean end on a bad answer, no crash, service stopped. - 2026-12-20 the owner then tried real calls between two devices (v1.3.0) and they work.
 - The laptop has no WebRTC library (no aiortc), so a stand-in peer cannot carry audio.
 
 ## Related
