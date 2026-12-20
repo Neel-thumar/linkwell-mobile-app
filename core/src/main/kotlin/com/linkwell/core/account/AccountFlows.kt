@@ -104,6 +104,16 @@ class AccountFlows(
 
   suspend fun leave(chatId: String) = withSession { it.leaveChannel(chatId) }
 
+  /** Owner: removes someone from a group. They stop getting messages (they keep their own copy). */
+  suspend fun removeMember(chatId: String, accountId: String) = withSession { it.removeMember(chatId, accountId) }
+
+  /** Owner: [readOnly] true lets the member read but not send. */
+  suspend fun setReadOnly(chatId: String, accountId: String, readOnly: Boolean) =
+    withSession { it.setMemberRole(chatId, accountId, if (readOnly) "readonly" else "member") }
+
+  /** Owner: deletes the chat for everyone by switching the channel off. The owner cannot "leave" on the hub. */
+  suspend fun deleteForEveryone(chatId: String) = withSession { it.disableChannel(chatId) }
+
   /** The account's signed-in phones (app sessions); `current` is this one. Needs `app-sessions`. */
   suspend fun appSessions(): List<AppSessionDto> = withSession { it.appSessions() }
 

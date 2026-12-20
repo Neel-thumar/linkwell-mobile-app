@@ -40,6 +40,12 @@ interface AccountApi {
   suspend fun createInvite(channelId: String, maxUses: Int?, ttlDays: Int, history: String): String
   suspend fun acceptInvite(token: String): AcceptInviteResponse
   suspend fun leaveChannel(channelId: String)
+  /** Owner only: removes a member (by account id) from the channel. */
+  suspend fun removeMember(channelId: String, accountId: String)
+  /** Owner only: [role] is `member` or `readonly`. */
+  suspend fun setMemberRole(channelId: String, accountId: String, role: String)
+  /** Owner only: switches the channel off for everyone (the hub's way to delete a chat). */
+  suspend fun disableChannel(channelId: String)
   suspend fun pairingCode(deviceId: String): PairingCodeResponse
 }
 

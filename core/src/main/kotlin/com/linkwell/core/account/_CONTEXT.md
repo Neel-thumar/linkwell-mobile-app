@@ -9,6 +9,6 @@ Verified: 2026-12-18
 ### [Identity.kt](./Identity.kt)
 - Does: server, deviceId, deviceName, token (device), username, appToken (new hubs) or password (old hubs; neither when added by QR); `canManage`.
 ### [AccountFlows.kt](./AccountFlows.kt)
-- Does: companion `signIn`/`signUp` (app-login when `caps.appSessions`, else cookie login), `pair`; instance `createChat` (json, retention 1000, enc on, own device assigned), `inviteQr`, `join`, `addDeviceQr`, `leave`, `appSessions`, `revokeAppSession`, `signOut` (device sign-out, then logout), `upgradeToAppToken`.
+- Does: companion `signIn`/`signUp` (app-login when `caps.appSessions`, else cookie login), `pair`; instance `createChat` (json, retention 1000, enc on, own device assigned), `inviteQr`, `join`, `addDeviceQr`, `leave`, `removeMember`, `setReadOnly`, `deleteForEveryone` (owner only; the hub refuses an owner leaving, so delete = disable the channel), `appSessions`, `revokeAppSession`, `signOut` (device sign-out, then logout), `upgradeToAppToken`.
 - How: `withSession`: app token → one call, 401 calls `onAccountSignedOut` and rethrows; old hubs → logs in lazily with the stored password and once more after a 401. Caps are read live through a lambda.
 - Careful: createChat saves the key before turning encryption on. `NeedsAccountException` when a QR-added phone tries to manage.

@@ -2,6 +2,7 @@ package com.linkwell.app.ui.chat
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -84,7 +85,12 @@ fun ChatInfoScreen(chatId: String, open: (NavKey) -> Unit, back: () -> Unit, clo
   var renameGroup by remember { mutableStateOf(false) }
   var confirmClear by remember { mutableStateOf(false) }
   var confirmLeave by remember { mutableStateOf(false) }
-  LaunchedEffect(chatId) { members = runCatching { withContext(Dispatchers.IO) { session.hub.members(chatId) } }.getOrNull() }
+  var confirmDelete by remember { mutableStateOf(false) }
+  var needAccount by remember { mutableStateOf(false) }
+  var picked by remember { mutableStateOf<MemberDto?>(null) }
+  var confirmRemove by remember { mutableStateOf<MemberDto?>(null) }
+  var membersVersion by remember { mutableStateOf(0) }
+  LaunchedEffect(chatId, membersVersion) { members = runCatching { withContext(Dispatchers.IO) { session.hub.members(chatId) } }.getOrNull() }
   LaunchedEffect(chat?.encrypted) { hasKey = chat?.encrypted != true || container.keys.key(chatId) != null }
 
   val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
@@ -101,6 +107,10 @@ fun ChatInfoScreen(chatId: String, open: (NavKey) -> Unit, back: () -> Unit, clo
   val group = !c.direct
   val canWrite = !c.gone && !c.readOnly && hasKey
   val pinned = prefs?.pinnedAt != null
+  // Only the owner can remove people or delete the chat for everyone; the hub refuses the owner "leaving".
+  val isOwner = members?.any { it.role == "owner" && it.username == session.identity.username } == true
+  /** Management needs the account (password) session; a phone added by QR has none. */
+  fun manage(action: () -> Unit) { if (session.identity.canManage) action() else needAccount = true }
   val archived = prefs?.archived == true
 
   Scaffold(snackbarHost = { SnackbarHost(snackbar) }, containerColor = MaterialTheme.colorScheme.background) { pad ->
@@ -175,11 +185,16 @@ fun ChatInfoScreen(chatId: String, open: (NavKey) -> Unit, back: () -> Unit, clo
           if (list == null) {
             Text("Loading…", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
           } else list.forEach { mem ->
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            val canEdit = isOwner && group && !c.gone && mem.role != "owner" && mem.username != session.identity.username
+            Row(
+              Modifier.fillMaxWidth().then(if (canEdit) Modifier.clickable { manage { picked = mem } } else Modifier).padding(horizontal = 16.dp, vertical = 8.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
               Avatar(mem.username, 40.dp)
               Spacer(Modifier.width(14.dp))
               Text(mem.username + if (mem.username == session.identity.username) " (you)" else "", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-              if (mem.role != "member") Text(mem.role, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+              if (mem.role != "member") Text(if (mem.role == "readonly") "read only" else mem.role, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+              if (canEdit) Icon(LwIcons.More, "Manage ${mem.username}", Modifier.padding(start = 8.dp).size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
           }
         }
@@ -204,9 +219,16 @@ fun ChatInfoScreen(chatId: String, open: (NavKey) -> Unit, back: () -> Unit, clo
           SettingRow(if (archived) "Unarchive" else "Archive", if (archived) "Show it in your chat list again" else "Hide it from your chat list", if (archived) LwIcons.Unarchive else LwIcons.Archive, onClick = {
             AppScope.launch { dao.updatePrefs(chatId) { it.copy(archived = !archived, pinnedAt = null) } }
           })
-          if (session.identity.canManage && !c.gone) {
-            HorizontalDivider(Modifier.padding(start = 70.dp), color = lw.divider)
-            SettingRow(if (group) "Leave group" else "Leave chat", "You'll stop getting messages", LwIcons.Logout, tint = lw.danger, titleColor = lw.danger, onClick = { confirmLeave = true })
+          HorizontalDivider(Modifier.padding(start = 70.dp), color = lw.divider)
+          when {
+            c.gone -> SettingRow("Remove from this phone", "This chat is no longer available. Delete it and its history here.", LwIcons.Delete, tint = lw.danger, titleColor = lw.danger, onClick = {
+              runner.run(onDone = closeChat) { container.deleteChatLocally(chatId) }
+            })
+            isOwner -> SettingRow(
+              if (group) "Delete group for everyone" else "Delete chat for everyone", "Switches the chat off for all members. Your copy stays until you remove it.",
+              LwIcons.Delete, tint = lw.danger, titleColor = lw.danger, onClick = { manage { confirmDelete = true } },
+            )
+            else -> SettingRow(if (group) "Leave group" else "Leave chat", "You'll stop getting messages", LwIcons.Logout, tint = lw.danger, titleColor = lw.danger, onClick = { manage { confirmLeave = true } })
           }
         }
         Spacer(Modifier.height(24.dp))
@@ -242,6 +264,68 @@ fun ChatInfoScreen(chatId: String, open: (NavKey) -> Unit, back: () -> Unit, clo
         }
       },
       dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
+    )
+  }
+  picked?.let { mem ->
+    val readOnly = mem.role == "readonly"
+    AlertDialog(
+      onDismissRequest = { picked = null },
+      shape = RoundedCornerShape(28.dp),
+      title = { Text(mem.username) },
+      text = { Text(if (readOnly) "Can read this group but not send." else "Can read and send in this group.") },
+      confirmButton = {
+        Column(horizontalAlignment = Alignment.End) {
+          TextButton(onClick = {
+            picked = null
+            runner.run(onDone = { membersVersion++ }) { session.flows.setReadOnly(chatId, mem.accountId, !readOnly) }
+          }) { Text(if (readOnly) "Allow to send" else "Make read only") }
+          TextButton(onClick = { picked = null; confirmRemove = mem }) { Text("Remove from group", color = lw.danger) }
+        }
+      },
+      dismissButton = { TextButton(onClick = { picked = null }) { Text("Cancel") } },
+    )
+  }
+  confirmRemove?.let { mem ->
+    AlertDialog(
+      onDismissRequest = { confirmRemove = null },
+      shape = RoundedCornerShape(28.dp),
+      title = { Text("Remove ${mem.username}?") },
+      text = { Text("They stop getting messages and can't send any. They keep what they already have. Messages already sent stay readable to them, and so does the key: change the key if they should not read new messages.") },
+      confirmButton = {
+        TextButton(onClick = {
+          confirmRemove = null
+          runner.run(onDone = { membersVersion++; snackbar.showSnackbar("${mem.username} removed") }) { session.flows.removeMember(chatId, mem.accountId) }
+        }) { Text("Remove", color = lw.danger) }
+      },
+      dismissButton = { TextButton(onClick = { confirmRemove = null }) { Text("Cancel") } },
+    )
+  }
+  if (confirmDelete) {
+    AlertDialog(
+      onDismissRequest = { confirmDelete = false },
+      shape = RoundedCornerShape(28.dp),
+      title = { Text(if (group) "Delete group for everyone?" else "Delete chat for everyone?") },
+      text = { Text("Nobody can send or receive in it anymore. Everyone keeps the messages already on their phone. This can't be undone.") },
+      confirmButton = {
+        TextButton(onClick = {
+          confirmDelete = false
+          runner.run(onDone = closeChat) {
+            session.flows.deleteForEveryone(chatId)
+            session.engine.refreshChats()
+            container.deleteChatLocally(chatId)
+          }
+        }) { Text("Delete", color = lw.danger) }
+      },
+      dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+    )
+  }
+  if (needAccount) {
+    AlertDialog(
+      onDismissRequest = { needAccount = false },
+      shape = RoundedCornerShape(28.dp),
+      title = { Text("Can't do this on this phone") },
+      text = { Text("This phone was added with a QR code, so it can read and send but not manage chats. Do it on the phone where you signed in with your username and password, or sign out here and sign in.") },
+      confirmButton = { TextButton(onClick = { needAccount = false }) { Text("OK") } },
     )
   }
   if (confirmLeave) {

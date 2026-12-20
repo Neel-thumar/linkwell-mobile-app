@@ -145,6 +145,14 @@ class OkHttpHub(
 
   override suspend fun leaveChannel(channelId: String) = callUnit(post("channels/$channelId/leave", null).account())
 
+  override suspend fun removeMember(channelId: String, accountId: String) =
+    callUnit(request("channels/$channelId/members/$accountId", "DELETE", null).account())
+
+  override suspend fun setMemberRole(channelId: String, accountId: String, role: String) =
+    callUnit(request("channels/$channelId/members/$accountId", "PATCH", obj { put("role", role) }).account())
+
+  override suspend fun disableChannel(channelId: String) = callUnit(post("channels/$channelId/disable", null).account())
+
   override suspend fun pairingCode(deviceId: String): PairingCodeResponse =
     call(post("devices/$deviceId/pairing-code", JsonObject(emptyMap())).account())
 

@@ -7,7 +7,7 @@ Verified: 2026-12-20
 
 ## Files
 ### [HubApi.kt](./HubApi.kt)
-- Does: interfaces split by credential: `PublicApi` (no auth; `capabilities`), `AccountApi` (app token bearer or cookie + CSRF; `appLogin`, `appSessions`, `revokeAppSession`), `DeviceApi` (device token; `changes` with `readsAfter`/`peersVersion`, `peers`, avatars, blobs create/complete/download/ack, `signOutDevice`), `FileTransfer` (signed-link PUT/GET).
+- Does: interfaces split by credential: `PublicApi` (no auth; `capabilities`), `AccountApi` (app token bearer or cookie + CSRF; `appLogin`, `appSessions`, `revokeAppSession`, `leaveChannel`, owner-only `removeMember`, `setMemberRole`, `disableChannel`: all need the account session until the hub has a `channel:manage` device scope), `DeviceApi` (device token; `changes` with `readsAfter`/`peersVersion`, `peers`, avatars, blobs create/complete/download/ack, `signOutDevice`), `FileTransfer` (signed-link PUT/GET).
 - Used by: [ChatEngine](../chat/ChatEngine.kt) (DeviceApi), [AccountFlows](../account/AccountFlows.kt).
 ### [OkHttpHub.kt](./OkHttpHub.kt)
 - Does: implements all three for one server. Account auth (`account()`): app token as `Authorization: Bearer hubs_` (from the `appToken` lambda or the last `appLogin`), else cookie + CSRF from login/signup. `hasAccountSession`. Maps HTTP errors to `HubException`.

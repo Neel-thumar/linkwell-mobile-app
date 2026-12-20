@@ -149,6 +149,23 @@ class OkHttpHubTest {
     val bare = server.takeRequest()
     assertNull(bare.url.queryParameter("after")); assertNull(bare.url.queryParameter("wait"))
   }
+
+  @Test fun `owner calls use the right endpoints`() = runTest {
+    server.enqueue(json(200, """{"account":{"id":"a","username":"u","role":"user"},"csrfToken":"CS"}""", "Set-Cookie" to "hub_session=S; Path=/"))
+    repeat(3) { server.enqueue(MockResponse.Builder().code(204).build()) }
+    hub.login("u", "p")
+    hub.removeMember("c1", "acc9")
+    hub.setMemberRole("c1", "acc9", "readonly")
+    hub.disableChannel("c1")
+    server.takeRequest()
+    val rm = server.takeRequest()
+    assertEquals("DELETE", rm.method); assertEquals("/api/v1/channels/c1/members/acc9", rm.url.encodedPath)
+    val role = server.takeRequest()
+    assertEquals("PATCH", role.method); assertTrue(role.body!!.utf8().contains("\"readonly\""))
+    val off = server.takeRequest()
+    assertEquals("POST", off.method); assertEquals("/api/v1/channels/c1/disable", off.url.encodedPath)
+    assertEquals("CS", off.headers["X-CSRF-Token"])
+  }
 }
 
 private object HubJsonCaps {
