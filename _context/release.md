@@ -24,7 +24,7 @@ Verified: 2026-12-20
 4. 1.0.0 has no check: its users update once by hand from the website.
 
 ## Versions
-- 1.2.0 (versionCode 3, 2026-12-20): device-control chat, key change, chat management. Same release key as 1.1.0 (cert SHA-256 starts aac55db8). It works against today's production hub: new-hub features (`channel-manage`, `key-id`) are used only when `/capabilities` lists them.
+- 1.2.0 (versionCode 3, 2026-12-20): device-control chat, key change, chat management. Same release key as 1.1.0 (cert SHA-256 starts aac55db8). Production lists `channel-manage`, `key-id` and `token-refresh` (checked 2026-12-20), so 1.2.0 uses them at once; older hubs still work because every feature is detected via `/capabilities`.
 
 ## Careful
 - The release key must never change or be lost: Android refuses updates signed with another key. Back up `.local/linkwell-release.jks` and its properties file outside the laptop. Never commit them.
