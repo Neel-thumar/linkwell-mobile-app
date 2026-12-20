@@ -20,6 +20,11 @@ Verified: 2026-12-19
 3. `tools/control_peer.py --code … --key … --phone …` (the stand-in script). Buttons appear above the message box; try Status, Long output + Show more, Job, `/echo` (form), `/wipe` (the phone asks for fingerprint/screen lock, then a confirm card), change the key (old messages stay readable, the peer logs "cannot read"), Delete group for everyone (script token then gets 404).
 4. Stop the peer, the hub and `adb reverse --remove tcp:3000`.
 
+## Testing calls (2026-12-20)
+1. Local hub (`pnpm dev` shows `calls` in `/capabilities`), `adb reverse tcp:3000 tcp:3000`, install the debug APK, phone signed in as a test user with a direct chat to `bob_test`.
+2. `python3 -u tools/call_peer.py --user bob_test ring <chatId>` rings the phone (fake offer); `... answer 90` waits, so tapping the call icon on the phone reaches it and prints the phone's real offer/ICE. SDP is fake on the peer side, so the phone ends with "Couldn't connect"; audio needs two real devices.
+3. Stop the hub (the `pnpm dev` child holds port 3000: kill by `ss -ltnp | grep :3000`), the peer and `adb reverse --remove`.
+
 ## Careful
 - Owner's rule: stop whatever you started (local hub, emulator, `adb reverse` rules, background shells) as soon as your testing is done. Leave things you did not start (Postgres, the RustFS objectstore container) alone.
 - Find tap targets by text with `android --no-metrics layout --flat` (JSON with `text`, `content-desc`, `center`) instead of guessing coordinates; the keyboard moves things.
