@@ -17,8 +17,8 @@ android {
     applicationId = "com.linkwell.app"
     minSdk = 26
     targetSdk = 37
-    versionCode = 2
-    versionName = "1.1.0"
+    versionCode = 3
+    versionName = "1.2.0"
     // Server the app suggests on the sign-in screen. Debug builds point at the
     // local hub (adb reverse tcp:3000 tcp:3000 makes it reachable on any device).
     buildConfigField("String", "DEFAULT_HUB_URL", "\"https://communication-hub.onrender.com\"")

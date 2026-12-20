@@ -1,7 +1,7 @@
 # Releases
 > Context note. Follows the Context Notes Protocol: read `AGENTS.md` in the project root before editing this file or the code it describes.
 
-Summary: How to build, sign and publish a LinkWell APK, and how installed apps update themselves. v1.0.0 released 2026-12-18, v1.1.0 built 2026-12-20.
+Summary: How to build, sign and publish a LinkWell APK, and how installed apps update themselves. v1.0.0 released 2026-12-18, v1.1.0 and v1.2.0 built 2026-12-20.
 Verified: 2026-12-20
 
 ## How it works
@@ -22,6 +22,9 @@ Verified: 2026-12-20
 2. [UpdateManager](../app/src/main/kotlin/com/linkwell/app/update/UpdateManager.kt): quiet check 3 min after coming to the foreground, max once a day → a closable strip on the chat list; Settings › App version › [UpdateScreen](../app/src/main/kotlin/com/linkwell/app/ui/settings/UpdateScreen.kt) checks on demand and shows what's new.
 3. Download → verify SHA-256, package, higher versionCode, same signing certificate → "Allow updates" (Install unknown apps, once) → Android's installer (user taps Install). Data stays (same key).
 4. 1.0.0 has no check: its users update once by hand from the website.
+
+## Versions
+- 1.2.0 (versionCode 3, 2026-12-20): device-control chat, key change, chat management. Same release key as 1.1.0 (cert SHA-256 starts aac55db8). It works against today's production hub: new-hub features (`channel-manage`, `key-id`) are used only when `/capabilities` lists them.
 
 ## Careful
 - The release key must never change or be lost: Android refuses updates signed with another key. Back up `.local/linkwell-release.jks` and its properties file outside the laptop. Never commit them.

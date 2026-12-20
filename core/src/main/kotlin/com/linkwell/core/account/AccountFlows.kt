@@ -89,7 +89,8 @@ class AccountFlows(
     val code = withSession { api ->
       val device = api.createDevice("$title script".take(60))
       api.assignDevice(device.id, chatId)
-      api.pairingCode(device.id, SCRIPT_SCOPES).code
+      // Scopes in the pairing code exist only on hubs with `channel-manage`; older hubs give the default read+send scopes.
+      api.pairingCode(device.id, if (caps().channelManage) SCRIPT_SCOPES else null).code
     }
     val key = requireNotNull(keys.key(chatId)) { "The chat key is missing" }
     return ScriptSetup(chatId, title, id.server, code, key.encoded, id.deviceId)
