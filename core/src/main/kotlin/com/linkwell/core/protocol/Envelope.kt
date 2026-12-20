@@ -29,6 +29,8 @@ data class Envelope(
   @SerialName("f") val file: FileInfo? = null,
   /** Plain-text fallback for clients that only show {"text"} (the hub's web chat). Never set when encrypted. */
   @SerialName("text") val fallbackText: String? = null,
+  /** Device control payload (kinds `cmd`, `reply`, `menu`, ...): see core/control and _context/device-control-protocol.md. */
+  @SerialName("d") val data: kotlinx.serialization.json.JsonObject? = null,
 ) {
   object Kind {
     const val MESSAGE = "msg"

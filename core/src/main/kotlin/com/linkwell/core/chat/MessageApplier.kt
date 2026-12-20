@@ -1,5 +1,7 @@
 package com.linkwell.core.chat
 
+import com.linkwell.core.control.ControlCodec
+import com.linkwell.core.control.ControlKind
 import com.linkwell.core.crypto.Enc1Key
 import com.linkwell.core.crypto.KeyRing
 import com.linkwell.core.hub.MessageDto
@@ -98,8 +100,18 @@ class MessageApplier(private val store: ChatStore, private val media: MediaStore
         val cursor = dto.cursor.toLongOrNull() ?: 0
         if (cursor >= chat.nameCursor) store.upsertChat(chat.copy(sharedName = newName, nameCursor = cursor, title = if (chat.direct) chat.title else newName))
       }
-      else -> Unit // Unknown kind from a newer app: ignore, keep syncing.
+      else -> if (ControlKind.isControl(e.kind)) applyControl(e, dto, base.copy(senderName = name)) // else: unknown kind from a newer app: ignore, keep syncing.
     }
+  }
+
+  /** A device-control message: stored as a CONTROL row; `hello` (the command list) is kept but not shown. */
+  private suspend fun applyControl(e: Envelope, dto: MessageDto, base: ChatMessage) {
+    val d = e.data ?: return
+    val control = ControlCodec.parse(e.kind, d, base.mine) ?: return
+    insert(base.copy(
+      content = Content.CONTROL, body = ControlCodec.summary(control).take(2000),
+      raw = ControlCodec.raw(e.kind, d), hidden = e.kind == ControlKind.HELLO,
+    ))
   }
 
   private suspend fun insert(message: ChatMessage) {

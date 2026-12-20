@@ -47,8 +47,8 @@ data class Chat(
   }
 }
 
-/** SYSTEM: an event shown as a centered note (group renamed), [ChatMessage.body] is its text. MEDIA: a photo, voice note or file ([Attachment]); [ChatMessage.body] is the caption. */
-enum class Content { TEXT, LOCKED, TOO_NEW, OTHER, SYSTEM, MEDIA }
+/** SYSTEM: an event shown as a centered note (group renamed), [ChatMessage.body] is its text. MEDIA: a photo, voice note or file ([Attachment]); [ChatMessage.body] is the caption. CONTROL: a device-control message (menu, reply, job card...); [ChatMessage.raw] holds `{"k","d"}`, [ChatMessage.body] a one-line summary. */
+enum class Content { TEXT, LOCKED, TOO_NEW, OTHER, SYSTEM, MEDIA, CONTROL }
 
 enum class SendState { SENDING, SENT, FAILED }
 
@@ -72,7 +72,7 @@ data class ChatMessage(
   /** Deleted only on this phone. */
   val hidden: Boolean = false,
   val state: SendState = SendState.SENT,
-  /** Original payload JSON, kept only for LOCKED messages so they can be opened once the key arrives. */
+  /** Original payload JSON for LOCKED messages (opened once the key arrives), or the `{"k","d"}` of a CONTROL message. */
   val raw: String? = null,
 )
 

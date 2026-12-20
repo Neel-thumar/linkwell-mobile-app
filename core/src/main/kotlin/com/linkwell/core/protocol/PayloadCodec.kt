@@ -92,6 +92,7 @@ object PayloadCodec {
   /** What the hub's web chat shows for our messages in unencrypted json channels. */
   private fun fallbackFor(e: Envelope): String? = when (e.kind) {
     Envelope.Kind.MESSAGE -> e.body
+    com.linkwell.core.control.ControlKind.CMD -> "▶ " + (e.data?.get("cmd") as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
     Envelope.Kind.EDIT -> "(edited) ${e.body.orEmpty()}"
     Envelope.Kind.DELETE -> "(deleted a message)"
     Envelope.Kind.FILE -> null // files need an encrypted chat; there is no readable form

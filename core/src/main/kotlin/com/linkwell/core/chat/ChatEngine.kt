@@ -1,5 +1,6 @@
 package com.linkwell.core.chat
 
+import com.linkwell.core.control.ControlCodec
 import com.linkwell.core.crypto.Enc1Key
 import com.linkwell.core.crypto.FileCrypto
 import com.linkwell.core.hub.ChangesResponse
@@ -301,10 +302,46 @@ class ChatEngine(
     return publishLocal(chat, local)
   }
 
+  /**
+   * Sends a device-control message (`cmd`, `tap`, `form`; spec: _context/device-control-protocol.md) and
+   * shows it as a CONTROL row. Needs a json channel. Returns the stored message.
+   */
+  suspend fun sendControl(chatId: String, kind: String, d: kotlinx.serialization.json.JsonObject): ChatMessage {
+    val chat = requireNotNull(store.chat(chatId)) { "Unknown chat" }
+    require(chat.format.supportsProtocol) { "This chat can't carry commands (it is a plain text chat)" }
+    val control = requireNotNull(ControlCodec.parse(kind, d, mine = true)) { "Bad control message" }
+    val local = ChatMessage(
+      localId = "local-" + UUID.randomUUID(), serverId = null, chatId = chatId, cursor = null,
+      senderDeviceId = me().deviceId, senderName = me().displayName, mine = true,
+      body = ControlCodec.summary(control), content = Content.CONTROL, raw = ControlCodec.raw(kind, d),
+      createdAt = java.time.Instant.now().toString(), state = SendState.SENDING,
+    )
+    store.upsertMessage(local)
+    return lock(chatId).withLock {
+      try {
+        val envelope = Envelope(kind = kind, from = me().displayName, data = d)
+        val sent = api.publish(chatId, PayloadCodec.encode(envelope, chat.format, keys.key(chatId)))
+        local.copy(serverId = sent.id, cursor = sent.cursor.toLongOrNull(), createdAt = sent.createdAt, state = SendState.SENT).also { store.upsertMessage(it) }
+      } catch (e: Exception) {
+        store.upsertMessage(local.copy(state = SendState.FAILED))
+        throw e
+      }
+    }
+  }
+
   suspend fun retry(localId: String): ChatMessage? {
     val m = store.messageByLocalId(localId)?.takeIf { it.state == SendState.FAILED } ?: return null
     val chat = store.chat(m.chatId) ?: return null
     store.upsertMessage(m.copy(state = SendState.SENDING))
+    if (m.content == Content.CONTROL) {
+      val (kind, d) = ControlCodec.rawParts(m.raw) ?: return m
+      return lock(chat.id).withLock {
+        try {
+          val sent = api.publish(chat.id, PayloadCodec.encode(Envelope(kind = kind, from = me().displayName, data = d), chat.format, keys.key(chat.id)))
+          m.copy(serverId = sent.id, cursor = sent.cursor.toLongOrNull(), createdAt = sent.createdAt, state = SendState.SENT).also { store.upsertMessage(it) }
+        } catch (e: Exception) { store.upsertMessage(m.copy(state = SendState.FAILED)); throw e }
+      }
+    }
     store.attachment(m.localId)?.let { a ->
       store.upsertAttachment(a.copy(state = AttState.UPLOADING))
       return uploadAndPublish(chat, m)
