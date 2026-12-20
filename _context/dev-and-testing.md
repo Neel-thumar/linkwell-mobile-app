@@ -14,6 +14,12 @@ Verified: 2026-12-19
 6. Second participant without a second phone: [tools/peer.py](../tools/peer.py) (join from QR text, send, edit, delete, react, read). Read a QR on screen with [tools/QrDecode.java](../tools/QrDecode.java) from a screenshot.
 7. Look at the app: `android --no-metrics screen capture -o shot.png`, `android --no-metrics layout` (UI tree), `adb shell input tap X Y` / `input text`.
 
+## Testing the control chat on the phone (2026-12-20, worked)
+1. Local hub up (step 1), `adb reverse tcp:3000 tcp:3000`, install the debug APK (only `.debug`).
+2. Phone (signed in as a test user): + > My computer or script > Create. The setup screen shows the pairing code and the phone's device id; the key is under Chat info > Encryption key > Show key (read it with `tools/adb_ui.py dump`).
+3. `tools/control_peer.py --code … --key … --phone …` (the stand-in script). Buttons appear above the message box; try Status, Long output + Show more, Job, `/echo` (form), `/wipe` (the phone asks for fingerprint/screen lock, then a confirm card), change the key (old messages stay readable, the peer logs "cannot read"), Delete group for everyone (script token then gets 404).
+4. Stop the peer, the hub and `adb reverse --remove tcp:3000`.
+
 ## Careful
 - Owner's rule: stop whatever you started (local hub, emulator, `adb reverse` rules, background shells) as soon as your testing is done. Leave things you did not start (Postgres, the RustFS objectstore container) alone.
 - Find tap targets by text with `android --no-metrics layout --flat` (JSON with `text`, `content-desc`, `center`) instead of guessing coordinates; the keyboard moves things.
