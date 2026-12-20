@@ -1,7 +1,7 @@
 # Releases
 > Context note. Follows the Context Notes Protocol: read `AGENTS.md` in the project root before editing this file or the code it describes.
 
-Summary: How to build, sign and publish a LinkWell APK, and how installed apps update themselves. v1.0.0 released 2026-12-18, v1.1.0 and v1.2.0 built 2026-12-20.
+Summary: How to build, sign and publish a LinkWell APK, and how installed apps update themselves. v1.0.0 released 2026-12-18, v1.1.0, v1.2.0 and v1.3.0 built 2026-12-20.
 Verified: 2026-12-20
 
 ## How it works
@@ -25,6 +25,8 @@ Verified: 2026-12-20
 
 ## Versions
 - 1.2.0 (versionCode 3, 2026-12-20): device-control chat, key change, chat management. Same release key as 1.1.0 (cert SHA-256 starts aac55db8). Production lists `channel-manage`, `key-id` and `token-refresh` (checked 2026-12-20), so 1.2.0 uses them at once; older hubs still work because every feature is detected via `/capabilities`.
+
+- 1.3.0 (versionCode 4, 2026-12-20): voice calls (peer to peer; needs hub feature `calls`, still local-only when built, so the call button stays hidden on production until the hub releases it). Adds the WebRTC library (APK 56 MB). Same release key.
 
 ## Careful
 - The release key must never change or be lost: Android refuses updates signed with another key. Back up `.local/linkwell-release.jks` and its properties file outside the laptop. Never commit them.
