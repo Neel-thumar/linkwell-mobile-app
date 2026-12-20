@@ -220,6 +220,18 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
     VoicePlayer.stop()
     runCatching { recorder.start(); recording = true }.onFailure { e -> scope.launch { snackbar.showSnackbar(friendlyError(e)) } }
   }
+  val askMicForCall = androidx.activity.compose.rememberLauncherForActivityResult(
+    androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+  ) { granted ->
+    if (granted) chat?.let { session.calls.start(it.id, it.title) }
+    else scope.launch { snackbar.showSnackbar("LinkWell needs the microphone for calls.") }
+  }
+  fun startCall() {
+    val granted = androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) ==
+      android.content.pm.PackageManager.PERMISSION_GRANTED
+    if (!granted) { askMicForCall.launch(android.Manifest.permission.RECORD_AUDIO); return }
+    chat?.let { session.calls.start(it.id, prefs?.customName ?: it.title) }
+  }
   fun stopRecording(send: Boolean) {
     recording = false
     if (!send) { recorder.cancel(); return }
@@ -380,6 +392,10 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
                 Text(subtitle, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
               }
             }
+          }
+          // Calls: two-person chats on hubs with `calls`; the other phone must have the app open.
+          if (session.caps.calls && c?.direct == true && !c.gone && !c.readOnly && !waiting) {
+            IconButton(onClick = { startCall() }, modifier = Modifier.testTag("call")) { Icon(LwIcons.Call, "Voice call") }
           }
           IconButton(onClick = { searching = true }) { Icon(LwIcons.Search, "Search in chat") }
           Box {

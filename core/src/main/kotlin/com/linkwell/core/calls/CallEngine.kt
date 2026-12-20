@@ -1,0 +1,367 @@
+package com.linkwell.core.calls
+
+import com.linkwell.core.hub.CallApi
+import com.linkwell.core.hub.CallSignalDto
+import com.linkwell.core.hub.HubException
+import com.linkwell.core.hub.IncomingCallDto
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.launch
+
+/** What the call screens show. */
+sealed interface CallState {
+  data object Idle : CallState
+  /** I called; the other phone is ringing. */
+  data class Outgoing(val chatId: String, val peerName: String) : CallState
+  /** A call is ringing here; answer with [CallEngine.accept] or [CallEngine.decline]. */
+  data class Incoming(val call: IncomingCallDto) : CallState
+  /** Answered; the phones are finding each other. */
+  data class Connecting(val chatId: String, val peerName: String) : CallState
+  data class Connected(val chatId: String, val peerName: String, val sinceMs: Long) : CallState
+  /** Shown for a moment after a call ends, with the reason. */
+  data class Ended(val chatId: String, val peerName: String, val why: CallEnd) : CallState
+}
+
+enum class CallEnd {
+  /** Not shown: I hung up or declined. */
+  NONE,
+  /** The other person said no. */
+  DECLINED,
+  /** Nobody answered in time. */
+  MISSED,
+  /** The other person hung up. */
+  HUNG_UP,
+  /** The other phone is not reachable (app closed or offline). */
+  OFFLINE,
+  /** One of the phones is already in a call. */
+  BUSY,
+  /** The chat cannot take calls (not two people, calls off, read-only). */
+  UNAVAILABLE,
+  /** The phones could not connect (no TURN: strict networks fail). */
+  FAILED,
+  /** Audio was flowing, then the connection broke. */
+  CONNECTION_LOST,
+  /** Hub or network trouble. */
+  ERROR,
+}
+
+/** The audio connection to the other phone. The app implements it with WebRTC; strings are opaque set-up data that only another [PeerLink] reads. */
+interface PeerLink {
+  suspend fun createOffer(): String
+  /** Takes the caller's [offer], returns my answer. */
+  suspend fun acceptOffer(offer: String): String
+  suspend fun applyAnswer(answer: String)
+  suspend fun addRemoteIce(candidate: String)
+  fun setMuted(muted: Boolean)
+  /** Tells the other side over the audio connection itself (the hub is not used after set-up). */
+  fun sendHangup()
+  fun close()
+}
+
+/** Callbacks from a [PeerLink]; safe to call from any thread. */
+interface PeerEvents {
+  fun onLocalIce(candidate: String)
+  /** Audio is flowing. */
+  fun onConnected()
+  /** Could not connect, or the connection broke for good. */
+  fun onFailed()
+  fun onRemoteHangup()
+}
+
+fun interface PeerLinkFactory {
+  fun create(stunServers: List<String>, events: PeerEvents): PeerLink
+}
+
+/**
+ * One voice call at a time. The hub only passes the set-up (offer, answer, ICE) over
+ * HTTP long-polls; once both phones hear audio the polling stops and hang-up goes over
+ * the audio connection. Everything for a call is handled one event at a time in one coroutine.
+ * Needs the app open (no push): the caller can only ring a phone that is polling the hub.
+ */
+class CallEngine(
+  private val api: CallApi,
+  private val links: PeerLinkFactory,
+  private val stunServers: () -> List<String>,
+  /** How long set-up may take before it counts as failed (hub `setupSeconds`). */
+  private val setupMs: () -> Long,
+  private val scope: CoroutineScope,
+  private val now: () -> Long = System::currentTimeMillis,
+  private val endedShownMs: Long = 2_500,
+) {
+  private val _state = MutableStateFlow<CallState>(CallState.Idle)
+  val state: StateFlow<CallState> = _state.asStateFlow()
+
+  private val _muted = MutableStateFlow(false)
+  val muted: StateFlow<Boolean> = _muted.asStateFlow()
+
+  private sealed interface Ev {
+    data class LocalIce(val c: String) : Ev
+    data class Signal(val s: CallSignalDto) : Ev
+    data object Accepted : Ev
+    data object LinkConnected : Ev
+    data object LinkFailed : Ev
+    data object RemoteHangup : Ev
+    data object UserHangup : Ev
+    data class HubEnded(val reason: String?) : Ev
+    data object PollFailed : Ev
+    data object TimedOut : Ev
+  }
+
+  private inner class Active(val chatId: String, val peerName: String, val outgoing: Boolean) : PeerEvents {
+    @Volatile var callId: String? = null
+    @Volatile var link: PeerLink? = null
+    val events = Channel<Ev>(Channel.UNLIMITED)
+    var job: Job? = null
+    var pollJob: Job? = null
+    var connected = false
+    var finished = false
+    override fun onLocalIce(candidate: String) { events.trySend(Ev.LocalIce(candidate)) }
+    override fun onConnected() { events.trySend(Ev.LinkConnected) }
+    override fun onFailed() { events.trySend(Ev.LinkFailed) }
+    override fun onRemoteHangup() { events.trySend(Ev.RemoteHangup) }
+  }
+
+  private var active: Active? = null
+  private var watchJob: Job? = null
+  /** Calls already answered, declined or ended here: a late changes answer must not ring them again. */
+  private val handled = ArrayDeque<String>()
+
+  // ---- outgoing ----
+
+  /** Rings the other person of the two-person chat [chatId]. */
+  @Synchronized
+  fun start(chatId: String, peerName: String) {
+    if (_state.value !is CallState.Idle && _state.value !is CallState.Ended) return
+    val a = Active(chatId, peerName, outgoing = true)
+    active = a
+    _muted.value = false
+    _state.value = CallState.Outgoing(chatId, peerName)
+    a.job = scope.launch {
+      try {
+        val view = try {
+          api.startCall(chatId)
+        } catch (e: HubException.Conflict) {
+          return@launch finish(a, conflictReason(e.message))
+        } catch (e: HubException.Forbidden) {
+          return@launch finish(a, CallEnd.UNAVAILABLE)
+        }
+        a.callId = view.id
+        remember(view.id)
+        val link = links.create(stunServers(), a)
+        a.link = link
+        api.sendCallSignal(view.id, "offer", link.createOffer())
+        session(a)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        finish(a, CallEnd.ERROR)
+      }
+    }
+  }
+
+  private fun conflictReason(message: String?): CallEnd = when {
+    message?.contains("offline", ignoreCase = true) == true -> CallEnd.OFFLINE
+    message?.contains("busy", ignoreCase = true) == true -> CallEnd.BUSY
+    else -> CallEnd.UNAVAILABLE
+  }
+
+  // ---- incoming ----
+
+  /** Feed with the changes answer's `incomingCall` (null when none is ringing). */
+  @Synchronized
+  fun onIncoming(call: IncomingCallDto?) {
+    val s = _state.value
+    if (call == null) {
+      // The ring stopped (caller hung up, answered elsewhere, timed out).
+      if (s is CallState.Incoming) { watchJob?.cancel(); _state.value = CallState.Idle }
+      return
+    }
+    if (s is CallState.Incoming && s.call.id == call.id) return
+    if (call.id in handled) return
+    if (s !is CallState.Idle && s !is CallState.Ended) return
+    remember(call.id)
+    _state.value = CallState.Incoming(call)
+    watchJob?.cancel()
+    // The changes answer is not the only way to learn the ring stopped: ask the call itself now and then.
+    watchJob = scope.launch {
+      val giveUpAt = now() + (call.expiresInSeconds + 3) * 1000L
+      while (isActive && now() < giveUpAt) {
+        delay(2_000)
+        val still = try { api.call(call.id).status == "ringing" } catch (e: CancellationException) { throw e } catch (e: HubException.NotFound) { false } catch (e: Exception) { true }
+        if (!still) break
+      }
+      synchronized(this@CallEngine) {
+        val cur = _state.value
+        if (cur is CallState.Incoming && cur.call.id == call.id) _state.value = CallState.Idle
+      }
+    }
+  }
+
+  /** Answers the ringing call. */
+  @Synchronized
+  fun accept() {
+    val s = _state.value as? CallState.Incoming ?: return
+    watchJob?.cancel()
+    val a = Active(s.call.channelId, s.call.from.name, outgoing = false)
+    a.callId = s.call.id
+    active = a
+    _muted.value = false
+    _state.value = CallState.Connecting(a.chatId, a.peerName)
+    a.job = scope.launch {
+      try {
+        try {
+          api.acceptCall(s.call.id)
+        } catch (e: HubException.Conflict) {
+          return@launch finish(a, CallEnd.MISSED)
+        } catch (e: HubException.NotFound) {
+          return@launch finish(a, CallEnd.MISSED)
+        }
+        a.link = links.create(stunServers(), a)
+        session(a)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        finish(a, CallEnd.ERROR)
+      }
+    }
+  }
+
+  /** Says no to the ringing call. */
+  @Synchronized
+  fun decline() {
+    val s = _state.value as? CallState.Incoming ?: return
+    watchJob?.cancel()
+    _state.value = CallState.Idle
+    scope.launch { runCatching { api.endCall(s.call.id) } }
+  }
+
+  // ---- during a call ----
+
+  /** Ends the call from my side (cancel while ringing, hang up while talking). */
+  @Synchronized
+  fun hangUp() {
+    val a = active
+    if (a != null && !a.finished) a.events.trySend(Ev.UserHangup) else if (_state.value is CallState.Incoming) decline()
+  }
+
+  fun setMuted(muted: Boolean) {
+    _muted.value = muted
+    active?.link?.setMuted(muted)
+  }
+
+  // ---- the call's one loop ----
+
+  private suspend fun session(a: Active) = coroutineScope {
+    val id = a.callId!!
+    a.pollJob = launch { pollSignals(a, id) }
+    val timeout = launch { delay(setupMs()); a.events.send(Ev.TimedOut) }
+    for (ev in a.events) {
+      if (a.finished) break
+      val link = a.link!!
+      when (ev) {
+        is Ev.LocalIce -> launch { runCatching { api.sendCallSignal(id, "ice", ev.c) } }
+        is Ev.Signal -> try {
+          when (ev.s.type) {
+            "offer" -> if (!a.outgoing) api.sendCallSignal(id, "answer", link.acceptOffer(ev.s.data))
+            "answer" -> if (a.outgoing) link.applyAnswer(ev.s.data)
+            "ice" -> link.addRemoteIce(ev.s.data)
+          }
+        } catch (e: CancellationException) {
+          throw e
+        } catch (e: Exception) {
+          finish(a, CallEnd.FAILED)
+        }
+        Ev.Accepted -> if (_state.value is CallState.Outgoing && active === a) _state.value = CallState.Connecting(a.chatId, a.peerName)
+        Ev.LinkConnected -> if (!a.connected) {
+          a.connected = true
+          timeout.cancel()
+          a.pollJob?.cancel() // set-up is over: nothing stays open on the hub
+          if (active === a) _state.value = CallState.Connected(a.chatId, a.peerName, now())
+          launch { runCatching { api.callConnected(id) } }
+        }
+        Ev.LinkFailed -> finish(a, if (a.connected) CallEnd.CONNECTION_LOST else CallEnd.FAILED)
+        Ev.RemoteHangup -> finish(a, CallEnd.HUNG_UP)
+        Ev.UserHangup -> {
+          if (!a.connected) runCatching { api.endCall(id) }
+          link.sendHangup()
+          finish(a, CallEnd.NONE)
+        }
+        is Ev.HubEnded -> when (ev.reason) {
+          "declined" -> finish(a, CallEnd.DECLINED)
+          "missed" -> finish(a, if (a.outgoing) CallEnd.MISSED else CallEnd.NONE)
+          "timeout" -> finish(a, CallEnd.FAILED)
+          "connected" -> Unit // both sides are connected: the hub just forgot the call
+          else -> if (!a.connected) finish(a, CallEnd.HUNG_UP)
+        }
+        Ev.PollFailed -> if (!a.connected) finish(a, CallEnd.ERROR)
+        Ev.TimedOut -> if (!a.connected) finish(a, CallEnd.FAILED)
+      }
+    }
+  }
+
+  private suspend fun pollSignals(a: Active, id: String) {
+    var after = 0
+    var accepted = false
+    var failures = 0
+    while (currentCoroutineContext().isActive && !a.finished) {
+      try {
+        val r = api.callSignals(id, after, 25)
+        failures = 0
+        after = r.cursor
+        if (r.call.status == "accepted" && !accepted) { accepted = true; a.events.send(Ev.Accepted) }
+        for (s in r.signals) a.events.send(Ev.Signal(s))
+        if (r.call.status == "ended") {
+          // Signals that came with the end (the answer, then a hang-up) were queued first.
+          a.events.send(Ev.HubEnded(r.call.reason))
+          if (r.call.reason != "connected") return
+        }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: HubException.NotFound) {
+        a.events.send(Ev.PollFailed); return
+      } catch (e: HubException.Forbidden) {
+        a.events.send(Ev.PollFailed); return
+      } catch (e: Exception) {
+        // Network blip or sleeping hub: retry until the set-up deadline ends the call.
+        failures++
+        delay(1_000L * minOf(failures, 5))
+      }
+    }
+  }
+
+  private fun finish(a: Active, why: CallEnd) {
+    synchronized(this) {
+      if (a.finished) return
+      a.finished = true
+      a.pollJob?.cancel()
+      runCatching { a.link?.close() }
+      a.events.close()
+      if (active === a) {
+        active = null
+        _state.value = if (why == CallEnd.NONE) CallState.Idle else CallState.Ended(a.chatId, a.peerName, why)
+        if (why != CallEnd.NONE) {
+          val shown = _state.value
+          scope.launch {
+            delay(endedShownMs)
+            synchronized(this@CallEngine) { if (_state.value === shown) _state.value = CallState.Idle }
+          }
+        }
+      }
+      a.job?.cancel()
+    }
+  }
+
+  private fun remember(id: String) {
+    handled.addLast(id)
+    while (handled.size > 20) handled.removeFirst()
+  }
+}

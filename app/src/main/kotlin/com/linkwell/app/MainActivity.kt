@@ -38,7 +38,7 @@ class MainActivity : ComponentActivity() {
       val dark = when (theme) { ThemeMode.SYSTEM -> isSystemInDarkTheme(); ThemeMode.LIGHT -> false; ThemeMode.DARK -> true }
       LinkWellTheme(darkTheme = dark) {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-          IntroGate { LockGate { AppNavigation() } }
+          IntroGate { LockGate { AppNavigation(); com.linkwell.app.ui.calls.CallOverlay() } }
         }
       }
     }

@@ -36,6 +36,7 @@ class Session(
   media: com.linkwell.core.chat.MediaStore,
   autoFetch: (com.linkwell.core.chat.Attachment) -> Boolean,
   onAccountSignedOut: () -> Unit,
+  peerLinks: com.linkwell.core.calls.PeerLinkFactory,
 ) {
   @Volatile var identity: Identity = identity
     internal set
@@ -44,6 +45,11 @@ class Session(
   val hub = OkHttpHub(identity.server, deviceToken = { this.identity.token }, appToken = { this.identity.appToken })
   val engine = ChatEngine(hub, store, keys, { Me(this.identity.deviceId, this.identity.username) }, { this.caps }, media, hub, autoFetch)
   val flows = AccountFlows(hub, { this.identity }, keys, { this.caps }, onAccountSignedOut)
+  /** Voice calls (hub feature `calls`); idle unless the user calls or a call rings. */
+  val calls = com.linkwell.core.calls.CallEngine(
+    hub, peerLinks, { this.caps.stunServers }, { this.caps.callSetupSeconds * 1000L },
+    kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default),
+  )
 }
 
 /**
@@ -71,6 +77,7 @@ class AppContainer(context: Context) {
   /** Hub for starting agent rooms: the signed-in server, else the default. */
   fun agentHub(): String = _session.value?.identity?.server ?: BuildConfig.DEFAULT_HUB_URL.trimEnd('/')
   private val appContext = context.applicationContext
+  private val peerLinks = com.linkwell.app.calls.WebRtcLinkFactory(context)
 
   /** Text shared into LinkWell from another app, waiting for the user to pick a chat. */
   val pendingShare = MutableStateFlow<String?>(null)
@@ -89,7 +96,7 @@ class AppContainer(context: Context) {
   val defaultDeviceName: String = "LinkWell · ${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}"
 
   private fun buildSession(id: Identity, caps: HubCapabilities) =
-    Session(id, caps, store, keys, media, ::autoFetch, onAccountSignedOut = { signedOutByHub.value = true })
+    Session(id, caps, store, keys, media, ::autoFetch, onAccountSignedOut = { signedOutByHub.value = true }, peerLinks = peerLinks)
 
   /** Received photos and voice notes download at once (when allowed); other files wait for a tap. */
   private fun autoFetch(a: com.linkwell.core.chat.Attachment): Boolean =

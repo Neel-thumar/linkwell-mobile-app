@@ -40,7 +40,7 @@ class OkHttpHub(
   private val deviceToken: () -> String?,
   private val appToken: () -> String? = { null },
   client: OkHttpClient = defaultClient(),
-) : PublicApi, AccountApi, DeviceApi, FileTransfer {
+) : PublicApi, AccountApi, DeviceApi, CallApi, FileTransfer {
 
   private val api: HttpUrl = (baseUrl.trimEnd('/') + "/api/v1/").toHttpUrl()
   private val cookies = MemoryCookieJar()
@@ -188,7 +188,7 @@ class OkHttpHub(
   override suspend fun members(channelId: String): List<MemberDto> =
     call<MemberListResponse>(get("channels/$channelId/members").bearer()).members
 
-  override suspend fun changes(after: String?, waitSeconds: Int, readsAfter: String?, peersVersion: String?): ChangesResponse {
+  override suspend fun changes(after: String?, waitSeconds: Int, readsAfter: String?, peersVersion: String?, calls: Boolean): ChangesResponse {
     val url = api.resolve("devices/me/changes")!!.newBuilder()
       .apply {
         after?.let { addQueryParameter("after", it) }
@@ -196,6 +196,8 @@ class OkHttpHub(
         // An EMPTY readsAfter asks for the current reads cursor (first call).
         readsAfter?.let { addQueryParameter("readsAfter", it) }
         peersVersion?.let { addQueryParameter("peersVersion", it) }
+        // Marks this phone as able to take calls for a minute, and reports a ringing call.
+        if (calls) addQueryParameter("calls", "1")
       }.build()
     return call(Request.Builder().url(url).get().bearer())
   }
@@ -234,6 +236,20 @@ class OkHttpHub(
   override suspend fun download(url: String): ByteArray = executeBytes(Request.Builder().url(url).get(), plain = transferHttp)
 
   override suspend fun signOutDevice() = callUnit(post("devices/me/sign-out", null).bearer())
+
+  // ---- calls ----
+  override suspend fun startCall(channelId: String): CallDto = call(post("channels/$channelId/calls", null).bearer())
+  override suspend fun call(callId: String): CallDto = call(get("calls/$callId").bearer())
+  override suspend fun acceptCall(callId: String): CallDto = call(post("calls/$callId/accept", null).bearer())
+  override suspend fun endCall(callId: String): CallDto = call(post("calls/$callId/end", null).bearer())
+  override suspend fun callConnected(callId: String): CallDto = call(post("calls/$callId/connected", null).bearer())
+  override suspend fun sendCallSignal(callId: String, type: String, data: String) =
+    callUnit(post("calls/$callId/signals", obj { put("type", type); put("data", data) }).bearer())
+  override suspend fun callSignals(callId: String, after: Int, waitSeconds: Int): CallSignalsResponse {
+    val url = api.resolve("calls/$callId/signals")!!.newBuilder()
+      .addQueryParameter("after", after.toString()).addQueryParameter("wait", waitSeconds.toString()).build()
+    return call(Request.Builder().url(url).get().bearer())
+  }
 
   // ---- plumbing ----
   private fun obj(block: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit) = buildJsonObject(block)

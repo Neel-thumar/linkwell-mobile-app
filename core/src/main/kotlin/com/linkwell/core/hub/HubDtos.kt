@@ -125,6 +125,8 @@ data class ChangesResponse(
   val reads: ReadsDto? = null,
   /** Feature `presence`: changes when a peer goes online/offline or changes photo or name. */
   val peersVersion: String? = null,
+  /** Feature `calls`, asked with `calls=1`: a call ringing this phone right now. Absent when none. */
+  val incomingCall: IncomingCallDto? = null,
 )
 
 @Serializable data class ReadEventDto(val channelId: String, val deviceId: String, val latestReadCursor: String, val readAt: String = "")
@@ -164,6 +166,8 @@ data class CapabilitiesResponse(
   val apiVersion: Int = 1,
   val features: List<String> = emptyList(),
   val liveWebSocket: Boolean = false,
+  /** Present with the `calls` feature. */
+  val calls: CallsInfo? = null,
   val limits: CapabilityLimits = CapabilityLimits(),
 )
 
@@ -193,3 +197,27 @@ data class CapabilityLimits(
 @Serializable data class ErrorBody(val error: ErrorDetail)
 
 @Serializable data class ErrorDetail(val code: String, val message: String = "", val requestId: String? = null)
+
+// ---- voice calls (feature `calls`; the hub only carries the WebRTC set-up) ----
+@Serializable data class CallsInfo(val stunServers: List<String> = emptyList(), val ringSeconds: Int = 30, val setupSeconds: Int = 90)
+
+@Serializable data class CallPeerDto(val deviceId: String, val name: String = "")
+
+/** A call as one side sees it. [status]: ringing | accepted | ended; [reason] (when ended): declined | missed | ended | timeout | connected. */
+@Serializable
+data class CallDto(
+  val id: String,
+  val channelId: String = "",
+  val status: String,
+  val reason: String? = null,
+  val role: String = "",
+  val peer: CallPeerDto = CallPeerDto(""),
+)
+
+/** `incomingCall` in a changes answer. */
+@Serializable data class IncomingCallDto(val id: String, val channelId: String, val from: CallPeerDto, val expiresInSeconds: Int = 0)
+
+/** One set-up message from the other side: [type] is offer | answer | ice, [data] an opaque string (max 16 KiB). */
+@Serializable data class CallSignalDto(val seq: Int, val type: String, val data: String)
+
+@Serializable data class CallSignalsResponse(val call: CallDto, val signals: List<CallSignalDto> = emptyList(), val cursor: Int = 0)

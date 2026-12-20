@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import com.linkwell.core.hub.DeviceApi
+import com.linkwell.core.hub.IncomingCallDto
 import com.linkwell.core.hub.HubCapabilities
 import com.linkwell.core.hub.HubException
 import com.linkwell.core.protocol.ChannelFormat
@@ -112,6 +113,7 @@ class ChatEngine(
     after, waitSeconds,
     readsAfter = if (caps.readEvents) readsCursor.orEmpty() else null,
     peersVersion = if (caps.presence) _peers.value.version else null,
+    calls = caps.calls,
   )
 
   /**
@@ -124,7 +126,12 @@ class ChatEngine(
     return ChangeCheck(r.cursor ?: after, applyChanges(r))
   }
 
+  private val _incomingCall = MutableStateFlow<IncomingCallDto?>(null)
+  /** A call ringing this phone, as the last changes answer said (null: none). Only set on hubs with `calls`. */
+  val incomingCall: StateFlow<IncomingCallDto?> = _incomingCall.asStateFlow()
+
   private suspend fun applyChanges(r: ChangesResponse): List<String> {
+    if (caps.calls) _incomingCall.value = r.incomingCall
     applyReads(r.reads)
     if (caps.presence && r.peersVersion != null && r.peersVersion != _peers.value.version) refreshPeers()
     val ids = r.channelIds.toSet()

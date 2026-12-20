@@ -148,7 +148,7 @@ class FakeHub {
     override suspend fun setAvatar(bytes: ByteArray, type: String): AvatarResponse { avatars[deviceId] = bytes; return AvatarResponse("v${bytes.size}", type, bytes.size) }
     override suspend fun removeAvatar() { avatars.remove(deviceId) }
     override suspend fun avatar(deviceId: String, version: String?) = avatars[deviceId]
-    override suspend fun changes(after: String?, waitSeconds: Int, readsAfter: String?, peersVersion: String?): ChangesResponse {
+    override suspend fun changes(after: String?, waitSeconds: Int, readsAfter: String?, peersVersion: String?, calls: Boolean): ChangesResponse {
       changeCalls += Triple(after, readsAfter, peersVersion)
       val ids = channels.map { it.id }
       val latest = ids.mapNotNull { id ->

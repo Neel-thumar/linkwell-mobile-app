@@ -68,7 +68,7 @@ interface DeviceApi {
    * Which chats have messages after [after] (feature `changes`). With [waitSeconds] > 0
    * (feature `changes-wait`) an empty answer is held until a message lands or time runs out.
    */
-  suspend fun changes(after: String?, waitSeconds: Int = 0, readsAfter: String? = null, peersVersion: String? = null): ChangesResponse
+  suspend fun changes(after: String?, waitSeconds: Int = 0, readsAfter: String? = null, peersVersion: String? = null, calls: Boolean = false): ChangesResponse
   /** Other devices in my chats with online state, last seen and photo version (feature `presence`). */
   suspend fun peers(): PeersResponse
   /** Sets this device's profile photo (feature `avatars`); [type] is image/jpeg, image/png or image/webp, up to `avatarMaxBytes`. */
@@ -88,6 +88,22 @@ interface DeviceApi {
   suspend fun ackBlob(blobId: String): Boolean
   /** Disables this device on the hub (feature `device-sign-out`); its tokens stop working. */
   suspend fun signOutDevice()
+}
+
+/** Voice-call set-up with the device token (feature `calls`). Audio never goes through the hub. */
+interface CallApi {
+  /** 201 ringing. 409 `offline` (nobody there with the app open) or `busy`; 409 also when the chat is not two people. */
+  suspend fun startCall(channelId: String): CallDto
+  suspend fun call(callId: String): CallDto
+  /** Callee only. */
+  suspend fun acceptCall(callId: String): CallDto
+  /** Decline while ringing, cancel, or hang up before audio flows. */
+  suspend fun endCall(callId: String): CallDto
+  /** This side hears audio; when both said so the hub forgets the call. */
+  suspend fun callConnected(callId: String): CallDto
+  suspend fun sendCallSignal(callId: String, type: String, data: String)
+  /** The other side's set-up messages after [after]; held up to [waitSeconds]; also returns when the call ends. */
+  suspend fun callSignals(callId: String, after: Int, waitSeconds: Int): CallSignalsResponse
 }
 
 /** Moves encrypted bytes straight to and from the hub's object storage through signed links (no auth header). */

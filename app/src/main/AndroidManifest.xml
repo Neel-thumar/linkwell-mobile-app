@@ -8,6 +8,12 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Voice messages; asked for the first time the user records one. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Voice calls: audio routing (speaker), ringing, and a foreground service so the microphone keeps working
+         when the user leaves the app during a call (calls.CallService). -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
 
     <!-- allowBackup is off: secrets are encrypted with a Keystore key that a backup cannot carry. -->
     <application
@@ -19,6 +25,10 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.LinkWell">
+        <service
+            android:name=".calls.CallService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

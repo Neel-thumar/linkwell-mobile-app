@@ -1,0 +1,200 @@
+package com.linkwell.core
+
+import com.linkwell.core.calls.CallEnd
+import com.linkwell.core.calls.CallEngine
+import com.linkwell.core.calls.CallState
+import com.linkwell.core.calls.PeerEvents
+import com.linkwell.core.calls.PeerLink
+import com.linkwell.core.hub.CallApi
+import com.linkwell.core.hub.CallDto
+import com.linkwell.core.hub.CallPeerDto
+import com.linkwell.core.hub.CallSignalDto
+import com.linkwell.core.hub.CallSignalsResponse
+import com.linkwell.core.hub.HubException
+import com.linkwell.core.hub.IncomingCallDto
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Hub stand-in: the test pushes the other side's signals and call status. */
+private class FakeCallApi : CallApi {
+  val log = mutableListOf<String>()
+  val sent = mutableListOf<Pair<String, String>>()
+  var startError: HubException? = null
+  var status = "ringing"
+  var reason: String? = null
+  private val pending = ArrayDeque<CallSignalDto>()
+  private var seq = 0
+  private fun view(role: String = "caller") = CallDto("c1", "ch1", status, reason, role, CallPeerDto("d2", "Bob"))
+
+  fun push(type: String, data: String) { pending += CallSignalDto(++seq, type, data) }
+
+  override suspend fun startCall(channelId: String): CallDto { log += "start"; startError?.let { throw it }; return view() }
+  override suspend fun call(callId: String): CallDto = view("callee")
+  override suspend fun acceptCall(callId: String): CallDto { log += "accept"; status = "accepted"; return view("callee") }
+  override suspend fun endCall(callId: String): CallDto { log += "end"; status = "ended"; return view() }
+  override suspend fun callConnected(callId: String): CallDto { log += "connected"; return view() }
+  override suspend fun sendCallSignal(callId: String, type: String, data: String) { sent += type to data }
+  override suspend fun callSignals(callId: String, after: Int, waitSeconds: Int): CallSignalsResponse {
+    log += "poll"
+    // Like the hub: held until a signal arrives, the call changes, or the wait runs out.
+    val startStatus = status
+    var waited = 0L
+    while (pending.isEmpty() && status == startStatus && status != "ended" && waited < waitSeconds * 1000L) { delay(100); waited += 100 }
+    val out = pending.filter { it.seq > after }.also { pending.clear() }
+    return CallSignalsResponse(view(), out, out.lastOrNull()?.seq ?: after)
+  }
+}
+
+private class FakeLink : PeerLink {
+  lateinit var events: PeerEvents
+  val remoteIce = mutableListOf<String>()
+  var answerApplied: String? = null
+  var hungUp = false
+  var closed = false
+  var mutedNow = false
+  override suspend fun createOffer() = "OFFER"
+  override suspend fun acceptOffer(offer: String) = "ANSWER($offer)"
+  override suspend fun applyAnswer(answer: String) { answerApplied = answer }
+  override suspend fun addRemoteIce(candidate: String) { remoteIce += candidate }
+  override fun setMuted(muted: Boolean) { mutedNow = muted }
+  override fun sendHangup() { hungUp = true }
+  override fun close() { closed = true }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class CallEngineTest {
+  private fun TestScope.engine(api: FakeCallApi, link: FakeLink) =
+    CallEngine(api, { _, events -> link.also { it.events = events } }, { listOf("stun:x") }, { 90_000 }, backgroundScope, { testScheduler.currentTime })
+
+  private val incoming = IncomingCallDto("c1", "ch1", CallPeerDto("d2", "Bob"), 30)
+
+  @Test fun `outgoing call goes through offer, answer, ice, connected, then polling stops`() = runTest {
+    val api = FakeCallApi(); val link = FakeLink(); val e = engine(api, link)
+    e.start("ch1", "Bob"); runCurrent()
+    assertEquals(CallState.Outgoing("ch1", "Bob"), e.state.value)
+    assertEquals("OFFER", api.sent.single { it.first == "offer" }.second)
+
+    link.events.onLocalIce("ice-mine"); runCurrent()
+    assertTrue("ice" to "ice-mine" in api.sent)
+
+    api.status = "accepted"; api.push("answer", "ANS"); api.push("ice", "ice-theirs"); advanceTimeBy(200); runCurrent()
+    assertEquals(CallState.Connecting("ch1", "Bob"), e.state.value)
+    assertEquals("ANS", link.answerApplied)
+    assertEquals(listOf("ice-theirs"), link.remoteIce)
+
+    link.events.onConnected(); runCurrent()
+    assertTrue(e.state.value is CallState.Connected)
+    assertTrue("connected" in api.log)
+    val polls = api.log.count { it == "poll" }
+    advanceTimeBy(120_000); runCurrent()
+    assertEquals("nothing is polled after the call connected", polls, api.log.count { it == "poll" })
+  }
+
+  @Test fun `hanging up while connected goes over the link, not the hub`() = runTest {
+    val api = FakeCallApi(); val link = FakeLink(); val e = engine(api, link)
+    e.start("ch1", "Bob"); runCurrent()
+    api.status = "accepted"; link.events.onConnected(); runCurrent()
+    e.hangUp(); runCurrent()
+    assertTrue(link.hungUp); assertTrue(link.closed)
+    assertFalse("end" in api.log)
+    assertEquals(CallState.Idle, e.state.value)
+  }
+
+  @Test fun `cancelling while ringing ends the call on the hub`() = runTest {
+    val api = FakeCallApi(); val link = FakeLink(); val e = engine(api, link)
+    e.start("ch1", "Bob"); runCurrent()
+    e.hangUp(); runCurrent()
+    assertTrue("end" in api.log)
+    assertEquals(CallState.Idle, e.state.value)
+  }
+
+  @Test fun `the other person declines`() = runTest {
+    val api = FakeCallApi(); val link = FakeLink(); val e = engine(api, link)
+    e.start("ch1", "Bob"); runCurrent()
+    api.status = "ended"; api.reason = "declined"; advanceTimeBy(1_000); runCurrent()
+    assertEquals(CallState.Ended("ch1", "Bob", CallEnd.DECLINED), e.state.value)
+    assertTrue(link.closed)
+    advanceTimeBy(3_000); runCurrent()
+    assertEquals(CallState.Idle, e.state.value)
+  }
+
+  @Test fun `offline and busy are told apart`() = runTest {
+    val api = FakeCallApi(); val link = FakeLink(); val e = engine(api, link)
+    api.startError = HubException.Conflict("offline")
+    e.start("ch1", "Bob"); runCurrent()
+    assertEquals(CallState.Ended("ch1", "Bob", CallEnd.OFFLINE), e.state.value)
+    advanceTimeBy(3_000); runCurrent()
+    api.startError = HubException.Conflict("busy")
+    e.start("ch1", "Bob"); runCurrent()
+    assertEquals(CallState.Ended("ch1", "Bob", CallEnd.BUSY), e.state.value)
+  }
+
+  @Test fun `connection that never forms fails after the set-up time`() = runTest {
+    val api = FakeCallApi(); val link = FakeLink(); val e = engine(api, link)
+    e.start("ch1", "Bob"); runCurrent()
+    api.status = "accepted"
+    advanceTimeBy(91_000); runCurrent()
+    assertEquals(CallState.Ended("ch1", "Bob", CallEnd.FAILED), e.state.value)
+  }
+
+  @Test fun `link failure after audio flowed is a lost connection`() = runTest {
+    val api = FakeCallApi(); val link = FakeLink(); val e = engine(api, link)
+    e.start("ch1", "Bob"); runCurrent()
+    link.events.onConnected(); runCurrent()
+    link.events.onFailed(); runCurrent()
+    assertEquals(CallState.Ended("ch1", "Bob", CallEnd.CONNECTION_LOST), e.state.value)
+  }
+
+  @Test fun `remote hang-up over the link ends the call`() = runTest {
+    val api = FakeCallApi(); val link = FakeLink(); val e = engine(api, link)
+    e.start("ch1", "Bob"); runCurrent()
+    link.events.onConnected(); runCurrent()
+    link.events.onRemoteHangup(); runCurrent()
+    assertEquals(CallState.Ended("ch1", "Bob", CallEnd.HUNG_UP), e.state.value)
+  }
+
+  @Test fun `incoming call accepted answers the offer`() = runTest {
+    val api = FakeCallApi(); val link = FakeLink(); val e = engine(api, link)
+    e.onIncoming(incoming)
+    assertEquals(CallState.Incoming(incoming), e.state.value)
+    e.accept(); runCurrent()
+    assertTrue("accept" in api.log)
+    assertEquals(CallState.Connecting("ch1", "Bob"), e.state.value)
+    api.push("offer", "OFF"); api.push("ice", "i1"); advanceTimeBy(200); runCurrent()
+    assertEquals("ANSWER(OFF)", api.sent.single { it.first == "answer" }.second)
+    assertEquals(listOf("i1"), link.remoteIce)
+    link.events.onConnected(); runCurrent()
+    assertTrue(e.state.value is CallState.Connected)
+  }
+
+  @Test fun `incoming call declined tells the hub and is not rung again`() = runTest {
+    val api = FakeCallApi(); val link = FakeLink(); val e = engine(api, link)
+    e.onIncoming(incoming); e.decline(); runCurrent()
+    assertTrue("end" in api.log)
+    assertEquals(CallState.Idle, e.state.value)
+    e.onIncoming(incoming) // a changes answer that was already in flight
+    assertEquals(CallState.Idle, e.state.value)
+  }
+
+  @Test fun `ring that stops by itself clears the incoming screen`() = runTest {
+    val api = FakeCallApi(); val link = FakeLink(); val e = engine(api, link)
+    e.onIncoming(incoming)
+    e.onIncoming(null)
+    assertEquals(CallState.Idle, e.state.value)
+  }
+
+  @Test fun `muting reaches the link`() = runTest {
+    val api = FakeCallApi(); val link = FakeLink(); val e = engine(api, link)
+    e.start("ch1", "Bob"); runCurrent()
+    e.setMuted(true)
+    assertTrue(link.mutedNow); assertTrue(e.muted.value)
+  }
+}

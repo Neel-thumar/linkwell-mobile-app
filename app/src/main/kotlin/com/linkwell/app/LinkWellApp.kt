@@ -14,10 +14,14 @@ class LinkWellApp : Application() {
   lateinit var updates: com.linkwell.app.update.UpdateManager
     private set
 
+  lateinit var calls: com.linkwell.app.calls.CallController
+    private set
+
   override fun onCreate() {
     super.onCreate()
     container = AppContainer(this)
     sync = ForegroundSync(container).also { it.install() }
+    calls = com.linkwell.app.calls.CallController(this, container).also { it.install() }
     lock = com.linkwell.app.ui.lock.AppLock(container.prefs).also { it.install() }
     updates = com.linkwell.app.update.UpdateManager(this).also { it.install() }
   }

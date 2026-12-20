@@ -14,6 +14,7 @@ Verified: 2026-12-20
    - The open chat is marked read when the feed syncs it.
    - Read ticks (feature `read-events`): every changes call sends `readsAfter` (empty the first time, then the returned `reads.cursor`, kept in memory in ChatEngine); `reads.events` of other devices move `othersReadCursor`. Hubs without it: the open chat is re-read every `readTicksPollMs` (15 s).
    - Presence (feature `presence`): every call sends `peersVersion`; when the answer's version differs, `refreshPeers()` loads `GET /devices/me/peers` into `ChatEngine.peers` (online dot, "last seen", photo versions).
+   - Calls (feature `calls`): every changes call sends `calls=1` (keeps this phone ringable for 60 s); `incomingCall` in the answer goes to `ChatEngine.incomingCall`. See [calls](./calls.md).
    - On start: `recoverFiles` + fetch pending files, see [files](./files.md).
    - `refreshNow()` cancels a waiting request (calls are cancellable in OkHttpHub) and does a full check.
 3. Old hubs: every 20 s refresh the chat list and sync every chat; every 5 s sync the open chat and mark it read. If capabilities were unknown (hub unreachable), the loop returns every 5 min to ask again.

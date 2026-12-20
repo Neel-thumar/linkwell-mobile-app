@@ -18,6 +18,7 @@ Verified: 2026-12-19
 - [chat/](./src/main/kotlin/com/linkwell/core/chat/_CONTEXT.md): models, store interface, sync and send engine.
 - [account/](./src/main/kotlin/com/linkwell/core/account/_CONTEXT.md): identity, sign-in, pairing, chat management.
 - [agent/](./src/main/kotlin/com/linkwell/core/agent/_CONTEXT.md): agent rooms (phone seat): links, client, room engine.
+- [calls/](./src/main/kotlin/com/linkwell/core/calls/_CONTEXT.md): voice-call state machine (see [calls](../_context/calls.md)).
 - [update/](./src/main/kotlin/com/linkwell/core/update/_CONTEXT.md): app release feed and version compare.
 - [tests](./src/test/kotlin/com/linkwell/core/_CONTEXT.md)
 

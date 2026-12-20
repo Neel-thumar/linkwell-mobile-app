@@ -7,10 +7,10 @@ Verified: 2026-12-20
 
 ## Files
 ### [build.gradle.kts](./build.gradle.kts)
-- Does: compileSdk/targetSdk 37, minSdk 26. Compose, Navigation 3, Room (KSP), ZXing (draw QR), Play services code scanner (scan QR).
+- Does: compileSdk/targetSdk 37, minSdk 26. Compose, Navigation 3, Room (KSP), ZXing (draw QR), Play services code scanner (scan QR), `stream-webrtc-android` (voice calls; adds about 10 MB per CPU type).
 - Careful: `DEFAULT_HUB_URL` is the production hub in release and `http://127.0.0.1:3000` in debug. Debug app id `com.linkwell.app.debug`, label "LinkWell Dev". Room schemas export to `schemas/` (commit them; needed for migrations).
 ### [src/main/AndroidManifest.xml](./src/main/AndroidManifest.xml)
-- Does: INTERNET, RECORD_AUDIO (voice messages, asked on first use), USE_BIOMETRIC (app lock), REQUEST_INSTALL_PACKAGES (in-app updates); FileProvider `${applicationId}.files` (`res/xml/file_paths.xml`: `media/`, `cache/camera/`, `cache/updates/`); `allowBackup=false` (Keystore-encrypted secrets cannot be restored elsewhere); network security config. MainActivity is `singleTask`, receives `ACTION_SEND text/plain`, and declares `res/xml/shortcuts.xml` (direct-share target), see [local chat features](../_context/local-chat-features.md); VIEW filters for agent-room links (auto-verified https on the production host, and `linkwell://agent-connect`), see [agent rooms](../_context/agent-rooms.md).
+- Does: INTERNET, RECORD_AUDIO (voice messages and calls, asked on first use), MODIFY_AUDIO_SETTINGS, VIBRATE, FOREGROUND_SERVICE(+_MICROPHONE) for `calls.CallService`, USE_BIOMETRIC (app lock), REQUEST_INSTALL_PACKAGES (in-app updates); FileProvider `${applicationId}.files` (`res/xml/file_paths.xml`: `media/`, `cache/camera/`, `cache/updates/`); `allowBackup=false` (Keystore-encrypted secrets cannot be restored elsewhere); network security config. MainActivity is `singleTask`, receives `ACTION_SEND text/plain`, and declares `res/xml/shortcuts.xml` (direct-share target), see [local chat features](../_context/local-chat-features.md); VIEW filters for agent-room links (auto-verified https on the production host, and `linkwell://agent-connect`), see [agent rooms](../_context/agent-rooms.md).
 ### [src/main/res/xml/network_security_config.xml](./src/main/res/xml/network_security_config.xml), [src/debug/res/xml/network_security_config.xml](./src/debug/res/xml/network_security_config.xml)
 - Does: release HTTPS only; debug also allows plain HTTP to 127.0.0.1, localhost, 10.0.2.2.
 
@@ -18,6 +18,7 @@ Verified: 2026-12-20
 - [com.linkwell.app](./src/main/kotlin/com/linkwell/app/_CONTEXT.md): Application, wiring, navigation.
 - [data](./src/main/kotlin/com/linkwell/app/data/_CONTEXT.md) and [data/db](./src/main/kotlin/com/linkwell/app/data/db/_CONTEXT.md): secrets and Room.
 - [sync](./src/main/kotlin/com/linkwell/app/sync/_CONTEXT.md): foreground polling.
+- [calls](./src/main/kotlin/com/linkwell/app/calls/_CONTEXT.md): WebRTC audio, ringing, call service (UI: `ui/calls/CallOverlay.kt`).
 - [ui](./src/main/kotlin/com/linkwell/app/ui/_CONTEXT.md): all screens and the design system.
 - [update](./src/main/kotlin/com/linkwell/app/update/_CONTEXT.md): in-app updates.
 - [src/test](./src/test/kotlin/com/linkwell/app/ui/chat/ChatItemsTest.kt): JVM unit tests (`./gradlew :app:testDebugUnitTest`).

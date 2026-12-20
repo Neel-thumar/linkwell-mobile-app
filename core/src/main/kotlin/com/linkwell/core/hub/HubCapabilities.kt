@@ -36,6 +36,11 @@ data class HubCapabilities(
   val blobMaxBytes: Long = 25L * 1024 * 1024,
   /** Days a shared file waits on the hub for members who have not fetched it. */
   val blobTtlDays: Int = 14,
+  /** STUN servers for calls (hub `calls.stunServers`); there is no TURN, a failed connection just fails. */
+  val stunServers: List<String> = emptyList(),
+  /** How long a call rings, and how long set-up may take (hub `calls`). */
+  val callRingSeconds: Int = 30,
+  val callSetupSeconds: Int = 90,
   /** Feature names from `/capabilities` (only ever added to by the hub). Empty = old hub. */
   val features: Set<String> = emptySet(),
   /** True once this came from the hub (or the hub said it has no `/capabilities`). */
@@ -63,6 +68,9 @@ data class HubCapabilities(
   /** `POST /devices/me/token/refresh` renews a device token before it expires. */
   val tokenRefresh: Boolean get() = F_TOKEN_REFRESH in features
 
+  /** Peer-to-peer voice calls between two phones (the hub passes only the set-up). */
+  val calls: Boolean get() = F_CALLS in features
+
   companion object {
     val CURRENT = HubCapabilities()
 
@@ -77,6 +85,7 @@ data class HubCapabilities(
     const val F_CHANNEL_MANAGE = "channel-manage"
     const val F_KEY_ID = "key-id"
     const val F_TOKEN_REFRESH = "token-refresh"
+    const val F_CALLS = "calls"
 
     /** Hub limits over the defaults; a missing limit keeps the default. */
     fun from(r: CapabilitiesResponse, base: HubCapabilities = CURRENT): HubCapabilities {
@@ -91,6 +100,9 @@ data class HubCapabilities(
         avatarMaxBytes = l.avatarMaxBytes ?: base.avatarMaxBytes,
         blobMaxBytes = l.blobMaxBytes ?: base.blobMaxBytes,
         blobTtlDays = l.blobTtlDays ?: base.blobTtlDays,
+        stunServers = r.calls?.stunServers ?: base.stunServers,
+        callRingSeconds = r.calls?.ringSeconds ?: base.callRingSeconds,
+        callSetupSeconds = r.calls?.setupSeconds ?: base.callSetupSeconds,
         features = r.features.toSet(),
         fromHub = true,
       )
