@@ -129,6 +129,7 @@ fun ChatListScreen(open: (NavKey) -> Unit, archived: Boolean = false, back: () -
 
   var query by remember { mutableStateOf("") }
   var sheet by remember { mutableStateOf(false) }
+  var askScriptName by remember { mutableStateOf(false) }
   var askGroupName by remember { mutableStateOf(false) }
   var joinPreview by remember { mutableStateOf<Pair<QrLink.Join, InvitePreview>?>(null) }
   var filter by remember { mutableStateOf(Filter.ALL) }
@@ -299,6 +300,7 @@ fun ChatListScreen(open: (NavKey) -> Unit, archived: Boolean = false, back: () -
         val c = com.linkwell.app.ui.components.ActionColors
         com.linkwell.app.ui.components.ActionRow("New chat", "Show a QR to one person", LwIcons.AddComment, c.Purple) { sheet = false; newChat() }
         com.linkwell.app.ui.components.ActionRow("New group", "Name it, share one code", LwIcons.GroupAdd, c.Pink) { sheet = false; askGroupName = true }
+        com.linkwell.app.ui.components.ActionRow("My computer or script", "Control a computer from this phone", LwIcons.Devices, c.Blue) { sheet = false; askScriptName = true }
         com.linkwell.app.ui.components.ActionRow("Scan a QR", "Join a chat someone shows you", LwIcons.Scan, c.Teal) { sheet = false; scan() }
         com.linkwell.app.ui.components.ActionRow("Agent room", "Chat with an AI agent, no account needed", LwIcons.Agent, c.Amber) {
           sheet = false; open(com.linkwell.app.AgentRoomsKey)
@@ -314,6 +316,32 @@ fun ChatListScreen(open: (NavKey) -> Unit, archived: Boolean = false, back: () -
         }
       }
     }
+  }
+
+  if (askScriptName) {
+    var name by remember { mutableStateOf("My computer") }
+    AlertDialog(
+      onDismissRequest = { askScriptName = false },
+      shape = RoundedCornerShape(28.dp),
+      title = { Text("Connect a computer") },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+          Text("Makes a private encrypted chat for a script running on your computer, and the details to connect it.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+          LwTextField(name, { name = it.take(60) }, "Name", LwIcons.Devices)
+        }
+      },
+      confirmButton = {
+        TextButton(enabled = name.isNotBlank(), onClick = {
+          askScriptName = false
+          runner.run {
+            val s = session.flows.createScriptChat(name)
+            session.engine.refreshChats()
+            withContext(Dispatchers.Main) { open(com.linkwell.app.ScriptSetupKey(s.chatId, s.title, s.server, s.pairingCode, s.key, s.phoneDeviceId)) }
+          }
+        }) { Text("Create") }
+      },
+      dismissButton = { TextButton(onClick = { askScriptName = false }) { Text("Cancel") } },
+    )
   }
 
   if (askGroupName) {

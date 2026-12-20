@@ -66,9 +66,9 @@ object ControlCodec {
     return (obj.str("k") ?: return null) to (obj["d"] as? JsonObject ?: return null)
   }
 
-  fun parseRaw(raw: String?): Control? {
+  fun parseRaw(raw: String?, mine: Boolean = false): Control? {
     val obj = runCatching { HubJson.parseToJsonElement(raw ?: return null) as? JsonObject }.getOrNull() ?: return null
-    return parse(obj.str("k") ?: return null, obj["d"] as? JsonObject ?: return null, mine = false)
+    return parse(obj.str("k") ?: return null, obj["d"] as? JsonObject ?: return null, mine)
   }
 
   /** [mine]: sent by this phone (a `form` is then a submit, not a form to fill). */

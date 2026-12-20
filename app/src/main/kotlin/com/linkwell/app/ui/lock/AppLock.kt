@@ -123,11 +123,14 @@ fun LockGate(content: @Composable () -> Unit) {
 }
 
 @Suppress("DEPRECATION")
-private fun prompt(context: Context, onSuccess: () -> Unit) {
+private fun prompt(
+  context: Context, title: String = "Unlock LinkWell", subtitle: String = "Confirm it's you",
+  onFailed: () -> Unit = {}, onSuccess: () -> Unit,
+) {
   if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
   val builder = BiometricPrompt.Builder(context)
-    .setTitle("Unlock LinkWell")
-    .setSubtitle("Confirm it's you")
+    .setTitle(title)
+    .setSubtitle(subtitle)
   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
     builder.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL)
   } else {
@@ -137,6 +140,17 @@ private fun prompt(context: Context, onSuccess: () -> Unit) {
     CancellationSignal(), context.mainExecutor,
     object : BiometricPrompt.AuthenticationCallback() {
       override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult?) = onSuccess()
+      override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) = onFailed()
     },
   )
+}
+
+/**
+ * Asks for the phone's fingerprint, face or screen lock before something risky (a dangerous script command).
+ * [onResult] gets true when confirmed. A phone without a screen lock, or Android before 9, cannot ask:
+ * it answers true (there is nothing to protect with). If the prompt itself fails to start, it answers false: a dangerous command is not sent.
+ */
+fun confirmWithDeviceLock(context: Context, title: String, subtitle: String, onResult: (Boolean) -> Unit) {
+  if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || !AppLock.canLock(context)) { onResult(true); return }
+  runCatching { prompt(context, title, subtitle, onFailed = { onResult(false) }) { onResult(true) } }.onFailure { onResult(false) }
 }

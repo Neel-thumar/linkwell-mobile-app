@@ -109,6 +109,10 @@ import com.linkwell.core.chat.ChatMessage
 import com.linkwell.core.chat.Content
 import com.linkwell.core.chat.SendState
 import com.linkwell.core.chat.format
+import com.linkwell.core.control.Cap
+import com.linkwell.core.control.Control
+import com.linkwell.core.control.ControlCodec
+import kotlinx.serialization.json.JsonObject
 import com.linkwell.core.hub.MemberDto
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -159,6 +163,10 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
   var flashId by remember { mutableStateOf<String?>(null) }
   // Files: attach sheet, camera target, save target, voice recording.
   var attachSheet by remember { mutableStateOf(false) }
+  var commandSheet by remember { mutableStateOf(false) }
+  // A chat with a script (device control): its newest `hello` gives the command list.
+  val helloRaw by remember(chatId) { dao.latestHello(chatId) }.collectAsStateWithLifecycle(null)
+  val hello = remember(helloRaw) { ControlCodec.parseRaw(helloRaw) as? Control.Hello }
   var cameraFile by remember { mutableStateOf<java.io.File?>(null) }
   var saveTarget by remember { mutableStateOf<com.linkwell.core.chat.Attachment?>(null) }
   val recorder = remember { VoiceRecorder(context) }
@@ -255,7 +263,8 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
 
   val byServerId = remember(messages) { messages.filter { it.serverId != null }.associateBy { it.serverId!! } }
   val reactionsByMsg = remember(reactions) { reactions.groupBy { it.messageId } }
-  val items = remember(messages) { buildChatItems(messages).asReversed() }
+  val items = remember(messages) { buildChatItems(collapseJobCards(messages)).asReversed() }
+  val answered = remember(messages) { answeredCards(messages) }
   val listState = rememberLazyListState()
   val atBottom by remember { derivedStateOf { listState.firstVisibleItemIndex <= 1 } }
   val hits = remember(items, searchQuery) {
@@ -302,6 +311,23 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
   val c = chat
   val protocol = c?.format?.supportsProtocol == true
   val canWrite = c != null && !c.gone && !c.readOnly && hasKey
+
+  fun sendControl(kind: String, d: JsonObject) {
+    AppScope.launch {
+      runCatching { session.engine.sendControl(chatId, kind, d) }
+        .onFailure { e -> withContext(Dispatchers.Main) { snackbar.showSnackbar(friendlyError(e)) } }
+    }
+  }
+  fun newId(prefix: String) = prefix + java.util.UUID.randomUUID().toString().take(8)
+  /** Sends a script command. Commands marked dangerous or needsAuth first ask for the phone's lock. */
+  fun runCommand(cap: Cap?, cmd: String, args: JsonObject?) {
+    val d = ControlCodec.cmdData(newId("c"), cmd, args, System.currentTimeMillis())
+    if (cap?.gated == true) {
+      com.linkwell.app.ui.lock.confirmWithDeviceLock(context, "Confirm \"${cap.label}\"", "This runs on your computer") { ok ->
+        if (ok) sendControl("cmd", d) else scope.launch { snackbar.showSnackbar("Not sent: the lock was not confirmed") }
+      }
+    } else sendControl("cmd", d)
+  }
   val group = c?.direct == false
   val title = prefs?.customName ?: c?.title.orEmpty()
   val waiting = c != null && session.engine.waitingForOther(c)
@@ -389,6 +415,18 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
               is ChatItem.Day -> DayChip(item.label)
               is ChatItem.Msg -> if (item.m.content == Content.SYSTEM) {
                 SystemNote(item.m.body.orEmpty())
+              } else if (item.m.content == Content.CONTROL) {
+                val m = item.m
+                val control = remember(m.raw, m.mine) { ControlCodec.parseRaw(m.raw, m.mine) }
+                if (control != null) Box(Modifier.animateItem()) {
+                  ControlRow(
+                    m, control, answered,
+                    onCmd = { cmd, args -> runCommand(hello?.caps?.firstOrNull { it.name == cmd }, cmd, args) },
+                    onTap = { card, value -> sendControl("tap", ControlCodec.tapData(newId("t"), card.id, value, card.cmdHash)) },
+                    onSubmit = { form, values -> sendControl("form", ControlCodec.formData(newId("f"), form.id, values)) },
+                    onRetry = { runner.run { session.engine.retry(m.localId) } },
+                  )
+                }
               } else {
                 val m = item.m
                 Box(Modifier.animateItem()) {
@@ -420,6 +458,14 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
         }
         JumpToLatest(!atBottom, Modifier.align(Alignment.BottomEnd).padding(16.dp)) { scope.launch { listState.animateScrollToItem(0) } }
       }
+      if (hello != null && canWrite) {
+        CommandBar(
+          hello, draft,
+          onRun = { cap, cmd, args -> draft = ""; runCommand(cap, cmd, args) },
+          onFill = { draft = it },
+          onAll = { commandSheet = true },
+        )
+      }
       Composer(
         enabled = canWrite,
         canAttach = session.caps.blobs && c?.encrypted == true && protocol,
@@ -441,6 +487,12 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
         onSend = {
           val text = draft.trim()
           val edit = editing; val reply = replyTo
+          val slash = if (hello != null && edit == null) parseSlash(hello, text) else null
+          if (slash != null) {
+            draft = ""
+            runCommand(slash.first, slash.first.name, slash.second)
+            return@Composer
+          }
           draft = ""; replyTo = null; editing = null
           AppScope.launch {
             dao.updatePrefs(chatId) { it.copy(draft = null) }
@@ -454,6 +506,9 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
     }
   }
 
+  if (commandSheet && hello != null) {
+    CommandSheet(hello, onRun = { cap -> runCommand(cap, cap.name, null) }, onFill = { draft = it }, onDismiss = { commandSheet = false })
+  }
   if (attachSheet) {
     ModalBottomSheet(onDismissRequest = { attachSheet = false }, containerColor = MaterialTheme.colorScheme.surface) {
       Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp).navigationBarsPadding()) {

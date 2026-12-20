@@ -24,6 +24,8 @@ data class ChannelDto(
   val retentionCount: Int = 30,
   val maxPayloadBytes: Int = 65536,
   val encrypted: Boolean = false,
+  /** Public label of the chat's current encryption key (8 hex chars; never the key). Feature `key-id`. */
+  val keyId: String? = null,
   val role: String? = null,
   val readOnly: Boolean? = null,
 )

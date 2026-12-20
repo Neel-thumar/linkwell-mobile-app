@@ -35,6 +35,8 @@ interface AccountApi {
   suspend fun channels(): List<ChannelDto>
   suspend fun createChannel(type: String, name: String, retentionCount: Int, maxPayloadBytes: Int): ChannelDto
   suspend fun setChannelEncrypted(channelId: String, encrypted: Boolean): ChannelDto
+  /** Publishes the key id (feature `key-id`; owner account). null clears it. */
+  suspend fun setChannelKeyId(channelId: String, keyId: String?)
   suspend fun assignDevice(deviceId: String, channelId: String)
   /** [maxUses] null = unlimited. Returns the invite token (shown once by the hub). */
   suspend fun createInvite(channelId: String, maxUses: Int?, ttlDays: Int, history: String): String
@@ -46,7 +48,8 @@ interface AccountApi {
   suspend fun setMemberRole(channelId: String, accountId: String, role: String)
   /** Owner only: switches the channel off for everyone (the hub's way to delete a chat). */
   suspend fun disableChannel(channelId: String)
-  suspend fun pairingCode(deviceId: String): PairingCodeResponse
+  /** [scopes] null = the hub's default device scopes. Add `channel:manage` (feature `channel-manage`) to let that device manage chats. */
+  suspend fun pairingCode(deviceId: String, scopes: List<String>? = null): PairingCodeResponse
 }
 
 /** Calls made with the device token. */

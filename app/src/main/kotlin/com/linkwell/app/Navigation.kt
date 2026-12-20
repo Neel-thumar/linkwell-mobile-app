@@ -48,6 +48,8 @@ import kotlinx.serialization.Serializable
 @Serializable data class ChatInfoKey(val chatId: String) : NavKey
 /** The chat's encryption key: show, copy, enter, change. */
 @Serializable data class ChatKeyKey(val chatId: String) : NavKey
+/** Setup details for a script (pairing code and chat key are secrets: held only in memory with this key). */
+@Serializable data class ScriptSetupKey(val chatId: String, val title: String, val server: String, val code: String, val key: String, val phoneDeviceId: String) : NavKey
 /** Starred messages of one chat, or of all chats when [chatId] is null. */
 @Serializable data class StarredKey(val chatId: String? = null) : NavKey
 @Serializable data object ArchivedKey : NavKey
@@ -148,6 +150,7 @@ fun AppNavigation() {
             while (backStack.size > 1) backStack.removeLastOrNull()
           })
         }
+        entry<ScriptSetupKey> { k -> com.linkwell.app.ui.chat.ScriptSetupScreen(k, openChat = { id -> backStack.removeLastOrNull(); backStack.add(ChatKey(id)) }, back = { backStack.removeLastOrNull() }) }
         entry<ChatKeyKey> { k -> com.linkwell.app.ui.chat.ChatKeyScreen(k.chatId, back = { backStack.removeLastOrNull() }) }
         entry<StarredKey> { k -> StarredScreen(k.chatId, open = { backStack.add(it) }, back = { backStack.removeLastOrNull() }) }
         entry<ArchivedKey> { ChatListScreen(open = { backStack.add(it) }, archived = true, back = { backStack.removeLastOrNull() }) }

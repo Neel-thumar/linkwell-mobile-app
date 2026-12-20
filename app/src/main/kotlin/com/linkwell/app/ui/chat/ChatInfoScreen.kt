@@ -91,7 +91,15 @@ fun ChatInfoScreen(chatId: String, open: (NavKey) -> Unit, back: () -> Unit, clo
   var confirmRemove by remember { mutableStateOf<MemberDto?>(null) }
   var membersVersion by remember { mutableStateOf(0) }
   LaunchedEffect(chatId, membersVersion) { members = runCatching { withContext(Dispatchers.IO) { session.hub.members(chatId) } }.getOrNull() }
-  LaunchedEffect(chat?.encrypted) { hasKey = chat?.encrypted != true || container.keys.key(chatId) != null }
+  var keyChanged by remember { mutableStateOf(false) }
+  LaunchedEffect(chat?.encrypted) {
+    hasKey = chat?.encrypted != true || container.keys.key(chatId) != null
+    // Someone changed the key (hub feature `key-id`): the hub's key id no longer matches ours.
+    if (chat?.encrypted == true && session.caps.keyId) {
+      val hub = runCatching { withContext(Dispatchers.IO) { session.hub.session().channels.firstOrNull { it.id == chatId }?.keyId } }.getOrNull()
+      keyChanged = hub != null && hub != container.keys.key(chatId)?.keyId
+    }
+  }
 
   val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
     uri ?: return@rememberLauncherForActivityResult
@@ -110,7 +118,7 @@ fun ChatInfoScreen(chatId: String, open: (NavKey) -> Unit, back: () -> Unit, clo
   // Only the owner can remove people or delete the chat for everyone; the hub refuses the owner "leaving".
   val isOwner = members?.any { it.role == "owner" && it.username == session.identity.username } == true
   /** Management needs the account (password) session; a phone added by QR has none. */
-  fun manage(action: () -> Unit) { if (session.identity.canManage) action() else needAccount = true }
+  fun manage(action: () -> Unit) { if (session.flows.canTryManage()) action() else needAccount = true }
   val archived = prefs?.archived == true
 
   Scaffold(snackbarHost = { SnackbarHost(snackbar) }, containerColor = MaterialTheme.colorScheme.background) { pad ->
@@ -168,6 +176,7 @@ fun ChatInfoScreen(chatId: String, open: (NavKey) -> Unit, back: () -> Unit, clo
             if (c.encrypted) "End-to-end encrypted" else "Not encrypted",
             when {
               c.encrypted && !hasKey -> "This phone has no key for this chat. Tap to enter it, or scan the chat's QR code."
+              c.encrypted && keyChanged -> "The key was changed. Tap to enter the new key."
               c.encrypted -> "Locked with a key only members hold. Tap to see, copy, enter or change the key."
               else -> "Messages in this chat are readable by the server."
             },
@@ -324,7 +333,7 @@ fun ChatInfoScreen(chatId: String, open: (NavKey) -> Unit, back: () -> Unit, clo
       onDismissRequest = { needAccount = false },
       shape = RoundedCornerShape(28.dp),
       title = { Text("Can't do this on this phone") },
-      text = { Text("This phone was added with a QR code, so it can read and send but not manage chats. Do it on the phone where you signed in with your username and password, or sign out here and sign in.") },
+      text = { Text("This phone was added with a QR code and this hub doesn't let it manage chats. Do it on the phone where you signed in with your username and password, or sign out here and sign in.") },
       confirmButton = { TextButton(onClick = { needAccount = false }) { Text("OK") } },
     )
   }

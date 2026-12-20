@@ -56,6 +56,12 @@ data class HubCapabilities(
   val avatars: Boolean get() = F_AVATARS in features
   /** Temporary encrypted file relay (`/channels/{id}/blobs`). */
   val blobs: Boolean get() = F_BLOBS in features
+  /** Device tokens with the `channel:manage` scope can leave, remove members and disable channels (no password needed). */
+  val channelManage: Boolean get() = F_CHANNEL_MANAGE in features
+  /** Channels carry a public `keyId` label, so members see "key changed" before a message fails to open. */
+  val keyId: Boolean get() = F_KEY_ID in features
+  /** `POST /devices/me/token/refresh` renews a device token before it expires. */
+  val tokenRefresh: Boolean get() = F_TOKEN_REFRESH in features
 
   companion object {
     val CURRENT = HubCapabilities()
@@ -68,6 +74,9 @@ data class HubCapabilities(
     const val F_PRESENCE = "presence"
     const val F_AVATARS = "avatars"
     const val F_BLOBS = "blobs"
+    const val F_CHANNEL_MANAGE = "channel-manage"
+    const val F_KEY_ID = "key-id"
+    const val F_TOKEN_REFRESH = "token-refresh"
 
     /** Hub limits over the defaults; a missing limit keeps the default. */
     fun from(r: CapabilitiesResponse, base: HubCapabilities = CURRENT): HubCapabilities {

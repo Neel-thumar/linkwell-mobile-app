@@ -153,8 +153,20 @@ class OkHttpHub(
 
   override suspend fun disableChannel(channelId: String) = callUnit(post("channels/$channelId/disable", null).account())
 
-  override suspend fun pairingCode(deviceId: String): PairingCodeResponse =
-    call(post("devices/$deviceId/pairing-code", JsonObject(emptyMap())).account())
+  override suspend fun setChannelKeyId(channelId: String, keyId: String?) =
+    callUnit(request("channels/$channelId/key-id", "PUT", obj { put("keyId", keyId) }).account())
+  suspend fun deviceSetKeyId(channelId: String, keyId: String?) =
+    callUnit(request("channels/$channelId/key-id", "PUT", obj { put("keyId", keyId) }).bearer())
+
+  override suspend fun pairingCode(deviceId: String, scopes: List<String>?): PairingCodeResponse =
+    call(post("devices/$deviceId/pairing-code", if (scopes == null) JsonObject(emptyMap()) else obj { put("scopes", kotlinx.serialization.json.JsonArray(scopes.map(::JsonPrimitive))) }).account())
+
+  // ---- chat management with the DEVICE token (scope `channel:manage`, feature `channel-manage`; no account session) ----
+  suspend fun deviceLeave(channelId: String) = callUnit(post("channels/$channelId/leave", null).bearer())
+  suspend fun deviceRemoveMember(channelId: String, accountId: String) = callUnit(request("channels/$channelId/members/$accountId", "DELETE", null).bearer())
+  suspend fun deviceSetRole(channelId: String, accountId: String, role: String) =
+    callUnit(request("channels/$channelId/members/$accountId", "PATCH", obj { put("role", role) }).bearer())
+  suspend fun deviceDisable(channelId: String) = callUnit(post("channels/$channelId/disable", null).bearer())
 
   // ---- device ----
   override suspend fun session(): DeviceSessionResponse = call(get("devices/me/channels").bearer())

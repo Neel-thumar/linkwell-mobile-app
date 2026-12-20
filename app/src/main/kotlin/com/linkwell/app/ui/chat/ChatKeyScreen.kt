@@ -44,7 +44,9 @@ import com.linkwell.app.ui.components.SettingRow
 import com.linkwell.app.ui.components.TextInputDialog
 import com.linkwell.app.ui.theme.LinkWellTheme
 import com.linkwell.core.crypto.Enc1Key
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The encryption key of one chat: see it, copy it, type or paste one in, or change it.
@@ -68,6 +70,11 @@ fun ChatKeyScreen(chatId: String, back: () -> Unit) {
   var enterError by remember { mutableStateOf<String?>(null) }
   var confirmNew by remember { mutableStateOf(false) }
   LaunchedEffect(chatId, version) { keys = container.keys.history(chatId) }
+  // The key id the hub shows for this chat (set by whoever changed the key last). Feature `key-id`.
+  var hubKeyId by remember { mutableStateOf<String?>(null) }
+  LaunchedEffect(chatId, version) {
+    if (session.caps.keyId) hubKeyId = runCatching { withContext(Dispatchers.IO) { session.hub.session().channels.firstOrNull { it.id == chatId }?.keyId } }.getOrNull()
+  }
   val current = keys.firstOrNull()
 
   Scaffold(snackbarHost = { SnackbarHost(snackbar) }, containerColor = MaterialTheme.colorScheme.background) { pad ->
@@ -86,8 +93,15 @@ fun ChatKeyScreen(chatId: String, back: () -> Unit) {
               else -> "Everyone and every script in this chat needs the same key. Share it only in person or by QR, never in the chat itself."
             },
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 16.dp, top = 6.dp, end = 16.dp, bottom = 12.dp),
+            modifier = Modifier.padding(start = 16.dp, top = 6.dp, end = 16.dp, bottom = if (hubKeyId != null && hubKeyId != current?.keyId) 4.dp else 12.dp),
           )
+          if (hubKeyId != null && hubKeyId != current?.keyId) {
+            Text(
+              "The key was changed (now ${hubKeyId}). Ask a member for the new key and use Enter a key.",
+              style = MaterialTheme.typography.bodyMedium, color = lw.danger,
+              modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+            )
+          }
           if (current != null) {
             HorizontalDivider(color = lw.divider)
             SettingRow(
@@ -147,7 +161,11 @@ fun ChatKeyScreen(chatId: String, back: () -> Unit) {
       confirmButton = {
         TextButton(onClick = {
           confirmNew = false
-          runner.run(onDone = { reveal = true; snackbar.showSnackbar("New key is active"); version++ }) { session.engine.changeKey(chatId, Enc1Key.generate()) }
+          runner.run(onDone = { reveal = true; snackbar.showSnackbar("New key is active"); version++ }) {
+            val fresh = Enc1Key.generate()
+            session.engine.changeKey(chatId, fresh)
+            session.flows.publishKeyId(chatId, fresh.keyId)
+          }
         }) { Text("Change key", color = lw.danger) }
       },
       dismissButton = { TextButton(onClick = { confirmNew = false }) { Text("Cancel") } },

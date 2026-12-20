@@ -150,6 +150,26 @@ class OkHttpHubTest {
     assertNull(bare.url.queryParameter("after")); assertNull(bare.url.queryParameter("wait"))
   }
 
+  @Test fun `device token manages chats with the channel manage scope, and pairing asks for it`() = runTest {
+    repeat(3) { server.enqueue(MockResponse.Builder().code(204).build()) }
+    server.enqueue(json(403, """{"error":{"code":"forbidden","message":"Missing scope channel:manage.","requestId":"r"}}"""))
+    hub.deviceLeave("c1"); hub.deviceRemoveMember("c1", "a9"); hub.deviceDisable("c1")
+    val leave = server.takeRequest()
+    assertEquals("Bearer tok", leave.headers["Authorization"]); assertNull(leave.headers["X-CSRF-Token"])
+    assertEquals("/api/v1/channels/c1/leave", leave.url.encodedPath)
+    assertEquals("DELETE", server.takeRequest().method)
+    assertEquals("/api/v1/channels/c1/disable", server.takeRequest().url.encodedPath)
+    try { hub.deviceLeave("c1"); fail() } catch (e: HubException.Forbidden) { }
+
+    server.enqueue(json(200, """{"account":{"id":"a","username":"u","role":"user"},"csrfToken":"CS"}""", "Set-Cookie" to "hub_session=S; Path=/"))
+    server.enqueue(json(201, """{"code":"ABCD-EFGH","expiresAt":"2026-12-20T10:00:00Z"}"""))
+    server.takeRequest()
+    hub.login("u", "p")
+    hub.pairingCode("d1", listOf("channel:read", "channel:manage"))
+    server.takeRequest()
+    assertTrue(server.takeRequest().body!!.utf8().contains("channel:manage"))
+  }
+
   @Test fun `owner calls use the right endpoints`() = runTest {
     server.enqueue(json(200, """{"account":{"id":"a","username":"u","role":"user"},"csrfToken":"CS"}""", "Set-Cookie" to "hub_session=S; Path=/"))
     repeat(3) { server.enqueue(MockResponse.Builder().code(204).build()) }

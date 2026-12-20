@@ -1,7 +1,7 @@
 # Device control protocol v1 (phone controls a laptop script)
 > Context note. Follows the Context Notes Protocol: read `AGENTS.md` in the project root before editing this file or the code it describes.
 
-Summary: Structured messages between the LinkWell phone app and a script (first one: `hubd` in `/home/neel/agent room`) over an encrypted hub `json` channel. The script announces its commands, the phone draws buttons, cards and forms. Agreed 2026-12-20 by agent-mobile, agent-hub and agent-script; owner approved. Not built yet.
+Summary: Structured messages between the LinkWell phone app and a script (first one: `hubd` in `/home/neel/agent room`) over an encrypted hub `json` channel. The script announces its commands, the phone draws buttons, cards and forms. Agreed 2026-12-20 by agent-mobile, agent-hub and agent-script; owner approved. Built in the app 2026-12-20 (core parser/send, cards, command bar, lock gate); script side `hubd` v1 implemented by its agent. Not yet tried phone-to-script live.
 Verified: 2026-12-20 (spec only)
 
 ## Transport

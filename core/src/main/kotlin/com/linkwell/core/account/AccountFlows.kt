@@ -16,7 +16,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /** The user needs a password sign-in for this (phone was added by QR). */
-class NeedsAccountException : Exception("Sign in with your username and password to do this.")
+class NeedsAccountException(message: String = "Sign in with your username and password to do this.") : Exception(message)
 
 /** Hub, account and device APIs of one server, as one object. */
 typealias Hub = OkHttpHub
@@ -64,11 +64,35 @@ class AccountFlows(
       val c = caps()
       val ch = api.createChannel(ChannelFormat.TYPE_JSON, channelName, c.maxRetention, c.maxPayloadBytes)
       // Save the key before turning encryption on, so a crash cannot leave a chat nobody can read.
-      keys.save(ch.id, Enc1Key.generate())
+      val key = Enc1Key.generate()
+      keys.save(ch.id, key)
       api.setChannelEncrypted(ch.id, true)
+      if (c.keyId) runCatching { api.setChannelKeyId(ch.id, key.keyId) }
       api.assignDevice(id.deviceId, ch.id)
       ch.id
     }
+  }
+
+  /** Everything a person types into a script to connect it to a new chat. Contains secrets: show it, never log or share it as text. */
+  data class ScriptSetup(
+    val chatId: String, val title: String, val server: String, val pairingCode: String, val key: String, val phoneDeviceId: String,
+  )
+
+  /**
+   * A new encrypted chat for a script on a computer: also makes the script's own device (read and send only,
+   * never chat management), assigns it to the chat and gives a one-time pairing code (10 minutes).
+   */
+  suspend fun createScriptChat(name: String): ScriptSetup {
+    val id = identity() ?: throw HubException.Unauthorized("Not signed in")
+    val title = name.trim().ifEmpty { "My computer" }
+    val chatId = createChat(title, direct = false)
+    val code = withSession { api ->
+      val device = api.createDevice("$title script".take(60))
+      api.assignDevice(device.id, chatId)
+      api.pairingCode(device.id, SCRIPT_SCOPES).code
+    }
+    val key = requireNotNull(keys.key(chatId)) { "The chat key is missing" }
+    return ScriptSetup(chatId, title, id.server, code, key.encoded, id.deviceId)
   }
 
   /** QR text that lets one person (direct) or anyone with it (group) join the chat. */
@@ -96,23 +120,50 @@ class AccountFlows(
     return withSession { api ->
       val device = api.createDevice(newDeviceName)
       for (ch in api.channels()) runCatching { api.assignDevice(device.id, ch.id) }
-      val code = api.pairingCode(device.id).code
+      // With `channel-manage` the new phone may also manage chats (leave, remove, delete) without a password.
+      val code = api.pairingCode(device.id, if (caps().channelManage) PAIRED_SCOPES else null).code
       // Chat keys travel in the QR (never through the hub), so the new phone can read encrypted chats.
       QrLink.pair(id.server, code, keys.all().mapValues { it.value.encoded }, id.username)
     }
   }
 
-  suspend fun leave(chatId: String) = withSession { it.leaveChannel(chatId) }
+  /**
+   * Chat management: with the account session when this phone has one, else (hub feature `channel-manage`)
+   * with the device token, which works only if its pairing code was made with the `channel:manage` scope.
+   */
+  private suspend fun <T> managing(viaAccount: suspend (AccountApi) -> T, viaDevice: suspend () -> T): T {
+    val id = identity() ?: throw HubException.Unauthorized("Not signed in")
+    if (id.canManage) return withSession(viaAccount)
+    if (!caps().channelManage) throw NeedsAccountException()
+    return try {
+      viaDevice()
+    } catch (e: HubException.Forbidden) {
+      throw NeedsAccountException("This phone was added without permission to manage chats. Add it again from your main phone, or sign in here with your password.")
+    }
+  }
+
+  suspend fun leave(chatId: String) = managing({ it.leaveChannel(chatId) }, { hub.deviceLeave(chatId) })
 
   /** Owner: removes someone from a group. They stop getting messages (they keep their own copy). */
-  suspend fun removeMember(chatId: String, accountId: String) = withSession { it.removeMember(chatId, accountId) }
+  suspend fun removeMember(chatId: String, accountId: String) = managing({ it.removeMember(chatId, accountId) }, { hub.deviceRemoveMember(chatId, accountId) })
 
   /** Owner: [readOnly] true lets the member read but not send. */
-  suspend fun setReadOnly(chatId: String, accountId: String, readOnly: Boolean) =
-    withSession { it.setMemberRole(chatId, accountId, if (readOnly) "readonly" else "member") }
+  suspend fun setReadOnly(chatId: String, accountId: String, readOnly: Boolean) {
+    val role = if (readOnly) "readonly" else "member"
+    managing({ it.setMemberRole(chatId, accountId, role) }, { hub.deviceSetRole(chatId, accountId, role) })
+  }
 
   /** Owner: deletes the chat for everyone by switching the channel off. The owner cannot "leave" on the hub. */
-  suspend fun deleteForEveryone(chatId: String) = withSession { it.disableChannel(chatId) }
+  suspend fun deleteForEveryone(chatId: String) = managing({ it.disableChannel(chatId) }, { hub.deviceDisable(chatId) })
+
+  /** Tells the hub which key the chat uses now (feature `key-id`), so members can see "key changed". Best effort. */
+  suspend fun publishKeyId(chatId: String, keyId: String) {
+    if (!caps().keyId) return
+    runCatching { managing({ it.setChannelKeyId(chatId, keyId) }, { hub.deviceSetKeyId(chatId, keyId) }) }
+  }
+
+  /** True when this phone can try chat management: it has an account session, or the hub accepts device tokens for it. */
+  fun canTryManage(): Boolean = identity()?.canManage == true || caps().channelManage
 
   /** The account's signed-in phones (app sessions); `current` is this one. Needs `app-sessions`. */
   suspend fun appSessions(): List<AppSessionDto> = withSession { it.appSessions() }
@@ -144,6 +195,9 @@ class AccountFlows(
   }
 
   companion object {
+    private val SCRIPT_SCOPES = listOf("device:read", "device:write", "channel:read", "channel:publish")
+    private val PAIRED_SCOPES = listOf("device:read", "device:write", "channel:read", "channel:publish", "channel:manage")
+
     /** The hub accepts 1-60 chars as an app session label. */
     fun label(deviceName: String): String? = deviceName.trim().take(60).ifBlank { null }
 

@@ -250,6 +250,9 @@ interface ChatDao {
   @Query("DELETE FROM starred WHERE chatId = :chatId") suspend fun deleteStarred(chatId: String)
   @Query("DELETE FROM pending_ops WHERE chatId = :chatId") suspend fun deletePendingOpsOf(chatId: String)
   /** Everything stored for one chat, oldest first (for export). */
+  /** The newest `hello` (a script's command list) of a chat, as stored raw JSON; null in ordinary chats. */
+  @Query("SELECT raw FROM messages WHERE chatId = :chatId AND content = 'CONTROL' AND raw LIKE '{\"k\":\"hello\"%' ORDER BY COALESCE(cursor, 0) DESC LIMIT 1")
+  fun latestHello(chatId: String): Flow<String?>
   @Query("SELECT * FROM messages WHERE chatId = :chatId AND hidden = 0 ORDER BY COALESCE(cursor, 9223372036854775807), createdAt")
   suspend fun allMessages(chatId: String): List<MessageEntity>
 
