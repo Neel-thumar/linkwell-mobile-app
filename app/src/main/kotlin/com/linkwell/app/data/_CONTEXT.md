@@ -10,7 +10,7 @@ Verified: 2026-12-20
 - Does: SharedPreferences "secure" whose values are AES-GCM encrypted with an Android Keystore key (`linkwell_secure_store`).
 - Careful: values cannot be read after an uninstall or on another phone; backups are off for this reason.
 ### [SecureRepos.kt](./SecureRepos.kt)
-- Does: `IdentityRepository` (load/save `Identity`: server, deviceId, deviceName, token, username, appToken, password), `SecureChatKeys` (core `ChatKeys`, entries `chatkey:<chatId>`).
+- Does: `IdentityRepository` (load/save `Identity`: server, deviceId, deviceName, token, username, appToken, password), `SecureChatKeys` (core `ChatKeys`, entries `chatkey:<chatId>` = newest key, `chatkeyold:<chatId>` = older keys joined by commas, so past messages stay readable after a key change).
 - Careful: saving an identity with an app token writes `password` as null, which deletes a stored password.
 ### [AvatarCache.kt](./AvatarCache.kt)
 - Does: profile photos by `<deviceId>-<avatarVersion>` in the cache dir + memory LRU; fetched via the session's DeviceApi. Used by `PeerAvatar`.

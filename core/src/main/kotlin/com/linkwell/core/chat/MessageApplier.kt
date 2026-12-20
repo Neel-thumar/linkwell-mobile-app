@@ -1,6 +1,7 @@
 package com.linkwell.core.chat
 
 import com.linkwell.core.crypto.Enc1Key
+import com.linkwell.core.crypto.KeyRing
 import com.linkwell.core.hub.MessageDto
 import com.linkwell.core.protocol.Decoded
 import com.linkwell.core.protocol.Envelope
@@ -22,7 +23,9 @@ class MessageApplier(private val store: ChatStore, private val media: MediaStore
     const val MAX_NAME = 80
   }
 
-  suspend fun apply(dto: MessageDto, myDeviceId: String, key: Enc1Key?) {
+  suspend fun apply(dto: MessageDto, myDeviceId: String, key: Enc1Key?) = apply(dto, myDeviceId, KeyRing.of(key))
+
+  suspend fun apply(dto: MessageDto, myDeviceId: String, ring: KeyRing) {
     if (store.message(dto.id) != null) return
     val fallbackName = store.deviceName(dto.senderDeviceId) ?: "Unknown device"
     val base = ChatMessage(
@@ -37,7 +40,7 @@ class MessageApplier(private val store: ChatStore, private val media: MediaStore
       replyTo = dto.replyTo,
       createdAt = dto.createdAt,
     )
-    when (val d = PayloadCodec.decode(dto.payload, key)) {
+    when (val d = PayloadCodec.decode(dto.payload, ring)) {
       is Decoded.Lw -> applyEnvelope(d.envelope, dto, base)
       is Decoded.Plain -> insert(base.copy(body = d.text))
       is Decoded.Locked -> insert(base.copy(content = Content.LOCKED, raw = dto.payload.toString()))
@@ -47,12 +50,14 @@ class MessageApplier(private val store: ChatStore, private val media: MediaStore
   }
 
   /** Re-reads LOCKED messages of a chat after its key arrived. */
-  suspend fun unlock(chatId: String, key: Enc1Key) {
+  suspend fun unlock(chatId: String, key: Enc1Key) = unlock(chatId, KeyRing.of(key))
+
+  suspend fun unlock(chatId: String, ring: KeyRing) {
     for (m in store.lockedMessages(chatId)) {
       val raw = m.raw ?: continue
       val payload = runCatching { com.linkwell.core.hub.HubJson.parseToJsonElement(raw) }.getOrNull() ?: continue
       val dto = MessageDto(m.serverId ?: continue, chatId, m.senderDeviceId, "", payload, m.createdAt, m.cursor?.toString() ?: "0", m.replyTo)
-      when (val d = PayloadCodec.decode(payload, key)) {
+      when (val d = PayloadCodec.decode(payload, ring)) {
         is Decoded.Lw -> if (d.envelope.kind == Envelope.Kind.MESSAGE) {
           insert(m.copy(content = Content.TEXT, body = d.envelope.body.orEmpty(), senderName = d.envelope.from ?: m.senderName, raw = null))
         } else {

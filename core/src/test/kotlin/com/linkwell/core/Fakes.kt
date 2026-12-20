@@ -70,8 +70,13 @@ class FakeStore : ChatStore {
 
 class FakeKeys : ChatKeys {
   val map = mutableMapOf<String, Enc1Key>()
+  private val older = mutableMapOf<String, List<Enc1Key>>()
   override suspend fun key(chatId: String) = map[chatId]
-  override suspend fun save(chatId: String, key: Enc1Key) { map[chatId] = key }
+  override suspend fun history(chatId: String) = (listOfNotNull(map[chatId]) + older[chatId].orEmpty()).distinctBy { it.keyId }
+  override suspend fun save(chatId: String, key: Enc1Key) {
+    older[chatId] = history(chatId).filter { it.keyId != key.keyId }
+    map[chatId] = key
+  }
   override suspend fun all() = map.toMap()
 }
 

@@ -46,6 +46,8 @@ import kotlinx.serialization.Serializable
 /** [focus]: local id of a message to scroll to and flash (from search or starred). */
 @Serializable data class ChatKey(val chatId: String, val focus: String? = null) : NavKey
 @Serializable data class ChatInfoKey(val chatId: String) : NavKey
+/** The chat's encryption key: show, copy, enter, change. */
+@Serializable data class ChatKeyKey(val chatId: String) : NavKey
 /** Starred messages of one chat, or of all chats when [chatId] is null. */
 @Serializable data class StarredKey(val chatId: String? = null) : NavKey
 @Serializable data object ArchivedKey : NavKey
@@ -146,6 +148,7 @@ fun AppNavigation() {
             while (backStack.size > 1) backStack.removeLastOrNull()
           })
         }
+        entry<ChatKeyKey> { k -> com.linkwell.app.ui.chat.ChatKeyScreen(k.chatId, back = { backStack.removeLastOrNull() }) }
         entry<StarredKey> { k -> StarredScreen(k.chatId, open = { backStack.add(it) }, back = { backStack.removeLastOrNull() }) }
         entry<ArchivedKey> { ChatListScreen(open = { backStack.add(it) }, archived = true, back = { backStack.removeLastOrNull() }) }
         entry<StorageKey> { StorageScreen(open = { backStack.add(it) }, back = { backStack.removeLastOrNull() }) }

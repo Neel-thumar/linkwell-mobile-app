@@ -6,6 +6,9 @@ Connects to: [core note](../../../../../../../_CONTEXT.md), [protocol](../protoc
 Verified: 2026-12-20
 
 ## Files
+### [KeyRing.kt](./KeyRing.kt)
+- Does: all keys of one chat, newest first. `current` encrypts; `forId(kid)` picks the decrypt key. Keys are only ever added.
+- Used by: [PayloadCodec](../protocol/PayloadCodec.kt), [MessageApplier](../chat/MessageApplier.kt), [ChatEngine](../chat/ChatEngine.kt) (`changeKey`).
 ### [Enc1.kt](./Enc1.kt)
 - Does: `Enc1Key` with `generate`, `parse` (base64url, 32 bytes), `keyId` (first 8 hex of SHA-256), `encrypt`/`decrypt` (AES-256-GCM, 12-byte IV, no AAD, base64url(iv+ct+tag)).
 - Careful: must stay byte-compatible with the hub's web chat; the test vector (bytes 00..1f, keyId 630dcd29) is in CodecTest.

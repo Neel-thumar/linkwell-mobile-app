@@ -157,11 +157,12 @@ fun ChatInfoScreen(chatId: String, open: (NavKey) -> Unit, back: () -> Unit, clo
           SettingRow(
             if (c.encrypted) "End-to-end encrypted" else "Not encrypted",
             when {
-              c.encrypted && !hasKey -> "This phone has no key for this chat. Scan its QR code again to read it."
-              c.encrypted -> "Messages are locked with a key shared only inside QR codes. The server can't read them."
+              c.encrypted && !hasKey -> "This phone has no key for this chat. Tap to enter it, or scan the chat's QR code."
+              c.encrypted -> "Locked with a key only members hold. Tap to see, copy, enter or change the key."
               else -> "Messages in this chat are readable by the server."
             },
             if (c.encrypted) LwIcons.Lock else LwIcons.Info,
+            onClick = if (c.encrypted) ({ open(com.linkwell.app.ChatKeyKey(chatId)) }) else null,
           )
         }
 

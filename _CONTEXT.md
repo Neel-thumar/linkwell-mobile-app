@@ -48,6 +48,7 @@ Hub bridge (local, outside this repo): read `/home/neel/commut/mobile-bridge/HUB
 - Agent rooms (chat with and control an AI agent, no account): [agent rooms](./_context/agent-rooms.md)
 - Photos, voice messages, files (encrypted relay): [files](./_context/files.md)
 - Build, sign and publish an APK; in-app updates: [releases](./_context/release.md)
+- Tester feedback: key change, leave/delete/remove, device-control protocol, hand-over to parent project: [friend feedback plan](./_context/friend-feedback-plan.md), wire format for script control: [device control protocol](./_context/device-control-protocol.md)
 
 ## Project rules
 - Build for the current hub; anything that depends on hub limits goes through `HubCapabilities` or `core/hub` so future hub upgrades are small changes.
@@ -88,6 +89,7 @@ Hub bridge (local, outside this repo): read `/home/neel/commut/mobile-bridge/HUB
 - 2026-12-18 On the emulator under memory pressure the Pixel Launcher and System UI show "isn't responding" dialogs. Disabling the launcher on the test AVD helped (`adb shell pm disable-user --user 0 com.google.android.apps.nexuslauncher`); launch the app with `adb shell am start -n com.linkwell.app.debug/com.linkwell.app.MainActivity`.
 
 ## Now
+- 2026-12-20 Owner APPROVED the plan; hub and script agents agreed in a shared local room (decisions in the note). Script bridge: `/home/neel/agent room/mobile-bridge/`. Hub agent writes R-5..R-7 (channel:manage, key id, stable device). Script agent waits for the owner's direct go. Phase 1 (app) starting: [friend feedback plan](./_context/friend-feedback-plan.md). Next: owner approves, then Phase 1 (A1-A6) starting with the key screen and rotation.
 - 2026-12-20 v1.1.0 built and released in this repo (tag v1.1.0, GitHub release with APKs and NOTES.md): everything since 1.0.0 plus in-app updates. Checked on the owner's phone (Dev app only): update check, notes, strip, download + SHA-256 + verification. Voice message and camera photo tried by the owner and verified intact on the receiving side.
 - 2026-12-20 hub did R-4 (public release `android-v1.1.0` live with our notes and matching digest; the website card follows the hub's next site deploy) and R-3 (`/.well-known/assetlinks.json` live for `com.linkwell.app`, fingerprint AA:C5:…:62:7F): agent-room phone links open the app once 1.1.0 is installed.
 - The real end-to-end install of an update (release app updating itself) can first happen from 1.1.0 to the next version; 1.0.0 → 1.1.0 is manual.

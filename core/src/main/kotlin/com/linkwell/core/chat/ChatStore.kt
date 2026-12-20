@@ -36,7 +36,11 @@ interface ChatStore {
 
 /** Encryption keys per chat. The app keeps them encrypted with the Android Keystore. */
 interface ChatKeys {
+  /** The newest key: used to encrypt. */
   suspend fun key(chatId: String): Enc1Key?
+  /** Every key this chat has had, newest first (includes [key]). Needed to read older messages. */
+  suspend fun history(chatId: String): List<Enc1Key> = listOfNotNull(key(chatId))
+  /** Makes [key] the newest key. Older keys stay in [history]. */
   suspend fun save(chatId: String, key: Enc1Key)
   suspend fun all(): Map<String, Enc1Key>
 }

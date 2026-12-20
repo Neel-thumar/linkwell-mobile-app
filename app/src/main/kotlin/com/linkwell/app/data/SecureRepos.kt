@@ -34,11 +34,21 @@ class IdentityRepository(private val secure: SecureStore) {
 /** Chat encryption keys, one secure entry per chat. */
 class SecureChatKeys(private val secure: SecureStore) : ChatKeys {
   override suspend fun key(chatId: String): Enc1Key? = secure.get(PREFIX + chatId)?.let(Enc1Key::parse)
-  override suspend fun save(chatId: String, key: Enc1Key) = secure.put(PREFIX + chatId, key.encoded)
+  override suspend fun history(chatId: String): List<Enc1Key> {
+    val old = secure.get(OLD + chatId)?.split(',')?.mapNotNull { Enc1Key.parse(it) }.orEmpty()
+    return (listOfNotNull(key(chatId)) + old).distinctBy { it.keyId }
+  }
+  override suspend fun save(chatId: String, key: Enc1Key) {
+    val before = history(chatId)
+    if (before.firstOrNull()?.keyId == key.keyId) return
+    // The new key becomes current; every earlier key moves to the history so old messages stay readable.
+    secure.put(OLD + chatId, before.filter { it.keyId != key.keyId }.joinToString(",") { it.encoded }.ifEmpty { null })
+    secure.put(PREFIX + chatId, key.encoded)
+  }
   override suspend fun all(): Map<String, Enc1Key> =
     secure.keys(PREFIX).mapNotNull { k -> secure.get(k)?.let(Enc1Key::parse)?.let { k.removePrefix(PREFIX) to it } }.toMap()
 
-  private companion object { const val PREFIX = "chatkey:" }
+  private companion object { const val PREFIX = "chatkey:"; const val OLD = "chatkeyold:" }
 }
 
 /** Agent room tokens (`lwa_`), one secure entry per room. */

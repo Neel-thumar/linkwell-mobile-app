@@ -12,7 +12,7 @@ Verified: 2026-12-20
 ### [Attachment.kt](./Attachment.kt)
 - Does: `Attachment` (+ `AttState` UPLOADING/REMOTE/DOWNLOADING/READY/EXPIRED/FAILED, `preview`), `MediaStore` (file bytes on the phone), `FileMeta`. See [files](../../../../../../../../_context/files.md).
 ### [ChatStore.kt](./ChatStore.kt)
-- Does: `ChatStore` (storage the engine needs, incl. `otherSenderName` for direct-chat titles) and `ChatKeys` (per-chat enc1 keys).
+- Does: `ChatStore` (storage the engine needs, incl. `otherSenderName` for direct-chat titles) and `ChatKeys` (per-chat enc1 keys: `key` = newest, `history` = all, newest first; `save` makes a key the newest and keeps older ones). `ChatEngine.changeKey` saves a new or pasted key and unlocks locked messages.
 - Used by: implemented in app by [RoomChatStore](../../../../../../../../app/src/main/kotlin/com/linkwell/app/data/db/RoomChatStore.kt) and [SecureChatKeys](../../../../../../../../app/src/main/kotlin/com/linkwell/app/data/SecureRepos.kt); test fakes in Fakes.kt.
 ### [MessageApplier.kt](./MessageApplier.kt)
 - Does: hub message to local state; same-device rule for edit/del; pending ops; `name` op → SYSTEM row + chat `sharedName` (highest cursor wins, any member may rename); `unlock` re-reads LOCKED messages when a key arrives.

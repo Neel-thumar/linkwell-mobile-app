@@ -1,6 +1,7 @@
 package com.linkwell.core
 
 import com.linkwell.core.crypto.Enc1Key
+import com.linkwell.core.crypto.KeyRing
 import com.linkwell.core.hub.HubJson
 import com.linkwell.core.links.QrLink
 import com.linkwell.core.protocol.ChannelFormat
@@ -70,5 +71,20 @@ class CodecTest {
     assertEquals("WXYZ-1234", (QrLink.parse("https://hub.example/linkwell-chat#pair=WXYZ-1234") as QrLink.Pair).code)
     assertNull(QrLink.parse("https://example.com/whatever"))
     assertNull(QrLink.parse("not a link"))
+  }
+
+  @Test fun `key ring reads messages from before a key change`() {
+    val old = Enc1Key.generate()
+    val new = Enc1Key.generate()
+    val format = ChannelFormat("json", true)
+    val first = PayloadCodec.encode(Envelope(kind = "msg", body = "old"), format, old)
+    val second = PayloadCodec.encode(Envelope(kind = "msg", body = "new"), format, new)
+    val ring = KeyRing(listOf(new, old)) // newest first
+    assertEquals("old", ((PayloadCodec.decode(first, ring)) as Decoded.Lw).envelope.body)
+    assertEquals("new", ((PayloadCodec.decode(second, ring)) as Decoded.Lw).envelope.body)
+    assertEquals(new, ring.current)
+    // A member who only has the old key cannot read the new message, and says which key is missing.
+    assertEquals(Decoded.Locked(new.keyId), PayloadCodec.decode(second, KeyRing.of(old)))
+    assertTrue(PayloadCodec.decode(first, Enc1Key.generate()) is Decoded.Locked)
   }
 }

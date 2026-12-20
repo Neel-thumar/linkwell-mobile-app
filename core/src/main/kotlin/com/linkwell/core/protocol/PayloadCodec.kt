@@ -1,6 +1,7 @@
 package com.linkwell.core.protocol
 
 import com.linkwell.core.crypto.Enc1Key
+import com.linkwell.core.crypto.KeyRing
 import com.linkwell.core.hub.HubJson
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -57,15 +58,19 @@ object PayloadCodec {
     return HubJson.encodeToJsonElement(Envelope.serializer(), withFallback)
   }
 
-  fun decode(payload: JsonElement, key: Enc1Key?): Decoded {
+  fun decode(payload: JsonElement, key: Enc1Key?): Decoded = decode(payload, KeyRing.of(key))
+
+  /** Decodes with every key the chat has had; the message's `kid` picks the key. */
+  fun decode(payload: JsonElement, ring: KeyRing): Decoded {
     val obj = payload as? JsonObject ?: return Decoded.Other(payload.toString())
     val enc = obj["enc"].str()
     if (enc != null) {
       val kid = obj["kid"].str()
       val ct = obj["ct"].str()
-      if (enc != "1" || ct == null || key == null || kid != key.keyId) return Decoded.Locked(kid)
+      val key = ring.forId(kid)
+      if (enc != "1" || ct == null || key == null) return Decoded.Locked(kid)
       val plain = key.decrypt(ct) ?: return Decoded.Locked(kid)
-      return runCatching { decode(HubJson.parseToJsonElement(plain), null) }.getOrElse { Decoded.Plain(plain) }
+      return runCatching { decode(HubJson.parseToJsonElement(plain), KeyRing.EMPTY) }.getOrElse { Decoded.Plain(plain) }
     }
     val version = (obj["lw"] as? JsonPrimitive)?.intOrNull
     if (version != null) {
@@ -77,7 +82,8 @@ object PayloadCodec {
     if (text.startsWith("enc1.")) {
       val parts = text.split('.', limit = 3)
       val kid = parts.getOrNull(1)
-      if (parts.size < 3 || key == null || kid != key.keyId) return Decoded.Locked(kid)
+      val key = ring.forId(kid)
+      if (parts.size < 3 || key == null) return Decoded.Locked(kid)
       return key.decrypt(parts[2])?.let { Decoded.Plain(it) } ?: Decoded.Locked(kid)
     }
     return Decoded.Plain(text)

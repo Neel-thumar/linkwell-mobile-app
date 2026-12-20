@@ -1,5 +1,6 @@
 package com.linkwell.core.chat
 
+import com.linkwell.core.crypto.Enc1Key
 import com.linkwell.core.crypto.FileCrypto
 import com.linkwell.core.hub.ChangesResponse
 import com.linkwell.core.hub.FileTransfer
@@ -237,12 +238,12 @@ class ChatEngine(
 
   private suspend fun syncLocked(chatId: String): Int = lock(chatId).withLock {
     val chat = store.chat(chatId) ?: return 0
-    val key = keys.key(chatId)
+    val ring = ring(chatId)
     var count = 0
     if (chat.syncCursor == null) {
       val page = api.messages(chatId, limit = caps.pageSize, peek = true)
       store.saveDeviceNames(page.devices.associate { it.id to it.name })
-      page.messages.asReversed().forEach { applier.apply(it, me().deviceId, key) }
+      page.messages.asReversed().forEach { applier.apply(it, me().deviceId, ring) }
       count = page.messages.size
       val newest = page.messages.maxOfOrNull { it.cursor.toLong() } ?: 0
       // Re-read: applying the page may have changed the chat (a group rename).
@@ -258,7 +259,7 @@ class ChatEngine(
     while (true) {
       val page = api.messages(chatId, limit = caps.pageSize, after = cursor, peek = true)
       store.saveDeviceNames(page.devices.associate { it.id to it.name })
-      page.messages.forEach { applier.apply(it, me().deviceId, key) }
+      page.messages.forEach { applier.apply(it, me().deviceId, ring) }
       count += page.messages.size
       othersRead = othersRead(page.readers, othersRead)
       page.messages.lastOrNull()?.let { cursor = it.cursor }
@@ -274,7 +275,7 @@ class ChatEngine(
     val before = chat.olderCursor ?: return false
     val page = api.messages(chatId, limit = caps.pageSize, before = before, peek = true)
     store.saveDeviceNames(page.devices.associate { it.id to it.name })
-    page.messages.asReversed().forEach { applier.apply(it, me().deviceId, keys.key(chatId)) }
+    page.messages.asReversed().forEach { applier.apply(it, me().deviceId, ring(chatId)) }
     store.upsertChat((store.chat(chatId) ?: chat).copy(olderCursor = page.nextCursor))
     page.nextCursor != null
   }
@@ -344,7 +345,7 @@ class ChatEngine(
     lock(chatId).withLock {
       val e = Envelope(kind = Envelope.Kind.RENAME, body = name, from = me().displayName)
       val sent = api.publish(chatId, PayloadCodec.encode(e, chat.format, keys.key(chatId)))
-      applier.apply(sent, me().deviceId, keys.key(chatId))
+      applier.apply(sent, me().deviceId, ring(chatId))
     }
   }
 
@@ -482,8 +483,20 @@ class ChatEngine(
 
   /** After a chat key arrives (QR scan), opens the messages that were locked. */
   suspend fun unlock(chatId: String) {
-    val key = keys.key(chatId) ?: return
-    lock(chatId).withLock { applier.unlock(chatId, key) }
+    val ring = ring(chatId)
+    if (ring.current == null) return
+    lock(chatId).withLock { applier.unlock(chatId, ring) }
+  }
+
+  private suspend fun ring(chatId: String) = com.linkwell.core.crypto.KeyRing(keys.history(chatId))
+
+  /**
+   * Makes [key] this chat's key (a new one, or one pasted/scanned) and opens messages it can read.
+   * Older keys are kept so past messages stay readable. Other members and scripts need the same key.
+   */
+  suspend fun changeKey(chatId: String, key: Enc1Key) {
+    keys.save(chatId, key)
+    unlock(chatId)
   }
 
   private fun othersRead(readers: List<com.linkwell.core.hub.ReaderDto>, current: Long): Long =
