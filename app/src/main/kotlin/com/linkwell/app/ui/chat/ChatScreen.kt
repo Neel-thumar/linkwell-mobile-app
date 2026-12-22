@@ -220,17 +220,22 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
     VoicePlayer.stop()
     runCatching { recorder.start(); recording = true }.onFailure { e -> scope.launch { snackbar.showSnackbar(friendlyError(e)) } }
   }
-  val askMicForCall = androidx.activity.compose.rememberLauncherForActivityResult(
-    androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
-  ) { granted ->
-    if (granted) chat?.let { session.calls.start(it.id, it.title) }
-    else scope.launch { snackbar.showSnackbar("LinkWell needs the microphone for calls.") }
-  }
-  fun startCall() {
-    val granted = androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) ==
+  var pendingCallVideo by remember { mutableStateOf(false) }
+  fun placeCall(video: Boolean) { chat?.let { session.calls.start(it.id, prefs?.customName ?: it.title, video) } }
+  val askForCall = androidx.activity.compose.rememberLauncherForActivityResult(
+    androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions(),
+  ) { result ->
+    val micOk = androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) ==
       android.content.pm.PackageManager.PERMISSION_GRANTED
-    if (!granted) { askMicForCall.launch(android.Manifest.permission.RECORD_AUDIO); return }
-    chat?.let { session.calls.start(it.id, prefs?.customName ?: it.title) }
+    if (!micOk) { scope.launch { snackbar.showSnackbar("LinkWell needs the microphone for calls.") }; return@rememberLauncherForActivityResult }
+    placeCall(pendingCallVideo)
+    // Video without camera permission: the call still goes, with my camera off.
+    if (pendingCallVideo && result[android.Manifest.permission.CAMERA] == false) session.calls.setCameraOn(false)
+  }
+  fun startCall(video: Boolean) {
+    val missing = with(com.linkwell.app.ui.calls.CallPermissions) { context.missing(video) }
+    if (missing.isNotEmpty()) { pendingCallVideo = video; askForCall.launch(missing); return }
+    placeCall(video)
   }
   fun stopRecording(send: Boolean) {
     recording = false
@@ -395,7 +400,10 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
           }
           // Calls: two-person chats on hubs with `calls`; the other phone must have the app open.
           if (session.caps.calls && c?.direct == true && !c.gone && !c.readOnly && !waiting) {
-            IconButton(onClick = { startCall() }, modifier = Modifier.testTag("call")) { Icon(LwIcons.Call, "Voice call") }
+            if (session.caps.videoCalls) {
+              IconButton(onClick = { startCall(video = true) }, modifier = Modifier.testTag("video-call")) { Icon(LwIcons.Videocam, "Video call") }
+            }
+            IconButton(onClick = { startCall(video = false) }, modifier = Modifier.testTag("call")) { Icon(LwIcons.Call, "Voice call") }
           }
           IconButton(onClick = { searching = true }) { Icon(LwIcons.Search, "Search in chat") }
           Box {

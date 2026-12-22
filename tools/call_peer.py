@@ -2,7 +2,7 @@
 """Stand-in for the other phone in a voice call, signalling only (no audio, no WebRTC).
 
 Uses the device of a tools/peer.py user (.local/peer-<user>.json) against the local hub.
-  tools/call_peer.py --user bob_test ring <chatId>     # call the phone; sends a fake offer; prints what the phone does
+  tools/call_peer.py --user bob_test ring <chatId> [--video]   # call the phone (video: hub feature `video-calls`); sends a fake offer
   tools/call_peer.py --user bob_test answer [seconds]  # be call-ready, wait for the phone to call, accept, print its offer/ICE, send a fake answer
 The phone should then show the ring / "Calling…" screens, and fail the connection (the SDP is fake).
 Real audio needs two real devices.
@@ -41,11 +41,12 @@ def main():
     ap.add_argument("--user", required=True)
     ap.add_argument("mode", choices=["ring", "answer"])
     ap.add_argument("arg", nargs="?")
+    ap.add_argument("--video", action="store_true")
     a = ap.parse_args()
     token = json.load(open(os.path.join(ROOT, ".local", f"peer-{a.user}.json")))["token"]
     if a.mode == "ring":
-        c = req(token, "POST", f"/channels/{a.arg}/calls")
-        print("started", c["id"], c["status"])
+        c = req(token, "POST", f"/channels/{a.arg}/calls", {"media": "video"} if a.video else None)
+        print("started", c["id"], c["status"], c.get("media"))
         req(token, "POST", f"/calls/{c['id']}/signals", {"type": "offer", "data": "v=0 fake offer"})
         watch(token, c["id"], 60)
     else:
@@ -62,7 +63,7 @@ def main():
                     s = req(token, "GET", f"/calls/{inc['id']}/signals?after={after}&wait=5")
                     after = s["cursor"]
                     for x in s["signals"]:
-                        print("signal", x["type"], x["data"][:90].replace("\n", " | "))
+                        print("signal", x["type"], len(x["data"]), "bytes", "| m=video" if "m=video" in x["data"] else "", x["data"][:60].replace("\n", " | "))
                         if x["type"] == "offer":
                             req(token, "POST", f"/calls/{inc['id']}/signals", {"type": "answer", "data": "v=0 fake answer"})
                     if s["call"]["status"] == "ended":

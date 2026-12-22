@@ -186,6 +186,27 @@ class OkHttpHubTest {
     assertEquals("POST", off.method); assertEquals("/api/v1/channels/c1/disable", off.url.encodedPath)
     assertEquals("CS", off.headers["X-CSRF-Token"])
   }
+
+  @Test fun `audio call start has no body, video call start sends media video`() = runTest {
+    val view = """{"id":"c1","channelId":"ch","status":"ringing","role":"caller","peer":{"deviceId":"d2","name":"B"},"media":"video"}"""
+    server.enqueue(json(201, view)); server.enqueue(json(201, view))
+    hub.startCall("ch")
+    val audio = server.takeRequest()
+    assertEquals(0L, audio.bodySize)
+    assertNull(audio.headers["Content-Type"])
+    assertEquals("video", hub.startCall("ch", video = true).media)
+    val video = server.takeRequest()
+    assertEquals("""{"media":"video"}""", video.body!!.utf8())
+    assertTrue(video.headers["Content-Type"]!!.startsWith("application/json"))
+  }
+
+  @Test fun `capabilities read video calls and the signal limit`() = runTest {
+    server.enqueue(json(200, """{"apiVersion":1,"features":["calls","video-calls"],"liveWebSocket":false,"calls":{"stunServers":["stun:x"],"ringSeconds":30,"setupSeconds":90,"signalMaxBytes":32768},"limits":{}}"""))
+    val caps = HubCapabilities.from(hub.capabilities())
+    assertTrue(caps.videoCalls)
+    assertEquals(32768, caps.callSignalMaxBytes)
+    assertFalse(HubCapabilities.CURRENT.copy(features = setOf("video-calls")).videoCalls)
+  }
 }
 
 private object HubJsonCaps {

@@ -238,7 +238,9 @@ class OkHttpHub(
   override suspend fun signOutDevice() = callUnit(post("devices/me/sign-out", null).bearer())
 
   // ---- calls ----
-  override suspend fun startCall(channelId: String): CallDto = call(post("channels/$channelId/calls", null).bearer())
+  // Audio keeps the body-less POST (works on every hub); video sends JSON (never an empty JSON body).
+  override suspend fun startCall(channelId: String, video: Boolean): CallDto =
+    call(post("channels/$channelId/calls", if (video) obj { put("media", "video") } else null).bearer())
   override suspend fun call(callId: String): CallDto = call(get("calls/$callId").bearer())
   override suspend fun acceptCall(callId: String): CallDto = call(post("calls/$callId/accept", null).bearer())
   override suspend fun endCall(callId: String): CallDto = call(post("calls/$callId/end", null).bearer())

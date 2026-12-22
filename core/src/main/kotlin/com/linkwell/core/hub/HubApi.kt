@@ -92,8 +92,8 @@ interface DeviceApi {
 
 /** Voice-call set-up with the device token (feature `calls`). Audio never goes through the hub. */
 interface CallApi {
-  /** 201 ringing. 409 `offline` (nobody there with the app open) or `busy`; 409 also when the chat is not two people. */
-  suspend fun startCall(channelId: String): CallDto
+  /** 201 ringing ([video] needs feature `video-calls`). 409 `offline` (nobody there with the app open) or `busy`; 409 also when the chat is not two people. */
+  suspend fun startCall(channelId: String, video: Boolean = false): CallDto
   suspend fun call(callId: String): CallDto
   /** Callee only. */
   suspend fun acceptCall(callId: String): CallDto

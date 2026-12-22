@@ -19,7 +19,7 @@ Verified: 2026-12-20
 ### [QrEncode.java](./QrEncode.java)
 - Does: writes text as a QR PNG to show on the laptop screen for a real phone to scan (`java -cp <zxing jar> tools/QrEncode.java "<text>" out.png`). `peer.py create direct` prints a join QR text for it.
 ### [call_peer.py](./call_peer.py)
-- Does: stand-in for the other phone in a voice call, signalling only (no audio): `ring <chatId>` calls the phone, `answer [s]` waits for the phone's call, accepts and prints its offer/ICE. Uses a `peer.py` user's device token. See [calls](../_context/calls.md), [dev and testing](../_context/dev-and-testing.md).
+- Does: stand-in for the other phone in a voice call, signalling only (no audio): `ring <chatId> [--video]` calls the phone, `answer [s]` waits for the phone's call, accepts and prints its offer/ICE. Uses a `peer.py` user's device token. See [calls](../_context/calls.md), [dev and testing](../_context/dev-and-testing.md).
 ### [control_peer.py](./control_peer.py)
 - Does: a stand-in for a laptop script, only to test the app's device-control UI (not the owner's real script, which they edit freely). Pairs with the code from the app's "My computer or script" setup screen, speaks control protocol v1 over the encrypted json channel: `hello` with caps and menu, replies, `form` when a required arg is missing, `confirm` with `cmdHash` and single-use `tap`, long output, a 5-step `job` with progress, `sh` (needsAuth) and `wipe` (danger).
 - How: `tools/control_peer.py --code ABCD-EFGH --key <key> --phone <phone device id>`; prints every message it gets and sends. Writes `.local/control-peer.json` (git-ignored token). Needs `cryptography`.

@@ -77,7 +77,8 @@ class AppContainer(context: Context) {
   /** Hub for starting agent rooms: the signed-in server, else the default. */
   fun agentHub(): String = _session.value?.identity?.server ?: BuildConfig.DEFAULT_HUB_URL.trimEnd('/')
   private val appContext = context.applicationContext
-  private val peerLinks = com.linkwell.app.calls.WebRtcLinkFactory(context)
+  /** WebRTC for calls; the call screen reads its current link to draw video. */
+  val peerLinks = com.linkwell.app.calls.WebRtcLinkFactory(context)
 
   /** Text shared into LinkWell from another app, waiting for the user to pick a chat. */
   val pendingShare = MutableStateFlow<String?>(null)

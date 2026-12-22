@@ -39,7 +39,21 @@ class CallController(private val context: Context, private val container: AppCon
   private val _speaker = MutableStateFlow(false)
   val speaker: StateFlow<Boolean> = _speaker.asStateFlow()
 
+  /** True while the camera is off only because the app left the screen (turned back on when it returns). */
+  private var cameraPausedByBackground = false
+
   fun install() {
+    // Video calls: the camera pauses while LinkWell is not on screen (no camera foreground service needed).
+    androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
+      override fun onStop(owner: androidx.lifecycle.LifecycleOwner) {
+        val calls = container.session.value?.calls ?: return
+        if (isVideo(calls.state.value) && calls.cameraOn.value) { calls.setCameraOn(false); cameraPausedByBackground = true }
+      }
+      override fun onStart(owner: androidx.lifecycle.LifecycleOwner) {
+        val calls = container.session.value?.calls ?: return
+        if (cameraPausedByBackground) { cameraPausedByBackground = false; if (isVideo(calls.state.value)) calls.setCameraOn(true) }
+      }
+    })
     scope.launch {
       container.session.collectLatest { s ->
         if (s == null) { settle(CallState.Idle); return@collectLatest }
@@ -66,11 +80,19 @@ class CallController(private val context: Context, private val container: AppCon
     if (state is CallState.Outgoing) startRingback() else stopRingback()
     when (state) {
       is CallState.Outgoing, is CallState.Connecting, is CallState.Connected -> {
-        if (!inCallAudio) enterCallAudio()
+        if (!inCallAudio) { enterCallAudio(); if (isVideo(state)) setSpeaker(true) } // video calls are held away from the ear
         CallService.start(context, peerName(state))
       }
-      else -> if (inCallAudio) { leaveCallAudio(); CallService.stop(context) }
+      else -> { cameraPausedByBackground = false; if (inCallAudio) { leaveCallAudio(); CallService.stop(context) } }
     }
+  }
+
+  private fun isVideo(s: CallState) = when (s) {
+    is CallState.Outgoing -> s.video
+    is CallState.Connecting -> s.video
+    is CallState.Connected -> s.video
+    is CallState.Incoming -> s.call.video
+    else -> false
   }
 
   private fun peerName(s: CallState) = when (s) {

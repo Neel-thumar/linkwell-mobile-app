@@ -36,7 +36,8 @@ private class FakeCallApi : CallApi {
 
   fun push(type: String, data: String) { pending += CallSignalDto(++seq, type, data) }
 
-  override suspend fun startCall(channelId: String): CallDto { log += "start"; startError?.let { throw it }; return view() }
+  var lastVideo = false
+  override suspend fun startCall(channelId: String, video: Boolean): CallDto { log += "start"; lastVideo = video; startError?.let { throw it }; return view() }
   override suspend fun call(callId: String): CallDto = view("callee")
   override suspend fun acceptCall(callId: String): CallDto { log += "accept"; status = "accepted"; return view("callee") }
   override suspend fun endCall(callId: String): CallDto { log += "end"; status = "ended"; return view() }
@@ -60,11 +61,16 @@ private class FakeLink : PeerLink {
   var hungUp = false
   var closed = false
   var mutedNow = false
+  var video = false
+  var camera = true
+  var flips = 0
   override suspend fun createOffer() = "OFFER"
   override suspend fun acceptOffer(offer: String) = "ANSWER($offer)"
   override suspend fun applyAnswer(answer: String) { answerApplied = answer }
   override suspend fun addRemoteIce(candidate: String) { remoteIce += candidate }
   override fun setMuted(muted: Boolean) { mutedNow = muted }
+  override fun setCameraOn(on: Boolean) { camera = on }
+  override fun switchCamera() { flips++ }
   override fun sendHangup() { hungUp = true }
   override fun close() { closed = true }
 }
@@ -72,7 +78,7 @@ private class FakeLink : PeerLink {
 @OptIn(ExperimentalCoroutinesApi::class)
 class CallEngineTest {
   private fun TestScope.engine(api: FakeCallApi, link: FakeLink) =
-    CallEngine(api, { _, events -> link.also { it.events = events } }, { listOf("stun:x") }, { 90_000 }, backgroundScope, { testScheduler.currentTime })
+    CallEngine(api, { _, video, events -> link.also { it.events = events; it.video = video } }, { listOf("stun:x") }, { 90_000 }, backgroundScope, { testScheduler.currentTime })
 
   private val incoming = IncomingCallDto("c1", "ch1", CallPeerDto("d2", "Bob"), 30)
 
@@ -196,5 +202,48 @@ class CallEngineTest {
     e.start("ch1", "Bob"); runCurrent()
     e.setMuted(true)
     assertTrue(link.mutedNow); assertTrue(e.muted.value)
+  }
+
+  @Test fun `video call asks the hub for video and builds a video link`() = runTest {
+    val api = FakeCallApi(); val link = FakeLink(); val e = engine(api, link)
+    e.start("ch1", "Bob", video = true); runCurrent()
+    assertTrue(api.lastVideo); assertTrue(link.video)
+    assertEquals(CallState.Outgoing("ch1", "Bob", video = true), e.state.value)
+    e.setCameraOn(false); e.switchCamera()
+    assertFalse(link.camera); assertEquals(1, link.flips); assertFalse(e.cameraOn.value)
+    link.events.onRemoteCamera(false)
+    assertFalse(e.remoteCameraOn.value)
+    link.events.onConnected(); runCurrent()
+    assertEquals(true, (e.state.value as CallState.Connected).video)
+  }
+
+  @Test fun `incoming video call answers with a video link`() = runTest {
+    val api = FakeCallApi(); val link = FakeLink(); val e = engine(api, link)
+    e.onIncoming(incoming.copy(media = "video"))
+    assertTrue((e.state.value as CallState.Incoming).call.video)
+    e.accept(); runCurrent()
+    assertTrue(link.video)
+    assertEquals(CallState.Connecting("ch1", "Bob", video = true), e.state.value)
+  }
+
+  @Test fun `audio call keeps an audio-only link`() = runTest {
+    val api = FakeCallApi(); val link = FakeLink(); val e = engine(api, link)
+    e.start("ch1", "Bob"); runCurrent()
+    assertFalse(api.lastVideo); assertFalse(link.video)
+  }
+
+  @Test fun `camera turned off before the link exists reaches the link`() = runTest {
+    val api = FakeCallApi(); val link = FakeLink(); val e = engine(api, link)
+    e.onIncoming(incoming.copy(media = "video"))
+    e.accept(); e.setCameraOn(false); runCurrent()
+    assertFalse(link.camera)
+  }
+
+  @Test fun `failed set-up tells the hub so the other phone stops waiting`() = runTest {
+    val api = FakeCallApi(); val link = FakeLink(); val e = engine(api, link)
+    e.start("ch1", "Bob"); runCurrent()
+    link.events.onFailed(); runCurrent()
+    assertTrue("end" in api.log)
+    assertEquals(CallEnd.FAILED, (e.state.value as CallState.Ended).why)
   }
 }

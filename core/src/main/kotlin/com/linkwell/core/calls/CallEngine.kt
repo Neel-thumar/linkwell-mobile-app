@@ -21,14 +21,14 @@ import kotlinx.coroutines.launch
 sealed interface CallState {
   data object Idle : CallState
   /** I called; the other phone is ringing. */
-  data class Outgoing(val chatId: String, val peerName: String) : CallState
+  data class Outgoing(val chatId: String, val peerName: String, val video: Boolean = false) : CallState
   /** A call is ringing here; answer with [CallEngine.accept] or [CallEngine.decline]. */
   data class Incoming(val call: IncomingCallDto) : CallState
   /** Answered; the phones are finding each other. */
-  data class Connecting(val chatId: String, val peerName: String) : CallState
-  data class Connected(val chatId: String, val peerName: String, val sinceMs: Long) : CallState
+  data class Connecting(val chatId: String, val peerName: String, val video: Boolean = false) : CallState
+  data class Connected(val chatId: String, val peerName: String, val sinceMs: Long, val video: Boolean = false) : CallState
   /** Shown for a moment after a call ends, with the reason. */
-  data class Ended(val chatId: String, val peerName: String, val why: CallEnd) : CallState
+  data class Ended(val chatId: String, val peerName: String, val why: CallEnd, val video: Boolean = false) : CallState
 }
 
 enum class CallEnd {
@@ -62,6 +62,10 @@ interface PeerLink {
   suspend fun applyAnswer(answer: String)
   suspend fun addRemoteIce(candidate: String)
   fun setMuted(muted: Boolean)
+  /** Video calls: camera on/off (the link tells the other side, so it shows the avatar instead of a frozen frame). */
+  fun setCameraOn(on: Boolean) {}
+  /** Video calls: front ↔ back camera. */
+  fun switchCamera() {}
   /** Tells the other side over the audio connection itself (the hub is not used after set-up). */
   fun sendHangup()
   fun close()
@@ -75,10 +79,13 @@ interface PeerEvents {
   /** Could not connect, or the connection broke for good. */
   fun onFailed()
   fun onRemoteHangup()
+  /** Video calls: the other side turned its camera on or off. */
+  fun onRemoteCamera(on: Boolean) {}
 }
 
 fun interface PeerLinkFactory {
-  fun create(stunServers: List<String>, events: PeerEvents): PeerLink
+  /** [video]: add a camera track (and receive video); audio-only otherwise. */
+  fun create(stunServers: List<String>, video: Boolean, events: PeerEvents): PeerLink
 }
 
 /**
@@ -103,6 +110,13 @@ class CallEngine(
   private val _muted = MutableStateFlow(false)
   val muted: StateFlow<Boolean> = _muted.asStateFlow()
 
+  private val _cameraOn = MutableStateFlow(true)
+  /** Video calls: my camera is sending. */
+  val cameraOn: StateFlow<Boolean> = _cameraOn.asStateFlow()
+  private val _remoteCameraOn = MutableStateFlow(true)
+  /** Video calls: the other side's camera is sending. */
+  val remoteCameraOn: StateFlow<Boolean> = _remoteCameraOn.asStateFlow()
+
   private sealed interface Ev {
     data class LocalIce(val c: String) : Ev
     data class Signal(val s: CallSignalDto) : Ev
@@ -116,7 +130,7 @@ class CallEngine(
     data object TimedOut : Ev
   }
 
-  private inner class Active(val chatId: String, val peerName: String, val outgoing: Boolean) : PeerEvents {
+  private inner class Active(val chatId: String, val peerName: String, val outgoing: Boolean, val video: Boolean) : PeerEvents {
     @Volatile var callId: String? = null
     @Volatile var link: PeerLink? = null
     val events = Channel<Ev>(Channel.UNLIMITED)
@@ -128,6 +142,7 @@ class CallEngine(
     override fun onConnected() { events.trySend(Ev.LinkConnected) }
     override fun onFailed() { events.trySend(Ev.LinkFailed) }
     override fun onRemoteHangup() { events.trySend(Ev.RemoteHangup) }
+    override fun onRemoteCamera(on: Boolean) { if (active === this) _remoteCameraOn.value = on }
   }
 
   private var active: Active? = null
@@ -137,18 +152,18 @@ class CallEngine(
 
   // ---- outgoing ----
 
-  /** Rings the other person of the two-person chat [chatId]. */
+  /** Rings the other person of the two-person chat [chatId]; [video] needs hub feature `video-calls`. */
   @Synchronized
-  fun start(chatId: String, peerName: String) {
+  fun start(chatId: String, peerName: String, video: Boolean = false) {
     if (_state.value !is CallState.Idle && _state.value !is CallState.Ended) return
-    val a = Active(chatId, peerName, outgoing = true)
+    val a = Active(chatId, peerName, outgoing = true, video = video)
     active = a
-    _muted.value = false
-    _state.value = CallState.Outgoing(chatId, peerName)
+    resetMedia()
+    _state.value = CallState.Outgoing(chatId, peerName, video)
     a.job = scope.launch {
       try {
         val view = try {
-          api.startCall(chatId)
+          api.startCall(chatId, video)
         } catch (e: HubException.Conflict) {
           return@launch finish(a, conflictReason(e.message))
         } catch (e: HubException.Forbidden) {
@@ -156,8 +171,9 @@ class CallEngine(
         }
         a.callId = view.id
         remember(view.id)
-        val link = links.create(stunServers(), a)
+        val link = links.create(stunServers(), video, a)
         a.link = link
+        applyMedia(link)
         api.sendCallSignal(view.id, "offer", link.createOffer())
         session(a)
       } catch (e: CancellationException) {
@@ -211,11 +227,11 @@ class CallEngine(
   fun accept() {
     val s = _state.value as? CallState.Incoming ?: return
     watchJob?.cancel()
-    val a = Active(s.call.channelId, s.call.from.name, outgoing = false)
+    val a = Active(s.call.channelId, s.call.from.name, outgoing = false, video = s.call.video)
     a.callId = s.call.id
     active = a
-    _muted.value = false
-    _state.value = CallState.Connecting(a.chatId, a.peerName)
+    resetMedia()
+    _state.value = CallState.Connecting(a.chatId, a.peerName, a.video)
     a.job = scope.launch {
       try {
         try {
@@ -225,7 +241,7 @@ class CallEngine(
         } catch (e: HubException.NotFound) {
           return@launch finish(a, CallEnd.MISSED)
         }
-        a.link = links.create(stunServers(), a)
+        a.link = links.create(stunServers(), a.video, a).also { applyMedia(it) }
         session(a)
       } catch (e: CancellationException) {
         throw e
@@ -258,6 +274,26 @@ class CallEngine(
     active?.link?.setMuted(muted)
   }
 
+  /** Video calls: camera on/off (also used to pause the camera while the app is in the background). */
+  fun setCameraOn(on: Boolean) {
+    _cameraOn.value = on
+    active?.link?.setCameraOn(on)
+  }
+
+  fun switchCamera() { active?.link?.switchCamera() }
+
+  /** A link made after the user already muted or turned the camera off (or had no camera permission) starts that way. */
+  private fun applyMedia(link: PeerLink) {
+    if (_muted.value) link.setMuted(true)
+    if (!_cameraOn.value) link.setCameraOn(false)
+  }
+
+  private fun resetMedia() {
+    _muted.value = false
+    _cameraOn.value = true
+    _remoteCameraOn.value = true
+  }
+
   // ---- the call's one loop ----
 
   private suspend fun session(a: Active) = coroutineScope {
@@ -280,12 +316,12 @@ class CallEngine(
         } catch (e: Exception) {
           finish(a, CallEnd.FAILED)
         }
-        Ev.Accepted -> if (_state.value is CallState.Outgoing && active === a) _state.value = CallState.Connecting(a.chatId, a.peerName)
+        Ev.Accepted -> if (_state.value is CallState.Outgoing && active === a) _state.value = CallState.Connecting(a.chatId, a.peerName, a.video)
         Ev.LinkConnected -> if (!a.connected) {
           a.connected = true
           timeout.cancel()
           a.pollJob?.cancel() // set-up is over: nothing stays open on the hub
-          if (active === a) _state.value = CallState.Connected(a.chatId, a.peerName, now())
+          if (active === a) _state.value = CallState.Connected(a.chatId, a.peerName, now(), a.video)
           launch { runCatching { api.callConnected(id) } }
         }
         Ev.LinkFailed -> finish(a, if (a.connected) CallEnd.CONNECTION_LOST else CallEnd.FAILED)
@@ -343,11 +379,14 @@ class CallEngine(
       if (a.finished) return
       a.finished = true
       a.pollJob?.cancel()
+      // Set-up failed on my side: tell the hub, so the other phone stops waiting at once (not after the set-up time).
+      val id = a.callId
+      if (!a.connected && id != null && (why == CallEnd.FAILED || why == CallEnd.ERROR)) scope.launch { runCatching { api.endCall(id) } }
       runCatching { a.link?.close() }
       a.events.close()
       if (active === a) {
         active = null
-        _state.value = if (why == CallEnd.NONE) CallState.Idle else CallState.Ended(a.chatId, a.peerName, why)
+        _state.value = if (why == CallEnd.NONE) CallState.Idle else CallState.Ended(a.chatId, a.peerName, why, a.video)
         if (why != CallEnd.NONE) {
           val shown = _state.value
           scope.launch {

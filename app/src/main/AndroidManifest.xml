@@ -11,6 +11,9 @@
     <!-- Voice calls: audio routing (speaker), ringing, and a foreground service so the microphone keeps working
          when the user leaves the app during a call (calls.CallService). -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- Video calls; asked the first time the user starts or answers one. The camera pauses while the app is in the background. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />

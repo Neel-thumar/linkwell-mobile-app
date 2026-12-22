@@ -9,6 +9,7 @@ Verified: 2026-12-20
 ### [CallEngine.kt](./CallEngine.kt)
 - Does: one call at a time. `start(chatId, peerName)`, `onIncoming(dto)`, `accept()`, `decline()`, `hangUp()`, `setMuted()`; exposes `state: StateFlow<CallState>` and `muted`.
 - How: every call is one coroutine reading one event channel (local ICE, signals polled from the hub, link connected/failed/hang-up, user hang-up, timeout), so handling is sequential. Signals are long-polled (`wait=25`) only until the link reports `connected`; then the poll is cancelled and `POST connected` is sent. Hang-up after that goes over the link (`PeerLink.sendHangup`), before it over `POST /end`.
+- Video: `start(..., video)`, `setCameraOn`, `switchCamera`, `cameraOn`, `remoteCameraOn`; every state carries `video`. A link made after mute/camera-off starts that way (`applyMedia`). A set-up that fails on my side (FAILED/ERROR) sends `POST /end` so the other phone stops waiting.
 - Exposes: `CallState` (Idle, Outgoing, Incoming, Connecting, Connected, Ended(why)), `CallEnd`, `PeerLink` / `PeerEvents` / `PeerLinkFactory` (implemented by the app with WebRTC; strings are opaque set-up data).
 - Needs: `CallApi` in [hub](../hub/HubApi.kt). Fed by `ChatEngine.incomingCall`.
 - Careful: `handled` remembers call ids so a late changes answer cannot ring a call again after decline/end. An incoming call also polls `GET /calls/:id` every 2 s, because the changes feed is slow to report a stopped ring (the app's changes loop waits 5 s when the hub answers at once).

@@ -41,6 +41,8 @@ data class HubCapabilities(
   /** How long a call rings, and how long set-up may take (hub `calls`). */
   val callRingSeconds: Int = 30,
   val callSetupSeconds: Int = 90,
+  /** Biggest call set-up message (hub `calls.signalMaxBytes`; 16 KiB before video calls). */
+  val callSignalMaxBytes: Int = 16_384,
   /** Feature names from `/capabilities` (only ever added to by the hub). Empty = old hub. */
   val features: Set<String> = emptySet(),
   /** True once this came from the hub (or the hub said it has no `/capabilities`). */
@@ -70,6 +72,8 @@ data class HubCapabilities(
 
   /** Peer-to-peer voice calls between two phones (the hub passes only the set-up). */
   val calls: Boolean get() = F_CALLS in features
+  /** Video calls (`media: video` when starting a call). */
+  val videoCalls: Boolean get() = calls && F_VIDEO_CALLS in features
 
   companion object {
     val CURRENT = HubCapabilities()
@@ -86,6 +90,7 @@ data class HubCapabilities(
     const val F_KEY_ID = "key-id"
     const val F_TOKEN_REFRESH = "token-refresh"
     const val F_CALLS = "calls"
+    const val F_VIDEO_CALLS = "video-calls"
 
     /** Hub limits over the defaults; a missing limit keeps the default. */
     fun from(r: CapabilitiesResponse, base: HubCapabilities = CURRENT): HubCapabilities {
@@ -103,6 +108,7 @@ data class HubCapabilities(
         stunServers = r.calls?.stunServers ?: base.stunServers,
         callRingSeconds = r.calls?.ringSeconds ?: base.callRingSeconds,
         callSetupSeconds = r.calls?.setupSeconds ?: base.callSetupSeconds,
+        callSignalMaxBytes = r.calls?.signalMaxBytes ?: base.callSignalMaxBytes,
         features = r.features.toSet(),
         fromHub = true,
       )

@@ -1,7 +1,7 @@
-# Voice calls
+# Voice and video calls
 > Context note. Follows the Context Notes Protocol: read `AGENTS.md` in the project root before editing this file or the code it describes.
 
-Summary: Peer-to-peer voice calls between two phones in a direct chat. The hub only passes WebRTC set-up (offer, answer, ICE) over HTTP; audio is phone to phone (STUN only, no TURN). Works only while both apps are open (no push).
+Summary: Peer-to-peer voice and video calls between two phones in a direct chat. The hub only passes WebRTC set-up (offer, answer, ICE) over HTTP; audio is phone to phone (STUN only, no TURN). Works only while both apps are open (no push).
 Verified: 2026-12-20
 
 ## How it works
@@ -11,6 +11,8 @@ Verified: 2026-12-20
 4. Each side posts `connected` when WebRTC reports connected, then stops polling. Hang-up goes over the WebRTC data channel `ctl` ("bye"); losing the connection for 8 s ends the call.
 5. [CallEngine](../core/src/main/kotlin/com/linkwell/core/calls/CallEngine.kt) is the state machine (JVM-tested, [CallEngineTest](../core/src/test/kotlin/com/linkwell/core/CallEngineTest.kt)); [WebRtcLink](../app/src/main/kotlin/com/linkwell/app/calls/WebRtcLink.kt) is the audio; [CallOverlay](../app/src/main/kotlin/com/linkwell/app/ui/calls/CallOverlay.kt) the screens; [CallService](../app/src/main/kotlin/com/linkwell/app/calls/CallService.kt) keeps the mic alive when the user leaves the app mid-call.
 
+6. Video (hub feature `video-calls`, local only on 2026-12-22): `startCall(video = true)` sends `{"media":"video"}` (audio keeps the body-less POST, so old hubs work); `media` comes back in the call view and `incomingCall`, so the ring screen says "video call". The camera track is in the first offer even when the camera is off, so camera on/off is `track.setEnabled` + `cam:1`/`cam:0` on the data channel (the other side shows the avatar), never a new offer. The camera pauses while the app is off screen (CallController), so no camera foreground service. 640x480@24 on metered networks, else 1280x720@30. Speaker on by default for video.
+
 ## Why it is this way
 - Hub is REST-only and sleeps (Render Free): nothing may stay open after set-up, so hang-up uses the data channel.
 - No TURN (owner's choice): strict NATs fail with "Couldn't connect".
@@ -19,6 +21,9 @@ Verified: 2026-12-20
 ## Careful
 - Needs RECORD_AUDIO at call time (asked on first call/answer), foreground service type microphone.
 - 2026-12-20 tried on the owner's phone against the local hub with [call_peer.py](../tools/call_peer.py) (signalling only): ring screen, answer, phone-placed call (real SDP offer and ICE incl. STUN srflx reached the peer), clean end on a bad answer, no crash, service stopped. - 2026-12-20 the owner then tried real calls between two devices (v1.3.0) and they work.
+- 2026-12-22 video tried the same way on the owner's phone: video ring screen + answer (camera permission prompt), phone-placed video call (offer 4,024 bytes with `m=video`, far under the 32 KiB limit), clean end, camera released. NOT tried: real video between two devices, camera off/flip, self view, background pause.
+- Turning an audio call into video mid-call is not built (would need a new offer over the data channel; the hub is gone after `connected`).
+- `uiautomator dump` can hang while a video surface is on screen, and OPPO may hold `adb install` on a "Continue installation" screen: check with a dump.
 - The laptop has no WebRTC library (no aiortc), so a stand-in peer cannot carry audio.
 
 ## Related

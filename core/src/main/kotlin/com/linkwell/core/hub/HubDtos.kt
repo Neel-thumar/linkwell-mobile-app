@@ -199,7 +199,7 @@ data class CapabilityLimits(
 @Serializable data class ErrorDetail(val code: String, val message: String = "", val requestId: String? = null)
 
 // ---- voice calls (feature `calls`; the hub only carries the WebRTC set-up) ----
-@Serializable data class CallsInfo(val stunServers: List<String> = emptyList(), val ringSeconds: Int = 30, val setupSeconds: Int = 90)
+@Serializable data class CallsInfo(val stunServers: List<String> = emptyList(), val ringSeconds: Int = 30, val setupSeconds: Int = 90, val signalMaxBytes: Int? = null)
 
 @Serializable data class CallPeerDto(val deviceId: String, val name: String = "")
 
@@ -212,10 +212,14 @@ data class CallDto(
   val reason: String? = null,
   val role: String = "",
   val peer: CallPeerDto = CallPeerDto(""),
+  /** audio | video (feature `video-calls`; older hubs leave it out = audio). */
+  val media: String = "audio",
 )
 
 /** `incomingCall` in a changes answer. */
-@Serializable data class IncomingCallDto(val id: String, val channelId: String, val from: CallPeerDto, val expiresInSeconds: Int = 0)
+@Serializable data class IncomingCallDto(val id: String, val channelId: String, val from: CallPeerDto, val expiresInSeconds: Int = 0, val media: String = "audio") {
+  val video: Boolean get() = media == "video"
+}
 
 /** One set-up message from the other side: [type] is offer | answer | ice, [data] an opaque string (max 16 KiB). */
 @Serializable data class CallSignalDto(val seq: Int, val type: String, val data: String)
