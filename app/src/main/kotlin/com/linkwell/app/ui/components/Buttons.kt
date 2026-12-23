@@ -1,5 +1,12 @@
 package com.linkwell.app.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -41,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import com.linkwell.app.ui.theme.Corners
 import com.linkwell.app.ui.theme.Elevation
 import com.linkwell.app.ui.theme.LinkWellTheme
+import com.linkwell.app.ui.theme.Motion
 import com.linkwell.app.ui.theme.Sizes
 import com.linkwell.app.ui.theme.Space
 import kotlin.math.ceil
@@ -149,17 +157,20 @@ fun LwIconButton(
   }
 }
 
-/** The floating "New chat" button. Always shows its words; place it in [LwScreen]'s `floating` slot. */
+/** The floating "New chat" button. [wide] false: only its icon, while the person scrolls down; place it in [LwScreen]'s `floating` slot. */
 @Composable
-fun FloatingAction(text: String, icon: Painter, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun FloatingAction(text: String, icon: Painter, onClick: () -> Unit, modifier: Modifier = Modifier, wide: Boolean = true) {
   val c = LinkWellTheme.colors
+  val still = Motion.reduced
   Surface(onClick = onClick, shape = Corners.card, color = c.mine, contentColor = c.onMine, shadowElevation = Elevation.floating, modifier = modifier) {
     Row(
       Modifier.heightIn(min = 56.dp).padding(horizontal = Space.l, vertical = Space.s),
-      horizontalArrangement = Arrangement.spacedBy(Space.s), verticalAlignment = Alignment.CenterVertically,
+      verticalAlignment = Alignment.CenterVertically,
     ) {
-      Icon(icon, null, Modifier.size(Sizes.icon))
-      Text(text, style = MaterialTheme.typography.labelLarge)
+      Icon(icon, if (wide) null else text, Modifier.size(Sizes.icon))
+      AnimatedVisibility(wide, enter = if (still) EnterTransition.None else expandHorizontally() + fadeIn(), exit = if (still) ExitTransition.None else shrinkHorizontally() + fadeOut()) {
+        Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1, modifier = Modifier.padding(start = Space.s))
+      }
     }
   }
 }

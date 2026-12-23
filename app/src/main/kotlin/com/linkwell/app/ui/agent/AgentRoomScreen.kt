@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -279,12 +278,15 @@ private fun FactsLine(room: AgentRoom, now: Instant, keeping: Boolean, working: 
     if (isLargeText) Text(
       if (room.ended) "Not private" else "Not private · $ends", style = MaterialTheme.typography.bodySmall, color = c.inkSoft,
       modifier = Modifier.padding(horizontal = Space.gutter, vertical = Space.xs).semantics { contentDescription = "$SERVER_READS. ${if (room.ended) "" else ends}" },
-    ) else Row(
-      Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = Space.gutter, end = if (button) Space.s else Space.gutter),
-      verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s),
-    ) {
-      Text(if (room.ended) "$SERVER_READS." else "$SERVER_READS · $ends", style = MaterialTheme.typography.bodyMedium, color = c.inkSoft, modifier = Modifier.weight(1f).padding(vertical = Space.s))
-      if (button) LwButton("Keep longer", keepLonger, kind = ButtonKind.Text, busy = keeping, enabled = !working)
+    ) else {
+      Text("$SERVER_READS.", style = MaterialTheme.typography.bodyMedium, color = c.inkSoft, modifier = Modifier.padding(horizontal = Space.gutter).padding(top = Space.s, bottom = if (room.ended) Space.s else 0.dp))
+      if (!room.ended) Row(
+        Modifier.fillMaxWidth().padding(start = Space.gutter, end = if (button) Space.s else Space.gutter, bottom = if (button) 0.dp else Space.s),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s),
+      ) {
+        Text(ends, style = MaterialTheme.typography.bodyMedium, color = c.inkSoft, modifier = Modifier.weight(1f))
+        if (button) LwButton("Keep longer", keepLonger, kind = ButtonKind.Text, busy = keeping, enabled = !working)
+      }
     }
     HorizontalDivider(color = c.line)
   }

@@ -24,6 +24,8 @@ class PresenceTest {
   @Test fun `presence line for direct and group chats`() {
     assertEquals("Online", presenceText(listOf(peer(true)), group = false, now, ZoneOffset.UTC))
     assertEquals("Last seen today at 14:05", presenceText(listOf(peer(false, "2026-12-19T14:05:00Z")), false, now, ZoneOffset.UTC))
+    fun short(at: String) = presenceText(listOf(peer(false, at)), false, now, ZoneOffset.UTC, short = true)
+    assertEquals(listOf("Seen 14:05", "Seen yesterday", "Seen 12 Dec"), listOf("2026-12-19T14:05:00Z", "2026-12-18T09:30:00Z", "2026-12-12T09:30:00Z").map(::short))
     assertEquals("2 online", presenceText(listOf(peer(true), peer(true), peer(false)), group = true, now, ZoneOffset.UTC))
     assertNull(presenceText(listOf(peer(false)), group = true, now, ZoneOffset.UTC))
     assertNull(presenceText(emptyList(), group = false, now, ZoneOffset.UTC))

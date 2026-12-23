@@ -339,7 +339,7 @@ class ChatEngine(
     if (start == null) {
       val page = api.messages(chatId, limit = caps.pageSize, peek = true)
       val newest = page.messages.maxOfOrNull { it.cursor.toLong() } ?: 0
-      applyPage(chatId, page, page.messages.asReversed(), ring, Page.FIRST) {
+      applyPage(chatId, page, ring, Page.FIRST) {
         it.copy(syncCursor = newest.toString(), olderCursor = page.nextCursor, othersReadCursor = othersRead(page.readers, it.othersReadCursor))
       }
       if (page.messages.isNotEmpty()) unsettled[chatId] = asked
@@ -352,13 +352,15 @@ class ChatEngine(
     var after = maxOf(0, cursor - OVERLAP)
     while (true) {
       val page = api.messages(chatId, limit = caps.pageSize, after = after.toString(), peek = true)
-      after = page.messages.lastOrNull()?.cursor?.toLongOrNull() ?: after
-      cursor = maxOf(cursor, after)
+      // The page holds the oldest messages after [after], but newest first.
+      val newest = page.messages.maxOfOrNull { it.cursor.toLong() } ?: after
+      cursor = maxOf(cursor, newest)
       // Page and cursor are saved together: a failure on page 5 keeps pages 1 to 4.
-      count += applyPage(chatId, page, page.messages, ring, Page.NEWER) {
+      count += applyPage(chatId, page, ring, Page.NEWER) {
         it.copy(syncCursor = cursor.toString(), othersReadCursor = othersRead(page.readers, it.othersReadCursor))
       }
-      if (page.messages.size < caps.pageSize) break
+      if (page.messages.size < caps.pageSize || newest <= after) break
+      after = newest
     }
     if (count > 0) unsettled[chatId] = asked else unsettled[chatId]?.let { if (asked - it >= SETTLE_MS) unsettled.remove(chatId, it) }
     count
@@ -366,10 +368,11 @@ class ChatEngine(
 
   private enum class Page { FIRST, NEWER, OLDER }
 
-  /** Stores one page ([ordered] oldest first) and the chat row change in one write. Returns how many messages were new. */
+  /** Stores one page, oldest message first whatever order the hub used, and the chat row change in one write. Returns how many messages were new. */
   private suspend fun applyPage(
-    chatId: String, page: MessageListResponse, ordered: List<MessageDto>, ring: KeyRing, kind: Page, cleared: Int? = null, change: (Chat) -> Chat,
+    chatId: String, page: MessageListResponse, ring: KeyRing, kind: Page, cleared: Int? = null, change: (Chat) -> Chat,
   ): Int {
+    val ordered = page.messages.sortedBy { it.cursor.toLong() }
     val names = page.devices.associate { it.id to it.name }.filter { (id, name) -> knownNames[id] != name }
     val count = store.batch {
       val chat = store.chat(chatId) ?: return@batch 0 // removed from this phone meanwhile
@@ -460,7 +463,7 @@ class ChatEngine(
     val chat = store.chat(chatId) ?: return false
     val before = chat.olderCursor ?: return false
     val page = api.messages(chatId, limit = caps.pageSize, before = before, peek = true)
-    applyPage(chatId, page, page.messages.asReversed(), ring(chatId), Page.OLDER, cleared) { it.copy(olderCursor = page.nextCursor) }
+    applyPage(chatId, page, ring(chatId), Page.OLDER, cleared) { it.copy(olderCursor = page.nextCursor) }
     page.nextCursor != null && cleared == (clears[chatId] ?: 0)
   }
 

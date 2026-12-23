@@ -158,5 +158,6 @@ private fun phoneDetail(p: MyPhone): String = when {
   p.current -> "This phone"
   p.kind == PhoneKind.Computer -> "Computer"
   p.lastUsed != null -> "Last used " + shortTime(p.lastUsed)
-  else -> "Phone"
-} + p.added?.let { " · added " + dayOf(it) }.orEmpty()
+  // A name says nothing about what kind of thing it is.
+  else -> null
+}.let { what -> listOfNotNull(what, p.added?.let { "added " + dayOf(it) }).joinToString(" · ").replaceFirstChar { it.uppercase() }.ifEmpty { "Phone" } }

@@ -20,11 +20,12 @@ Verified: 2026-12-23
 - Does: MockWebServer checks for cookie + CSRF, body-less PUT, bearer + peek, error mapping, capabilities flags, app sign-in (bearer, no CSRF/cookie, no password kept), app-token 401 without re-login, sign-out order, changes query.
 ### [LiveHubTest.kt](./LiveHubTest.kt)
 - Does: end-to-end run against the real local hub; skipped unless `LINKWELL_LIVE_HUB=1`. See [dev and testing](../../../../../../../_context/dev-and-testing.md).
-- Careful: never point it at production; it signs in test user A twice and disables both devices at the end.
+- Careful: never point it at production; each test signs in twice (user A; user B for the lost-phone check) with new devices and ends only those. Leaves chats "LinkWell live check…" on the test accounts; a phone signed in as user A may show the first one with a message it cannot open (the key is new in every run).
 ### [Fakes.kt](./Fakes.kt)
 - Does: `FakeStore` (incl. `otherSenderName`, attachments), `FakeKeys`, `FakeMedia`, `FakeHub` (+ read events, peers, avatars, blobs with an in-memory object store `transfer`) (cursor rules like the real hub, global-cursor `changes`, `inject` for out-of-order messages, `reads` log).
+- Careful: pages are newest first like the hub's, also with `after`. Still unlike the hub: ids are in order (the hub's are random UUIDs), pages carry no `readers`, old messages are never trimmed, an unknown `replyTo` is accepted (the hub refuses it).
 ### [SendingTest.kt](./SendingTest.kt)
-- Does: offline queue and order, unclear → FAILED, no second copy on retry, recovery after a kill, commands sent again.
+- Does: offline queue and order, unclear → FAILED, no second copy on retry, recovery after a kill, commands sent again; receiving: position moves to the newest, 250 missed messages, edits and a delete in one page, a stuck position repairs itself.
 ### [ReviewBugsTest.kt](./ReviewBugsTest.kt)
 - Does: one test per bug proven in the 2026-12-23 review (double send, missed late commit, file left after delete, stale app token), now fixed; also hosting error pages and making a new key (refused, lost answer, kill).
 ### [EngineWorkTest.kt](./EngineWorkTest.kt)

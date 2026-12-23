@@ -212,12 +212,12 @@ private fun rememberHomeNote(state: HomeState, model: HomeModel, open: (NavKey) 
 }
 
 internal fun alertsNote(close: () -> Unit) =
-  HomeNote("Open LinkWell to get messages", "It can't alert you yet when a message arrives.", { LwIcons.AlertsOff }, null, {}, close)
+  HomeNote(null, "Open LinkWell to get messages. It can't alert you yet.", { LwIcons.AlertsOff }, null, {}, close)
 
 private const val BACKUP_NOTE_FROM = 3
 
 internal fun backupNote(addPhone: () -> Unit, close: () -> Unit) = HomeNote(
-  "Your chats are only on this phone", "If you lose it, they are hard to get back. Add another phone, or save a copy under You, Photos and storage.",
+  null, "Your chats are only on this phone. If you lose it, they are hard to get back.",
   { LwIcons.Devices }, "Add another phone", addPhone, close,
 )
 
@@ -261,9 +261,12 @@ internal fun HomeContent(
   snackbar: SnackbarHostState?, on: HomeEvents, myPhoto: @Composable () -> Unit,
 ) {
   val none = state.all?.isEmpty() == true
+  val list = rememberLazyListState()
+  // Only its icon while the person reads down the list, so it covers less of the rows.
+  val wide by remember(list) { derivedStateOf { !list.canScrollBackward || list.lastScrolledBackward } }
   LwScreen(
     scroll = false, snackbar = snackbar, top = { HomeTopBar("Chats", on.you, myPhoto = myPhoto) },
-    floating = if (state.all == null || none) null else { { FloatingAction("New chat", LwIcons.Compose, on.newChat, Modifier.testTag("addNew")) } },
+    floating = if (state.all == null || none) null else { { FloatingAction("New chat", LwIcons.Compose, on.newChat, Modifier.testTag("addNew"), wide || query.isNotBlank()) } },
   ) {
     if (!none) SearchField(query, on.query, "Search", Modifier.padding(horizontal = Space.gutter, vertical = Space.s))
     ConnectionSlot(connection, on.tryNow)
@@ -278,7 +281,7 @@ internal fun HomeContent(
         state.all == null -> Unit
         none -> NoChats(state, on)
         query.isNotBlank() -> Results(state.all.named(query), query, hits, faces, on)
-        else -> Chats(state, faces, note, on)
+        else -> Chats(state, faces, note, list, on)
       }
     }
   }
@@ -311,11 +314,10 @@ private fun NoChats(state: HomeState, on: HomeEvents) {
 }
 
 @Composable
-private fun Chats(state: HomeState, faces: State<Map<String, Face>>, note: HomeNote?, on: HomeEvents) {
+private fun Chats(state: HomeState, faces: State<Map<String, Face>>, note: HomeNote?, list: LazyListState, on: HomeEvents) {
   var unread by rememberSaveable { mutableStateOf(false) }
   var groups by rememberSaveable { mutableStateOf(false) }
   val shown = remember(state.chats, unread, groups) { state.chats.filtered(unread, groups) }
-  val list = rememberLazyListState()
   StayAtTop(list, shown)
   LazyColumn(Modifier.fillMaxSize(), list, contentPadding = listPadding(extra = Sizes.fabClearance)) {
     if (note != null) item(key = "note", contentType = "note") {
@@ -327,8 +329,8 @@ private fun Chats(state: HomeState, faces: State<Map<String, Face>>, note: HomeN
         FilterToggle("Groups", groups, { groups = it })
       }
     }
-    if (state.aiChats > 0) item(key = "ai", contentType = "folder") { AiChatsRow(state.aiActive, state.aiUnread, on.aiChats) }
-    if (state.archived.isNotEmpty()) item(key = "archived", contentType = "folder") { FolderRow("Archived", LwIcons.Archive, { Count(state.archived.size) }, on.archive) }
+    // Chats come first: finished AI chats are found under You, Archived stands after the last chat.
+    if (state.aiActive > 0 || state.aiUnread > 0) item(key = "ai", contentType = "folder") { AiChatsRow(state.aiActive, state.aiUnread, on.aiChats) }
     chatRows(shown, faces, on.tap, on.press)
     if (shown.isEmpty()) item(key = "none", contentType = "words") {
       Words(
@@ -340,6 +342,7 @@ private fun Chats(state: HomeState, faces: State<Map<String, Face>>, note: HomeN
         },
       )
     }
+    if (state.archived.isNotEmpty()) item(key = "archived", contentType = "folder") { FolderRow("Archived", LwIcons.Archive, { Count(state.archived.size) }, on.archive) }
   }
 }
 

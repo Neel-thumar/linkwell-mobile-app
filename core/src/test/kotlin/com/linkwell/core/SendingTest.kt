@@ -311,6 +311,49 @@ class SendingTest {
     assertTrue(a.store.messages.values.none { it.body?.contains("secret") == true })
   }
 
+  // ---- receiving ----
+
+  @Test fun `new messages move the sync and read position to the newest`() = runTest {
+    val a = phone(); val b = phone("dB"); b.engine.send("c1", "hello"); a.engine.sync("c1"); a.engine.markRead("c1")
+    repeat(14) { b.engine.send("c1", "m$it") }
+    a.engine.sync("c1"); a.engine.markRead("c1")
+    val newest = hub.messages.maxOf { it.cursor.toLong() }
+    assertEquals(newest.toString(), a.store.chats["c1"]!!.syncCursor); assertEquals(newest, a.store.chats["c1"]!!.readCursor)
+    assertEquals(0, a.engine.sync("c1"))
+  }
+
+  @Test fun `a message, its edits and a delete in one page end as the sender left them`() = runTest {
+    val a = phone(); val b = phone("dB"); b.engine.send("c1", "hello"); a.engine.sync("c1")
+    val one = b.engine.send("c1", "one"); b.engine.edit(one, "first edit"); b.engine.edit(one, "last edit")
+    val two = b.engine.send("c1", "two"); b.engine.deleteForEveryone(two)
+    a.engine.sync("c1")
+    assertEquals("last edit", a.store.message(one.serverId!!)!!.body); assertTrue(a.store.message(two.serverId!!)!!.deleted)
+    assertEquals(hub.messages.last().cursor, a.store.chats["c1"]!!.syncCursor)
+  }
+
+  /** What test builds before 2026-12-23 18:20 left behind: messages stored, position not moved. */
+  @Test fun `a position that got stuck moves on by itself and leaves unread messages unread`() = runTest {
+    val a = phone(); val b = phone("dB"); b.engine.send("c1", "hello"); a.engine.sync("c1"); a.engine.markRead("c1")
+    val stuck = a.store.chats["c1"]!!
+    repeat(14) { b.engine.send("c1", "m$it") }
+    a.engine.sync("c1"); a.store.chats["c1"] = stuck
+    val rows = a.store.messages.toMap()
+    a.engine.catchUp()
+    val now = a.store.chats["c1"]!!
+    assertEquals(hub.messages.last().cursor, now.syncCursor); assertEquals(stuck.readCursor, now.readCursor); assertEquals(rows, a.store.messages.toMap())
+    a.engine.markRead("c1"); assertEquals(now.syncCursor, a.store.chats["c1"]!!.readCursor.toString())
+  }
+
+  @Test fun `many missed messages come page by page, in order, without asking again and again`() = runTest {
+    val a = phone(); val b = phone("dB"); b.engine.send("c1", "hello"); a.engine.sync("c1")
+    repeat(250) { b.engine.send("c1", "m$it") }
+    hub.reads.clear()
+    assertEquals(250, a.engine.sync("c1"))
+    assertTrue("${hub.reads.size} requests", hub.reads.size <= 4)
+    assertEquals(listOf("hello") + (0 until 250).map { "m$it" }, a.store.visible("c1").map { it.body })
+    assertEquals(hub.messages.maxOf { it.cursor.toLong() }.toString(), a.store.chats["c1"]!!.syncCursor)
+  }
+
   // ---- commands ----
 
   private fun command(ts: Long = 1_000) = ControlCodec.cmdData("c1old", "reboot", buildJsonObject { put("force", true) }, ts)

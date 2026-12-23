@@ -43,5 +43,9 @@ Verified: 2026-12-23
 - 2026-12-23 Delete for me leaves an empty hidden row with the hub id, because sync would otherwise fetch the message again.
 
 ## Lessons
+- 2026-12-23 The hub lists every message page newest first, also pages asked for with `after` (those hold the oldest messages after the cursor). The engine took the last one as the newest, so with the overlap `syncCursor` never moved and chats stayed unread; 1.3.0 made the same mistake but crept forward. `applyPage` now sorts each page itself; never rely on the hub's order. The test fake answered oldest first and hid it.
 - 2026-12-23 Rows without a hub cursor are ordered by ISO text, so `createdAt` must always have milliseconds: "…:00Z" sorts after "…:00.500Z".
 - 2026-12-23 A failing `async` cancels a scope without SupervisorJob; `detached` therefore returns a `Result` and rethrows after `await`.
+
+## Open items
+- Two edits of one message that arrive on different OLDER pages before the message itself (scrolling back) are applied in arrival order, so the older edit can win. `pending_ops` holds no cursor; fixing it needs a schema change or a rule in `MessageApplier`.

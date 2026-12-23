@@ -118,7 +118,7 @@ data class ChatHead(val title: String, val subtitle: String?, val online: Boolea
 /** What the top of [chat] says. [name]: my own name for it. Null [hasKey]: not known yet. */
 internal fun chatHead(chat: Chat, name: String?, hasKey: Boolean?, waiting: Boolean, computer: Boolean, peers: List<Peer>, members: List<String>?): ChatHead {
   val group = !chat.direct
-  val presence = presenceText(peers, group)
+  val presence = presenceText(peers, group, short = true)
   val people = members ?: peers.map { it.name }.distinct()
   val photo = if (group) null else peers.firstOrNull { it.avatarVersion != null }
   return ChatHead(

@@ -10,6 +10,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -17,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.NavKey
 import com.linkwell.app.ChatInfoKey
 import com.linkwell.app.app
@@ -24,6 +26,9 @@ import com.linkwell.app.data.LocalCounts
 import com.linkwell.app.data.db.ChatUsage
 import com.linkwell.app.ui.chat.clearWords
 import com.linkwell.app.ui.chat.rememberChatExporter
+import com.linkwell.app.ui.chats.Face
+import com.linkwell.app.ui.chats.FaceAvatar
+import com.linkwell.app.ui.chats.HomeModel
 import com.linkwell.app.ui.common.plural
 import com.linkwell.app.ui.common.rememberRunner
 import com.linkwell.app.ui.common.sizeText
@@ -38,6 +43,7 @@ import kotlinx.coroutines.withContext
 fun StorageScreen(open: (NavKey) -> Unit, back: () -> Unit) {
   val context = LocalContext.current
   val container = context.app.container
+  val faces = viewModel(key = "storage-faces") { HomeModel(context.applicationContext) }.faces.collectAsStateWithLifecycle()
   val auto by container.prefs.autoDownload.collectAsStateWithLifecycle()
   val usage: List<ChatUsage>? by remember { container.db.chats().usage() }.collectAsStateWithLifecycle(null)
   val saving by ChatSaver.state.collectAsStateWithLifecycle()
@@ -65,6 +71,7 @@ fun StorageScreen(open: (NavKey) -> Unit, back: () -> Unit) {
   StorageContent(
     auto, total?.let { sizeText(context, it) }, noFiles = files == 0L,
     chats = usage.orEmpty().filter { it.messages > 0 }, sizeText = { sizeText(context, it) }, saving = saving, counts = counts,
+    faces = faces,
     clearing = { runner.isBusy(it) }, snackbar = snackbar, onAuto = container.prefs::setAutoDownload, onSave = save,
     onChat = { open(ChatInfoKey(it)) }, onDelete = { asking = it }, back = back,
   )
@@ -79,7 +86,7 @@ fun StorageScreen(open: (NavKey) -> Unit, back: () -> Unit) {
 @Composable
 internal fun StorageContent(
   auto: Boolean, total: String?, noFiles: Boolean, chats: List<ChatUsage>, sizeText: (Long) -> String, saving: SaveState, counts: LocalCounts?,
-  clearing: (String) -> Boolean, snackbar: SnackbarHostState? = null, onAuto: (Boolean) -> Unit, onSave: () -> Unit,
+  clearing: (String) -> Boolean, faces: State<Map<String, Face>> = mutableStateOf(emptyMap()), snackbar: SnackbarHostState? = null, onAuto: (Boolean) -> Unit, onSave: () -> Unit,
   onChat: (String) -> Unit, onDelete: (ChatUsage) -> Unit, back: () -> Unit,
 ) = LwScreen(title = "Photos and storage", back = back, snackbar = snackbar, scroll = false) {
   LazyColumn(Modifier.weight(1f), contentPadding = listPadding()) {
@@ -100,7 +107,7 @@ internal fun StorageContent(
     items(chats, key = { it.chatId }, contentType = { "chat" }) { u ->
       LwRow(
         u.title, plural(u.messages, "message") + " · " + sizeText(u.bytes),
-        leading = { Avatar(u.title, Sizes.avatarSmall, kind = if (u.direct) AvatarKind.Person else AvatarKind.Group) },
+        leading = { FaceAvatar(u.chatId, u.title, if (u.direct) AvatarKind.Person else AvatarKind.Group, faces, Sizes.avatarSmall, online = false) },
         trailing = { if (clearing(u.chatId)) Spinner() else ChatActions(u, onInfo = { onChat(u.chatId) }, onDelete = { onDelete(u) }) }, onClick = { onChat(u.chatId) },
       )
     }

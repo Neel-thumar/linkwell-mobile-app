@@ -41,8 +41,8 @@ data class ChatLine(
 }
 
 internal const val WAITING_TITLE = "New chat"
-internal const val WAITING_TEXT = "Waiting for your friend. Tap to show the code."
-internal const val LOCKED_TEXT = "This phone can't open this chat yet"
+internal const val WAITING_TEXT = "Waiting. Tap to show the code"
+internal const val LOCKED_TEXT = "Locked. Tap to open"
 private const val PREVIEW_CHARS = 200
 
 /** [me]: my username; a two-person chat still called that has nobody else in it. */
@@ -129,7 +129,8 @@ data class HitLine(val localId: String, val chatId: String, val title: String, v
 internal fun hitLine(hit: SearchHit, chat: ChatLine?, query: String, time: (String?) -> String = ::shortTime) = HitLine(
   hit.localId, hit.chatId, chat?.title ?: hit.chatTitle, chat?.kind ?: AvatarKind.Person,
   // Cut around the match before shortening, or a late match would be lost.
-  (if (hit.mine) "You: " else "${hit.senderName}: ") + listOfNotNull(hit.media, oneLine(snippet(hit.body, query)).ifEmpty { null }).joinToString(" · "), time(hit.createdAt),
+  // In a chat of two the title already says who, maybe with my own name for them.
+  (if (hit.mine) "You: " else if (chat?.kind == AvatarKind.Person) "" else "${hit.senderName}: ") + listOfNotNull(hit.media, oneLine(snippet(hit.body, query)).ifEmpty { null }).joinToString(" · "), time(hit.createdAt),
 )
 
 /** Chats whose name contains [query]; waiting chats have no name to find. */

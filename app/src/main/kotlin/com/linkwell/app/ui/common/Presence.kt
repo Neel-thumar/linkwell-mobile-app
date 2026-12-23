@@ -17,16 +17,20 @@ fun lastSeenText(iso: String?, now: Instant = Instant.now(), zone: ZoneId = Zone
   }
 }
 
+/** The same for the narrow top bar of a chat: "Seen 14:05", "Seen yesterday", "Seen 12 Dec". The long form is in Chat info. */
+internal fun lastSeenShort(iso: String?, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String? =
+  lastSeenText(iso, now, zone)?.removePrefix("Last seen ")?.let { "Seen " + if (it.startsWith("today at ")) it.removePrefix("today at ") else it.substringBefore(" at ") }
+
 /**
  * Presence line for a chat header from the chat's [peers]: "Online" / "Last seen …" for a
  * direct chat, "2 online" for a group. Null when the hub knows nothing (no presence feature,
  * nobody seen yet), so the caller shows its usual subtitle.
  */
-fun presenceText(peers: List<Peer>, group: Boolean, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String? {
+fun presenceText(peers: List<Peer>, group: Boolean, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault(), short: Boolean = false): String? {
   if (peers.isEmpty()) return null
   val online = peers.count { it.online }
   if (group) return if (online > 0) "$online online" else null
   if (online > 0) return "Online"
   val latest = peers.mapNotNull { it.lastSeenAt }.maxOrNull() ?: return null
-  return lastSeenText(latest, now, zone)
+  return if (short) lastSeenShort(latest, now, zone) else lastSeenText(latest, now, zone)
 }

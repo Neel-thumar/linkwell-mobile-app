@@ -86,7 +86,7 @@ fun dayLabel(day: LocalDate, today: LocalDate): String = when {
 
 // The same three sentences in bubbles, quotes and the chat list.
 internal const val DELETED_WORDS = "This message was deleted"
-internal const val LOCKED_WORDS = "This phone can't open this message yet"
+internal const val LOCKED_WORDS = "Locked message"
 internal const val TOO_NEW_WORDS = "Update LinkWell to see this message"
 
 /** A message in a few words, for quotes, the reply strip and the actions sheet. */
@@ -107,5 +107,5 @@ data class Quote(val localId: String?, val name: String?, val text: String, val 
 internal fun quoteOf(m: ChatMessage, replied: Map<String, ChatMessage>, files: Map<String, Attachment>): Quote? {
   val id = m.replyTo?.takeIf { !m.deleted } ?: return null
   val q = replied[id]?.takeIf { !it.hidden } ?: return Quote(null, null, "This message is no longer here", null)
-  return Quote(q.localId, if (q.mine) "You" else q.senderName, messageWords(q, files[q.localId]), q.senderName)
+  return Quote(q.localId, if (q.mine) "You" else q.senderName.removePrefix("LinkWell · "), messageWords(q, files[q.localId]), q.senderName)
 }

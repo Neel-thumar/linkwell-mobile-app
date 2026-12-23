@@ -184,7 +184,8 @@ class FakeHub {
       val all = messages.filter { it.channelId == channelId }
       onRead?.invoke()
       if (after != null) {
-        return MessageListResponse(all.filter { it.cursor.toLong() > after.toLong() }.take(limit), devices = devices)
+        // Like the real hub: the oldest ones after the cursor, but each page newest first.
+        return MessageListResponse(all.filter { it.cursor.toLong() > after.toLong() }.take(limit).reversed(), devices = devices)
       }
       val older = all.filter { before == null || it.cursor.toLong() < before.toLong() }.reversed()
       val page = older.take(limit)

@@ -369,7 +369,8 @@ interface ChatDao {
   @Query("SELECT COUNT(*) FROM messages WHERE cursor IS NULL AND serverId IS NULL AND hidden = 0 AND state != 'SENT'") suspend fun countUnsent(): Int
 
   @Upsert suspend fun savePendingOp(op: PendingOpEntity)
-  @Query("SELECT * FROM pending_ops WHERE ref = :ref ORDER BY serverId") suspend fun pendingOps(ref: String): List<PendingOpEntity>
+  /** In the order they came: hub ids are random, and the last of two edits must win. */
+  @Query("SELECT * FROM pending_ops WHERE ref = :ref ORDER BY rowid") suspend fun pendingOps(ref: String): List<PendingOpEntity>
   @Query("DELETE FROM pending_ops WHERE ref = :ref") suspend fun deletePendingOps(ref: String)
 
   @Upsert suspend fun setReaction(r: ReactionEntity)

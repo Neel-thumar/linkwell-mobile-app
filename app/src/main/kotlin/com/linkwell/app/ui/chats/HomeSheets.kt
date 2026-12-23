@@ -1,6 +1,7 @@
 package com.linkwell.app.ui.chats
 
 import android.content.Context
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.HorizontalDivider
@@ -54,6 +55,7 @@ internal fun ColumnScope.NewChatRows(other: Boolean, onOther: (Boolean) -> Unit,
     HorizontalDivider(Modifier.padding(horizontal = Space.gutter, vertical = Space.s), color = LinkWellTheme.colors.line)
     SheetRow("Connect something else", LwIcons.Devices, detail = "AI agent or computer") { onOther(true) }
   } else {
+    BackHandler { onOther(false) }
     SheetRow("AI agent", LwIcons.Agent, detail = "Chat with an AI app you use", onClick = after(actions.aiAgent))
     SheetRow("Computer", LwIcons.Computer, detail = "Control your computer from this phone", onClick = after(actions.computer))
     SheetRow("Back", LwIcons.ArrowBack) { onOther(false) }
