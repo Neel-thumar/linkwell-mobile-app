@@ -44,6 +44,7 @@ Hub bridge (local, outside this repo): read `/home/neel/commut/mobile-bridge/HUB
 - Sign in, device token, sessions: [accounts and devices](./_context/accounts-and-devices.md)
 - New chat, invite QR, join, add a device: [QR links](./_context/qr-links.md)
 - Fetching (change feed or timer), sending, read receipts, future live delivery: [sync](./_context/sync.md)
+- Live connection (WebSocket) and push (FCM), plan and status: [live and push](./_context/live-and-push.md)
 - Edit, delete for everyone, reactions, encryption: [message protocol](./_context/message-protocol.md)
 - Build, test, run against the local hub: [dev and testing](./_context/dev-and-testing.md)
 - Look and feel, components, interaction rules: [design system](./_context/design-system.md)
@@ -61,7 +62,7 @@ Hub bridge (local, outside this repo): read `/home/neel/commut/mobile-bridge/HUB
 
 ## Project rules
 - Build for the current hub; anything that depends on hub limits goes through `HubCapabilities` or `core/hub` so future hub upgrades are small changes.
-- Fetch only while the app is open (owner's rule for current hosting). No background work until the hub has push or WebSocket.
+- Fetch only while the app is open (owner's rule for current hosting). While closed, only a push may wake the app, and it shows a notification without fetching.
 - Logic that is not Android-specific goes in `core` with a JVM test.
 - Never commit tokens, passwords or chat keys; local test secrets live in `.local/` (git-ignored). QR contents hold secrets: never log them or offer them as share text.
 - Admin accounts cannot own chats on the hub; test with `user` accounts.
@@ -100,6 +101,7 @@ Hub bridge (local, outside this repo): read `/home/neel/commut/mobile-bridge/HUB
 - 2026-12-18 On the emulator under memory pressure the Pixel Launcher and System UI show "isn't responding" dialogs. Disabling the launcher on the test AVD helped (`adb shell pm disable-user --user 0 com.google.android.apps.nexuslauncher`); launch the app with `adb shell am start -n com.linkwell.app.debug/com.linkwell.app.MainActivity`.
 
 ## Now
+- 2026-12-24 In progress on branch `live-push`: WebSocket while open, push while closed. Plan, split and status: [live and push](./_context/live-and-push.md). Hub side is local only; R-13 (push for JSON chats) must be done by the hub before message notifications can work.
 - 2026-12-23 v1.4.0 built and released here (tag v1.4.0): the complete redesign plus video calls; `redesign` is merged into `main`. Publishing by the hub requested as R-12 in the bridge. The owner tests the rest in daily use and reports: [what is untested](./_context/redesign-test-plan.md#results-of-2026-12-23) (opening the app lock, dangerous computer command, camera photo, scanning between phones, call sound and video). 1.3.0's "Sign in again" wipes the chats: people should update.
 - Next, from HUB-UPDATES 2026-12-23 (both live on production): `session-device` (link the device to EVERY app session with `PUT /auth/app-sessions/current/device`, so signing a phone out really ends it) and `user-invites` (a member invites a new person). Three design questions for the owner stand at the end of the test plan.
 - 2026-12-20 v1.3.0 built and released here (tag v1.3.0); hub publish requested as R-9 in the bridge.

@@ -24,8 +24,8 @@ data class HubCapabilities(
   val catchUpEveryMs: Long = 5 * 60_000,
   /** Changes flow on hubs WITHOUT `read-events`: the open chat is re-read this often only to refresh read ticks. */
   val readTicksPollMs: Long = 15_000,
-  /** Live delivery over WebSocket (/api/v1/live). The app has no WebSocket client yet. */
-  val liveUpdates: Boolean = false,
+  /** The hub accepts WebSocket connections on `/api/v1/live` (hub `liveWebSocket`). */
+  val liveWebSocket: Boolean = false,
   /** Days a device token lives (hub max 365). */
   val deviceTokenDays: Int = 365,
   /** Minutes a pairing code works. */
@@ -43,6 +43,8 @@ data class HubCapabilities(
   /** How long a call rings, and how long set-up may take (hub `calls`). */
   val callRingSeconds: Int = 30,
   val callSetupSeconds: Int = 90,
+  /** How long a call rings when the other phone is woken by push (hub `calls.pushedRingSeconds`); null = no push for calls. */
+  val callPushedRingSeconds: Int? = null,
   /** Biggest call set-up message (hub `calls.signalMaxBytes`; 16 KiB before video calls). */
   val callSignalMaxBytes: Int = 16_384,
   /** Feature names from `/capabilities` (only ever added to by the hub). Empty = old hub. */
@@ -77,6 +79,15 @@ data class HubCapabilities(
   /** Video calls (`media: video` when starting a call). */
   val videoCalls: Boolean get() = calls && F_VIDEO_CALLS in features
 
+  /** One WebSocket with messages, reads, presence, calls, typing and chat changes, instead of [changesFeed]. */
+  val liveUpdates: Boolean get() = liveWebSocket && F_LIVE_EVENTS in features
+  /** `/devices/me/push`, mutes, and pushes while the app is closed. */
+  val push: Boolean get() = F_PUSH in features
+  /** A call also rings a phone whose app is closed. */
+  val pushCalls: Boolean get() = calls && F_PUSH_CALLS in features
+  /** Publish takes `notify: true` to push a JSON message (requested as R-13; the hub refuses the unknown field without this). */
+  val pushNotify: Boolean get() = F_PUSH_NOTIFY in features
+
   companion object {
     val CURRENT = HubCapabilities()
 
@@ -93,6 +104,10 @@ data class HubCapabilities(
     const val F_TOKEN_REFRESH = "token-refresh"
     const val F_CALLS = "calls"
     const val F_VIDEO_CALLS = "video-calls"
+    const val F_LIVE_EVENTS = "live-events"
+    const val F_PUSH = "push"
+    const val F_PUSH_CALLS = "push-calls"
+    const val F_PUSH_NOTIFY = "push-notify"
 
     /** Hub limits over the defaults; a missing limit keeps the default. */
     fun from(r: CapabilitiesResponse, base: HubCapabilities = CURRENT): HubCapabilities {
@@ -111,6 +126,8 @@ data class HubCapabilities(
         stunServers = r.calls?.stunServers ?: base.stunServers,
         callRingSeconds = r.calls?.ringSeconds ?: base.callRingSeconds,
         callSetupSeconds = r.calls?.setupSeconds ?: base.callSetupSeconds,
+        callPushedRingSeconds = r.calls?.pushedRingSeconds,
+        liveWebSocket = r.liveWebSocket,
         callSignalMaxBytes = r.calls?.signalMaxBytes ?: base.callSignalMaxBytes,
         features = r.features.toSet(),
         fromHub = true,

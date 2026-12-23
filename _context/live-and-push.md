@@ -1,0 +1,52 @@
+# Live connection and push
+> Context note. Follows the Context Notes Protocol: read `AGENTS.md` in the project root before editing this file or the code it describes.
+
+Summary: Plan (2026-12-24) for the hub features of 2026-12-23: one WebSocket while the app is on screen, Firebase push (FCM) while it is not. Hub side is local only until the hub project releases it; every part is feature-detected, so the app also runs on today's production.
+Verified: 2026-12-24 (plan checked against the hub's code; the app side is not built yet, see Status)
+
+## What the user gets
+- Messages, ticks, online dots and typing at once while the app is open.
+- A "New message" notification and a real incoming-call screen while it is closed. Mute per chat.
+
+## Blocker found
+The hub pushes only `chat.message` (`packages/application/src/push.ts`, `messagePublished`). Every chat this app creates is a JSON channel (`json.message`), so normal LinkWell messages send NO push. Requested as R-13 in the bridge: an optional `notify: true` on publish (feature `push-notify`). The hub cannot read encrypted messages, so only the sender knows a text from a reaction. Call pushes are not affected.
+
+## How it works: live (app on screen)
+1. `HubCapabilities.liveUpdates` = `liveWebSocket` + feature `live-events`. Else the long-poll stays, as in [sync](./sync.md).
+2. [ForegroundSync](../app/src/main/kotlin/com/linkwell/app/sync/ForegroundSync.kt) picks: live loop, changes loop, or old polling. Never socket and long-poll together: the poll is what keeps the hub's database awake.
+3. Connect order: `hello` → `watch` (reads, presence, calls, typing, channels) → `subscribe` every chat WITHOUT `after` → one `catchUp()` over REST. Subscribed first, so nothing falls between; catch-up brings missed messages, reads and a ringing call in one go and keeps the late-commit protection.
+4. A `message` frame is stored directly (no REST) only when its chat was caught up on THIS connection; otherwise it triggers `ChatEngine.sync(chat)`. Storing moves `syncCursor`, so storing early could hide a gap for good.
+5. No periodic full check while the socket is healthy (it would wake the database every 5 min). Full check on: connect, reconnect, `refreshNow()`.
+6. Read: `read {channelId, cursor}` frame for the open chat instead of the REST read. Sending stays on REST: its retry and "not sent" rules are hard-won.
+7. Limits: 50 subscriptions (newest chats first; chats beyond that need a slow check), 30 frames then 10/s (pace the subscribes), 5 connections per token.
+8. Ends: background = close 1000 at once. 4401 = signed out. 1001 or network loss = reconnect with backoff. 404 on connect or several failures in a row = long-poll for this app start, retry the socket later.
+
+## How it works: push (app not on screen)
+1. Firebase without the Google services plugin: the build reads `.local/google-services.json` (git-ignored) into BuildConfig fields and the app calls `FirebaseApp.initializeApp` with `FirebaseOptions`. File missing = push is off and the build still works (same pattern as the release key). The repo is public.
+2. Token: `PUT /devices/me/push` after sign-in, in `onNewToken`, and on start if it changed or `GET` says `registered: false`. Sign-out: `DELETE` and drop the token.
+3. `message`: show "New message" (owner's text: no sender, no content). No fetching in the background; opening the app catches up. Skip when that chat is on screen or the cursor is already read. Tap opens the chat, behind the app lock.
+4. `call`: CallStyle notification with full-screen intent, on its own ringing channel, `setTimeoutAfter(expiresAt)`. Answer opens the app, then the microphone service starts (it may not start from the background). Go by call id: push and socket can both report a call. `call.ended` stops the ringing.
+5. The page shown over the phone's lock screen is its own activity with only the call on it. `MainActivity` must never show over the lock screen: it would open the chats.
+6. Asking for the notification permission: after sign-in with one plain sentence why, never at first launch. Settings: state, test button (`POST /devices/me/push/test`), way to Android's settings for full-screen calls and battery.
+7. Caller: "Ringing" until the hub ends the call (`missed`), up to `calls.pushedRingSeconds`, not a fixed 30 s.
+
+## Work split
+| Part | Files | Needs |
+|---|---|---|
+| Shared: capability flags | `core/hub/HubCapabilities`, `HubDtos` | done first |
+| A. Live: socket client, engine, sync loop, typing line | `core/live` (new), `core/chat`, `app/sync`, chat screen's title line | shared |
+| B. Push: Firebase, token, notifications, call by push, mute, settings | `app/push` (new), `app/calls`, `core/hub` (push calls), settings, chat menu | shared |
+| C. Review and local-hub test of both, merged | | A, B |
+| D. Phone test, then release after the hub is live | | owner's phone, R-13, hub release |
+
+## Careful
+- Firebase knows only `com.linkwell.app`. LinkWell Dev (`.debug`) may be refused a token (unverified); then the owner adds that package in the Firebase console.
+- Never open or copy `service-account.json` in the hub's folder: the server's secret.
+- Force-stopped apps get no push; OPPO's battery rules can do the same to swiped-away apps (unverified).
+- The owner's old rule "no background work until the hub has push" is met by this: nothing runs in the background, Google wakes the app.
+
+## Status
+- 2026-12-24 plan written, flags added, R-13 requested. Parts A and B in progress on branch `live-push`.
+
+## Related
+- [sync](./sync.md), [calls](./calls.md), [accounts and devices](./accounts-and-devices.md), [local chat features](./local-chat-features.md), hub spec: `/home/neel/commut/mobile-bridge/HUB-UPDATES.md` entry 2026-12-23 "WebSocket for everything while open"

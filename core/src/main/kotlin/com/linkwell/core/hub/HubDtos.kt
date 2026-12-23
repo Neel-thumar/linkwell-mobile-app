@@ -212,7 +212,7 @@ data class CapabilityLimits(
 @Serializable data class ErrorDetail(val code: String, val message: String = "", val requestId: String? = null)
 
 // ---- voice calls (feature `calls`; the hub only carries the WebRTC set-up) ----
-@Serializable data class CallsInfo(val stunServers: List<String> = emptyList(), val ringSeconds: Int = 30, val setupSeconds: Int = 90, val signalMaxBytes: Int? = null)
+@Serializable data class CallsInfo(val stunServers: List<String> = emptyList(), val ringSeconds: Int = 30, val setupSeconds: Int = 90, val signalMaxBytes: Int? = null, val pushedRingSeconds: Int? = null)
 
 @Serializable data class CallPeerDto(val deviceId: String, val name: String = "")
 

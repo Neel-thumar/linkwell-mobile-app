@@ -30,8 +30,7 @@ Verified: 2026-12-23
 - New chats are created with retention 1000 (hub max), so a phone that is away can miss messages only after 1000 newer ones.
 
 ## Future switches (where to change)
-- WebSocket on the hub (`liveWebSocket` in capabilities; the local hub has it on): in ForegroundSync, open `/api/v1/live` with the bearer token, subscribe with `after=syncCursor`, pass frames to the same applier path; keep REST for catch-up. Set `HubCapabilities.liveUpdates`.
-- Push: add a background receiver that calls `ChatEngine.sync` for the chat it names.
+- WebSocket and push: [live and push](./live-and-push.md).
 - Read events: done (2026-12-19, hub R-1); the old poll remains only for hubs without `read-events`.
 
 ## Careful
