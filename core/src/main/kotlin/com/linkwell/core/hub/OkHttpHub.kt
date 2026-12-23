@@ -273,6 +273,9 @@ class OkHttpHub(
     return call(Request.Builder().url(url).get().bearer())
   }
 
+  /** The live connection (hub `liveWebSocket`), with the same token and connection set-up. */
+  fun live(): com.linkwell.core.live.LiveConnector = com.linkwell.core.live.OkHttpLive(http, api.resolve("live")!!, deviceToken)
+
   // ---- plumbing ----
   private fun obj(block: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit) = buildJsonObject(block)
   private fun get(path: String) = Request.Builder().url(api.resolve(path)!!).get()

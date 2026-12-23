@@ -75,6 +75,7 @@ import com.linkwell.app.ui.common.KnownFaces
 import com.linkwell.app.ui.common.clipOf
 import com.linkwell.app.ui.common.openOr
 import com.linkwell.app.ui.common.presenceText
+import com.linkwell.app.ui.common.typingText
 import com.linkwell.app.ui.common.rememberRunner
 import com.linkwell.app.ui.components.Avatar
 import com.linkwell.app.ui.components.AvatarKind
@@ -113,6 +114,8 @@ import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
@@ -121,11 +124,11 @@ import kotlinx.serialization.json.JsonObject
 @Immutable
 data class ChatHead(val title: String, val subtitle: String?, val online: Boolean = false, val kind: AvatarKind = AvatarKind.Person, val photoOf: String? = null, val photoVersion: String? = null, val waiting: Boolean = false)
 
-/** What the top of [chat] says. [name]: my own name for it. Null [hasKey]: not known yet. [noLink]: why nothing can arrive now, said instead of who is online. */
-internal fun chatHead(chat: Chat, name: String?, hasKey: Boolean?, waiting: Boolean, computer: Boolean, peers: List<Peer>, members: List<String>?, noLink: String? = null): ChatHead {
+/** What the top of [chat] says. [name]: my own name for it. Null [hasKey]: not known yet. [noLink]: why nothing can arrive now, said instead of who is online. [typing]: who is writing, said instead of who is online. */
+internal fun chatHead(chat: Chat, name: String?, hasKey: Boolean?, waiting: Boolean, computer: Boolean, peers: List<Peer>, members: List<String>?, noLink: String? = null, typing: String? = null): ChatHead {
   // Alone with a computer: whether that is on, not how many are.
   val group = !chat.direct && !(computer && peers.size <= 1)
-  val presence = noLink ?: presenceText(peers, group, short = true)
+  val presence = noLink ?: typing ?: presenceText(peers, group, short = true)
   val people = members ?: peers.map { it.name }.distinct()
   val photo = if (group) null else peers.firstOrNull { it.avatarVersion != null }
   return ChatHead(
@@ -136,7 +139,7 @@ internal fun chatHead(chat: Chat, name: String?, hasKey: Boolean?, waiting: Bool
       waiting -> "Waiting for your friend"
       !chat.encrypted -> listOfNotNull("Not private", presence).joinToString(" · ")
       hasKey == false -> "Locked on this phone"
-      group && !computer && noLink == null && people.isNotEmpty() -> (listOfNotNull(presence) + people.joinToString(", ")).joinToString(" · ")
+      group && !computer && noLink == null && typing == null && people.isNotEmpty() -> (listOfNotNull(presence) + people.joinToString(", ")).joinToString(" · ")
       else -> presence
     },
     online = noLink == null && !group && !chat.gone && !waiting && peers.any { it.online },
@@ -182,6 +185,7 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
   val reactions by model.reactions.collectAsStateWithLifecycle()
   val hello by model.hello.collectAsStateWithLifecycle()
   val peers by session.engine.peers.collectAsStateWithLifecycle()
+  val writing by remember(session, chatId) { session.engine.typing.chats.map { it[chatId].orEmpty() }.distinctUntilChanged() }.collectAsStateWithLifecycle(emptySet())
   val enterSends by container.prefs.enterSends.collectAsStateWithLifecycle()
   val wallpaper by container.prefs.defaultWallpaper.collectAsStateWithLifecycle()
   val textScale by container.prefs.textScale.collectAsStateWithLifecycle()
@@ -224,7 +228,7 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
   val here = remember(peers, chatId) { peers.inChat(chatId) }
   // Before the hub has said who is here: the photo known from last time.
   val known by produceState(KnownFaces.peek(chatId), chatId) { value = withContext(Dispatchers.IO) { KnownFaces.get(context).of(chatId) } }
-  val head = c?.let { chatHead(it, prefs?.customName, hasKey, waiting, computer, here, model.members, noLink(connection)) }
+  val head = c?.let { chatHead(it, prefs?.customName, hasKey, waiting, computer, here, model.members, noLink(connection), typingText(writing, here, group && !(computer && here.size <= 1), session.identity.username)) }
     ?.let { h -> if (c.direct && here.isEmpty() && !waiting) h.copy(photoOf = known?.deviceId, photoVersion = known?.version) else h }
   val title = head?.title.orEmpty()
   val closed = c?.let { noWriting(it, hasKey) }
@@ -420,7 +424,7 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
         closed != null -> NoComposer(closed, model.unlocking) { unlock = true }
         model.recording != Recording.Off -> VoiceComposer(model.recording == Recording.Running, model.holding, { model.recordedMs }, model::dropRecording, model::sendRecording, model::hearRecording)
         else -> Composer(
-          draft.text, { t -> draft.edit.let { e -> if (e == null) draft.type(t) else if (!e.saving) draft.edit = e.copy(text = t) } }, draft.reply, draft.edit, files, enterSends, field,
+          draft.text, { t -> draft.edit.let { e -> if (e == null) model.type(t) else if (!e.saving) draft.edit = e.copy(text = t) } }, draft.reply, draft.edit, files, enterSends, field,
           onSend = ::send, onSaveEdit = model::saveEdit, onCancel = { if (draft.edit != null) draft.edit = null else draft.reply = null },
           onAttach = { attach = true }, onCamera = { if (context.has(Manifest.permission.CAMERA)) openCamera() else askCamera.launch(Manifest.permission.CAMERA) },
           onMic = { if (context.has(Manifest.permission.RECORD_AUDIO)) model.startRecording() else askMic.launch(Manifest.permission.RECORD_AUDIO) },

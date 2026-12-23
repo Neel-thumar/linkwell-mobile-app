@@ -2,6 +2,7 @@ package com.linkwell.app.ui
 
 import com.linkwell.app.ui.common.lastSeenText
 import com.linkwell.app.ui.common.presenceText
+import com.linkwell.app.ui.common.typingText
 import com.linkwell.core.chat.Peer
 import java.time.Instant
 import java.time.ZoneOffset
@@ -29,5 +30,15 @@ class PresenceTest {
     assertEquals("2 online", presenceText(listOf(peer(true), peer(true), peer(false)), group = true, now, ZoneOffset.UTC))
     assertNull(presenceText(listOf(peer(false)), group = true, now, ZoneOffset.UTC))
     assertNull(presenceText(emptyList(), group = false, now, ZoneOffset.UTC))
+  }
+
+  @Test fun `who is writing`() {
+    fun p(id: String, name: String) = Peer(id, name, setOf("c"), true, null, null)
+    val all = listOf(p("1", "Priya"), p("2", "Sam"), p("3", "Priya"), p("4", "Neel"), p("5", "Ana"))
+    fun line(vararg ids: String, group: Boolean = true) = typingText(ids.toSet(), all, group, me = "Neel")
+    assertNull(line()); assertNull(line("4")); assertNull(line("4", group = false)) // my own other phone
+    assertEquals("Typing…", line("1", group = false)); assertEquals("Typing…", line("unknown", group = false))
+    assertEquals("Priya is typing…", line("1", "3")); assertEquals("Someone is typing…", line("unknown"))
+    assertEquals("Priya and Sam are typing…", line("1", "2")); assertEquals("3 people are typing…", line("1", "2", "5"))
   }
 }

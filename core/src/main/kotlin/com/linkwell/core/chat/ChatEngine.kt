@@ -5,6 +5,8 @@ import com.linkwell.core.crypto.Enc1Key
 import com.linkwell.core.crypto.FileCrypto
 import com.linkwell.core.hub.ChangesResponse
 import com.linkwell.core.hub.FileTransfer
+import com.linkwell.core.live.LiveOut
+import com.linkwell.core.live.TypingPeers
 import com.linkwell.core.protocol.FileInfo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -27,6 +29,7 @@ import com.linkwell.core.hub.ReadsDto
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import com.linkwell.core.hub.CallDto
 import com.linkwell.core.hub.DeviceApi
 import com.linkwell.core.hub.IncomingCallDto
 import com.linkwell.core.hub.HubCapabilities
@@ -47,6 +50,7 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -95,7 +99,8 @@ data class ChangeCheck(val cursor: String?, val synced: List<String>)
  * Driven by the app's ForegroundSync: on hubs with `changes`, [catchUp] and
  * [awaitChanges] tell which chats to [sync]; on older hubs it syncs every chat
  * on a timer. Per-chat `syncCursor` is always the source of truth; the feed's
- * global cursor is only a hint of where to wait next.
+ * global cursor is only a hint of where to wait next. On hubs with a live connection
+ * [com.linkwell.core.live.LiveSync] drives it: [catchUp] once per connection, then [receive].
  */
 class ChatEngine(
   private val api: DeviceApi,
@@ -144,6 +149,13 @@ class ChatEngine(
   /** Who is online, last seen and photo versions of the people I chat with (feature `presence`). */
   val peers: StateFlow<Peers> = _peers.asStateFlow()
 
+  /** The live connection while it stands. */
+  @Volatile internal var live: LiveOut? = null
+  /** Who is writing right now (live connection only). */
+  val typing = TypingPeers()
+  /** Tells the others in [chatId] that I am writing, or stopped. Does nothing without a live connection. */
+  fun sendTyping(chatId: String, active: Boolean) { live?.typing(chatId, active) }
+
   /**
    * Full check (app open/resume, and every few minutes): asks the change feed WITHOUT
    * `after` and syncs every chat whose newest message is past its local syncCursor.
@@ -156,16 +168,23 @@ class ChatEngine(
     applyChanges(r, full = true)
     checkedOnce = true
     if (caps.presence && _peers.value.version == null) refreshPeers()
+    for ((id, cursor) in unsaidReads.toMap()) if (store.chat(id)?.gone == false) tellRead(id, cursor) else unsaidReads.remove(id)
     return r.cursor
   }
 
   /** One changes request with the read-events cursor and presence version the hub supports. */
-  private suspend fun fetchChanges(after: String?, waitSeconds: Int): ChangesResponse = api.changes(
-    after, waitSeconds,
-    readsAfter = if (caps.readEvents) readsCursor.orEmpty() else null,
-    peersVersion = if (caps.presence) _peers.value.version else null,
-    calls = caps.calls,
-  )
+  private suspend fun fetchChanges(after: String?, waitSeconds: Int): ChangesResponse {
+    val heard = callFrames.get()
+    val r = api.changes(
+      after, waitSeconds,
+      readsAfter = if (caps.readEvents) readsCursor.orEmpty() else null,
+      peersVersion = if (caps.presence) _peers.value.version else null,
+      calls = caps.calls,
+    )
+    // A call frame that came meanwhile is newer than this answer: it must not stop that ring, or start one that ended.
+    if (caps.calls && callFrames.get() == heard) _incomingCall.value = r.incomingCall
+    return r
+  }
 
   /**
    * Waits (up to [waitSeconds]) for messages after the global [after] cursor and syncs
@@ -195,8 +214,78 @@ class ChatEngine(
   /** A call ringing this phone, as the last changes answer said (null: none). Only set on hubs with `calls`. */
   val incomingCall: StateFlow<IncomingCallDto?> = _incomingCall.asStateFlow()
 
+  // ---- live connection ----
+  // Called by LiveSync only; messages one at a time, in the order the hub sent them.
+
+  private val callFrames = AtomicInteger()
+
+  /** A call of mine rings, was answered or ended. */
+  internal fun callChanged(event: String, call: CallDto) {
+    if (!caps.calls) return
+    callFrames.incrementAndGet()
+    if (event == "ringing") {
+      if (call.role != "callee") return
+      val seconds = maxOf(caps.callRingSeconds, caps.callPushedRingSeconds ?: 0)
+      _incomingCall.value = IncomingCallDto(call.id, call.channelId, call.peer, seconds, call.media)
+    } else _incomingCall.update { if (it?.id == call.id) null else it }
+  }
+
+  /** Another device read [chatId] up to [cursor]. */
+  internal suspend fun readByOther(chatId: String, deviceId: String, cursor: Long) {
+    if (deviceId != me().deviceId) updateChat(chatId) { if (cursor > it.othersReadCursor) it.copy(othersReadCursor = cursor) else it }
+  }
+
+  /** Someone came online or left. False: not known here, so [refreshPeers] is needed. */
+  internal fun presenceChanged(deviceId: String, online: Boolean, at: String?): Boolean {
+    if (deviceId == me().deviceId) return true
+    peerFrames[deviceId] = online to at
+    if (_peers.value.byDevice(deviceId) == null) return false
+    _peers.update { it.with(peerFrames) }
+    return true
+  }
+
+  /** What presence frames said since the last [refreshPeers] was asked for. */
+  private val peerFrames = ConcurrentHashMap<String, Pair<Boolean, String?>>()
+  private fun Peers.with(heard: Map<String, Pair<Boolean, String?>>) = copy(list = list.map { p -> heard[p.deviceId]?.let { (on, at) -> p.copy(online = on, lastSeenAt = at ?: p.lastSeenAt) } ?: p })
+
+  internal suspend fun liveChats(): List<Chat> = store.chats().filter { !it.gone }
+
+  /** Ids of hub messages applied lately. Edits and reactions leave no row, and doing an old one again could undo a newer one. */
+  private val applied = object : LinkedHashMap<String, Unit>() {
+    override fun removeEldestEntry(eldest: Map.Entry<String, Unit>) = size > APPLIED_KEPT
+  }
+  private fun wasApplied(id: String) = synchronized(applied) { id in applied }
+  private fun noteApplied(id: String) { synchronized(applied) { applied[id] = Unit } }
+  /** Messages that just came over the live connection behind a newer one: surely new, whatever [applyPage] would think. */
+  private val justSent = ConcurrentHashMap.newKeySet<String>()
+
+  /**
+   * Stores one message from the live connection. Only for a chat that was caught up on this connection: it moves
+   * `syncCursor`, so an earlier gap would never be found again. False: could not be stored alone, [sync] the chat.
+   */
+  internal suspend fun receive(dto: MessageDto): Boolean {
+    val chatId = dto.channelId
+    val at = dto.cursor.toLongOrNull() ?: return false
+    // Waits for a send that is running: its answer must name the row before this echo looks for it.
+    val new = lock(chatId).withLock {
+      val synced = store.chat(chatId)?.syncCursor?.toLongOrNull() ?: return false
+      val known = wasApplied(dto.id) || store.message(dto.id) != null
+      if (at <= synced) {
+        // Committed late: the last few are read again together, so that they are applied in order.
+        if (!known) justSent += dto.id
+        return known
+      }
+      // Only a page carries device names.
+      if (!known && dto.senderDeviceId != me().deviceId && store.deviceName(dto.senderDeviceId) == null) return false
+      unsettled[chatId] = System.currentTimeMillis()
+      if (known) { updateChat(chatId) { it.copy(syncCursor = dto.cursor) }; return true }
+      applyPage(chatId, MessageListResponse(listOf(dto)), ring(chatId), Page.NEWER) { it.copy(syncCursor = dto.cursor) }
+    }
+    afterSync(chatId, new, first = false)
+    return true
+  }
+
   private suspend fun applyChanges(r: ChangesResponse, full: Boolean = false): List<String> {
-    if (caps.calls) _incomingCall.value = r.incomingCall
     applyReads(r.reads)
     if (caps.presence && r.peersVersion != null && r.peersVersion != _peers.value.version) refreshPeers()
     val ids = r.channelIds.toSet()
@@ -240,9 +329,7 @@ class ChatEngine(
     var rounds = 0
     while (true) {
       for (e in reads.events) {
-        if (e.deviceId == me().deviceId) continue
-        val cursor = e.latestReadCursor.toLongOrNull() ?: continue
-        updateChat(e.channelId) { if (cursor > it.othersReadCursor) it.copy(othersReadCursor = cursor) else it }
+        readByOther(e.channelId, e.deviceId, e.latestReadCursor.toLongOrNull() ?: continue)
       }
       readsCursor = reads.cursor ?: readsCursor
       if (!reads.more || ++rounds >= 20) return
@@ -252,12 +339,13 @@ class ChatEngine(
 
   /** Reloads who is online and their photo versions. Failures keep the old picture. */
   suspend fun refreshPeers() {
+    peerFrames.clear() // the answer knows about these; those that come from now on are newer than it may be
     val r = runCatching { api.peers() }.getOrNull() ?: return
     val mine = me().deviceId
     _peers.value = Peers(
       r.version,
       r.peers.filter { it.deviceId != mine }.map { Peer(it.deviceId, it.name, it.channelIds.toSet(), it.online, it.lastSeenAt, it.avatarVersion) },
-    )
+    ).with(peerFrames)
   }
 
   /** Refreshes the chat list from the hub. Chats no longer listed are marked gone. */
@@ -326,9 +414,13 @@ class ChatEngine(
   suspend fun sync(chatId: String): Int {
     val first = store.chat(chatId)?.syncCursor == null
     val count = syncLocked(chatId)
-    resolveDirectTitle(chatId, count > 0 || first)
-    if (count > 0 && media != null) fetchScope.launch { runCatching { fetchPending(chatId) } }
+    afterSync(chatId, count, first)
     return count
+  }
+
+  private suspend fun afterSync(chatId: String, new: Int, first: Boolean) {
+    resolveDirectTitle(chatId, new > 0 || first)
+    if (new > 0 && media != null) fetchScope.launch { runCatching { fetchPending(chatId) } }
   }
 
   private suspend fun syncLocked(chatId: String): Int = lock(chatId).withLock {
@@ -374,6 +466,7 @@ class ChatEngine(
   ): Int {
     val ordered = page.messages.sortedBy { it.cursor.toLong() }
     val names = page.devices.associate { it.id to it.name }.filter { (id, name) -> knownNames[id] != name }
+    val done = mutableListOf<String>()
     val count = store.batch {
       val chat = store.chat(chatId) ?: return@batch 0 // removed from this phone meanwhile
       if (cleared != null && cleared != (clears[chatId] ?: 0)) return@batch 0
@@ -387,12 +480,13 @@ class ChatEngine(
         val late = at <= synced
         // An unknown message below the cursor came late only if one stored after it is about as old. Otherwise
         // it was cleared here by a version of the app that kept no trace of cleared messages.
-        if (late && store.message(dto.id) == null && known.none { it.cursor.toLong() > at && closeInTime(it, dto) }) {
+        if (late && dto.id !in justSent && store.message(dto.id) == null && known.none { it.cursor.toLong() > at && closeInTime(it, dto) }) {
           matchUnsent(dto, ring, first = true) // one of mine that waits to be recognised is welcome in any case
           continue
         }
         val isNew = !late || store.message(dto.id) == null
         if (kind == Page.OLDER || !matchUnsent(dto, ring, first = kind == Page.FIRST)) applier.apply(dto, me().deviceId, ring)
+        done += dto.id
         if (!isNew) continue
         val row = if (late) store.message(dto.id) ?: continue else null // edits and reactions leave no row: nothing to count
         new++
@@ -402,6 +496,7 @@ class ChatEngine(
       new
     }
     knownNames += names
+    if (kind != Page.OLDER) for (id in done) { noteApplied(id); justSent -= id }
     return count
   }
 
@@ -467,16 +562,27 @@ class ChatEngine(
     page.nextCursor != null && cleared == (clears[chatId] ?: 0)
   }
 
-  /** Marks the chat read here and tells the hub (one tiny non-peek read moves our read position). */
+  /** Marks the chat read here and tells the hub: over the live connection, else with one tiny non-peek read. */
   suspend fun markRead(chatId: String) {
-    var moved = false
+    var moved: Long? = null
     updateChat(chatId) {
       val newest = it.syncCursor?.toLongOrNull() ?: 0
-      moved = newest > it.readCursor
-      if (moved) it.copy(readCursor = newest) else it
+      moved = newest.takeIf { n -> n > it.readCursor }
+      if (moved != null) it.copy(readCursor = newest) else it
     }
-    if (moved) runCatching { api.messages(chatId, limit = 1, peek = false) }
+    moved?.let { tellRead(chatId, it) }
   }
+
+  /** Read positions the hub has not confirmed. Said again with the next full check, or the others would never see the ticks. */
+  private val unsaidReads = ConcurrentHashMap<String, Long>()
+
+  private suspend fun tellRead(chatId: String, cursor: Long) {
+    unsaidReads[chatId] = cursor
+    val socket = live
+    if (socket != null) socket.read(chatId, cursor) else runCatching { api.messages(chatId, limit = 1, peek = false) }.onSuccess { readSaved(chatId, cursor) }
+  }
+
+  internal fun readSaved(chatId: String, cursor: Long) { unsaidReads.computeIfPresent(chatId) { _, c -> if (c <= cursor) null else c } }
 
   // ---- sending ----
   // Every message is a row first. SENDING: a request is running. queued: it surely never left, and goes
@@ -848,6 +954,7 @@ class ChatEngine(
       val e = Envelope(kind = Envelope.Kind.RENAME, body = name, from = me().displayName)
       val sent = api.publish(chatId, PayloadCodec.encode(e, chat.format, keys.key(chatId)))
       applier.apply(sent, me().deviceId, ring(chatId))
+      noteApplied(sent.id)
     }
   }
 
@@ -956,6 +1063,7 @@ class ChatEngine(
       // Apply now so the change shows at once; when sync brings the same op back, applying it again changes nothing.
       val op = PendingOp(sent.id, chat.id, target.serverId, e.kind, me().deviceId, e.from.orEmpty(), e.body, e.emoji)
       store.message(target.serverId)?.let { applier.applyOp(op, it) }
+      noteApplied(sent.id)
     }
   }
 
@@ -1269,6 +1377,7 @@ class ChatEngine(
     private const val OVERLAP = 20L
     /** After this long nothing with a lower cursor appears any more. */
     private const val SETTLE_MS = 10_000L
+    private const val APPLIED_KEPT = 500
     private val ISO = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'").withZone(ZoneOffset.UTC)
     /** True when sending failed because the device token is dead (user must sign in again). */
     /** How long "Undo" is offered after a delete on this phone only. */

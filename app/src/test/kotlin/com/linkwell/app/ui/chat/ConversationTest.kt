@@ -115,6 +115,9 @@ class ConversationTest {
     val cut = noLink(com.linkwell.app.sync.Connection.NO_INTERNET)
     assertEquals("No internet" to false, chatHead(chat, null, true, false, false, listOf(peer(true)), null, cut).let { it.subtitle to it.online })
     assertEquals("Locked on this phone", chatHead(chat, null, false, false, false, emptyList(), null, cut).subtitle)
+    fun writing(c: Chat, key: Boolean = true, link: String? = null) = chatHead(c, null, key, false, false, listOf(peer(true)), listOf("Priya", "You"), link, "Typing…").subtitle
+    assertEquals("Typing…", writing(chat)); assertEquals("Typing…", writing(chat.copy(direct = false))); assertEquals("Not private · Typing…", writing(chat.copy(encrypted = false)))
+    assertEquals("Locked on this phone", writing(chat, key = false)); assertEquals("No internet", writing(chat, link = cut))
     assertNull(noLink(com.linkwell.app.sync.Connection.CONNECTED)); assertNull(noLink(com.linkwell.app.sync.Connection.QUIET))
   }
 

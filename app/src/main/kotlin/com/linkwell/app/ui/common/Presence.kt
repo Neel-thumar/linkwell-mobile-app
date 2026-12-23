@@ -22,6 +22,23 @@ internal fun lastSeenShort(iso: String?, now: Instant = Instant.now(), zone: Zon
   lastSeenText(iso, now, zone)?.removePrefix("Last seen ")?.let { "Seen " + if (it.startsWith("today at ")) it.removePrefix("today at ") else it.substringBefore(" at ") }
 
 /**
+ * Who is writing in a chat: "Typing…", in a group "Priya is typing…", "Priya and Sam are typing…", "3 people are typing…".
+ * [devices] are the writing ones; my own other phones ([me]) do not count. Null: nobody.
+ */
+internal fun typingText(devices: Set<String>, peers: List<Peer>, group: Boolean, me: String): String? {
+  if (devices.isEmpty()) return null
+  // Null: a device not heard of yet.
+  val names = devices.map { id -> peers.firstOrNull { it.deviceId == id }?.name }.filter { it != me }.distinct()
+  return when {
+    names.isEmpty() -> null
+    !group -> "Typing…"
+    names.size == 1 -> "${names[0] ?: "Someone"} is typing…"
+    names.size == 2 && null !in names -> "${names[0]} and ${names[1]} are typing…"
+    else -> "${names.size} people are typing…"
+  }
+}
+
+/**
  * Presence line for a chat header from the chat's [peers]: "Online" / "Last seen …" for a
  * direct chat, "2 online" for a group. Null when the hub knows nothing (no presence feature,
  * nobody seen yet), so the caller shows its usual subtitle.

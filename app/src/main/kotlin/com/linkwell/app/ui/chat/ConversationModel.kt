@@ -40,6 +40,7 @@ import com.linkwell.core.chat.FileMeta
 import com.linkwell.core.control.Control
 import com.linkwell.core.control.ControlCodec
 import com.linkwell.core.hub.HubException
+import com.linkwell.core.live.TypingSender
 import com.linkwell.core.links.QrLink
 import java.time.LocalDate
 import java.time.ZonedDateTime
@@ -227,6 +228,7 @@ internal class ConversationModel(app: LinkWellApp, val session: Session, val cha
 
   fun leave() {
     arriving?.cancel()
+    typing.stopped()
     container.leaveChat(chatId)
     draft.flush()
   }
@@ -323,11 +325,20 @@ internal class ConversationModel(app: LinkWellApp, val session: Session, val cha
 
   // ---- writing ----
 
+  private val typing = TypingSender(viewModelScope) { session.engine.sendTyping(chatId, it) }
+
+  /** The user changed the text in the composer (not an edit of an old message). */
+  fun type(text: String) {
+    draft.type(text)
+    typing.typed(text)
+  }
+
   /** Sends what is in the composer. */
   fun send() {
     val text = draft.text.trim()
     if (text.isEmpty()) return
     val reply = draft.reply
+    typing.stopped()
     draft.type("")
     draft.reply = null
     sendText(text, reply?.serverId)
