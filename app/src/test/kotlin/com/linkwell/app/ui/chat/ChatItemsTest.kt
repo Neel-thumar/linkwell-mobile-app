@@ -64,4 +64,16 @@ class ChatItemsTest {
     assertNull(quoteOf(m, mapOf("1" to q.copy(hidden = true)), emptyMap())!!.localId)
     assertNull(quoteOf(q, emptyMap(), emptyMap()))
   }
+
+  @Test fun `of several unsent messages only the last one explains itself`() {
+    fun waiting(id: String) = msg(id, "a", "2026-12-18T10:00:00Z").copy(queued = true)
+    val items = buildChatItems(listOf(msg("1", "a", "2026-12-18T10:00:00Z"), waiting("2"), waiting("3")), utc, today).filterIsInstance<ChatItem.Msg>()
+    assertEquals(listOf(false, true, false), items.map { it.waitsHere })
+  }
+
+  @Test fun `known photos survive the file`() {
+    val faces = mapOf("c1" to com.linkwell.app.ui.common.KnownFace("d1", "v1"), "c2" to com.linkwell.app.ui.common.KnownFace("d2", "v2"))
+    assertEquals(faces, com.linkwell.app.ui.common.readFaces(com.linkwell.app.ui.common.writeFaces(faces)))
+    assertEquals(emptyMap<String, Any>(), com.linkwell.app.ui.common.readFaces("broken\n"))
+  }
 }

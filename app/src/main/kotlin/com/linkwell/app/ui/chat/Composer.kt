@@ -20,6 +20,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.linkwell.app.ui.common.clock
 import com.linkwell.app.ui.components.ComposerArea
 import com.linkwell.app.ui.components.ComposerButton
@@ -107,10 +108,12 @@ internal fun Modifier.allFingersUp(action: () -> Unit): Modifier {
 
 /** While a voice message is recorded, or waits after the recording had to stop. Only this follows the clock. */
 @Composable
-internal fun VoiceComposer(running: Boolean, holding: Boolean, elapsedMs: () -> Long, onDelete: () -> Unit, onSend: () -> Unit) {
+internal fun VoiceComposer(running: Boolean, holding: Boolean, elapsedMs: () -> Long, onDelete: () -> Unit, onSend: () -> Unit, onHear: () -> Unit) {
   var ms by remember { mutableLongStateOf(elapsedMs()) }
   LaunchedEffect(running) { do { ms = elapsedMs(); delay(200) } while (running) }
-  RecordingBar(clock(ms), running, holding, onDelete, onSend)
+  val play by VoicePlayer.state.collectAsStateWithLifecycle()
+  val heard = !running && play.id == ConversationModel.HEARD
+  RecordingBar(clock(if (heard) play.positionMs else ms), running, holding, onDelete, onSend, onHear = onHear, playing = heard && play.playing)
 }
 
 @Composable

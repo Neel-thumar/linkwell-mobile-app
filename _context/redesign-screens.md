@@ -45,7 +45,7 @@ Files: `auth/*`, `intro/*`, `lock/*`, `agent/*`, `common/Ui.kt`, `../MainActivit
 
 **Lock** `LockGate`: mark, "LinkWell is locked", Primary "Unlock"; asks by itself once. Words from the spec.
 
-**AI chats** `AgentRoomsScreen`: rows `LwRow` with `Avatar(kind = Agent)`, status and "Ends …"; ⋮ on each row (Remove); bottom Primary "Start an AI chat"; row "Join with a code or link". Start: optional topic → `NumberedSteps` with "Copy invitation" → waiting. **AI chat** `AgentRoomScreen`: `ChatTopBar` (squared avatar), always visible line "Not private: LinkWell can read AI chats · Ends tomorrow at 14:05" with "Keep longer" (large text: one short line, Keep longer is in ⋮), bubbles (longer answers of the AI laid out by `MarkdownText`) and composer from the components, ⋮: invite, end, remove. **Join** `AgentJoinScreen(link, back, joined)`: `closes`, preview, name, Primary "Join".
+**AI chats** `AgentRoomsScreen`: rows `LwRow` with `Avatar(kind = Agent)`, status and "Ends …"; ⋮ on each row (Remove); bottom Primary "Start an AI chat"; row "Join with a code or link". Start: optional topic → `NumberedSteps` with "Copy invitation" → waiting. **AI chat** `AgentRoomScreen`: `ChatTopBar` (squared avatar), always visible two lines "Not private: LinkWell can read AI chats." and "Ends tomorrow at 14:05" with "Keep longer" at the right (large text: one short line, Keep longer is in ⋮), bubbles (longer answers of the AI laid out by `MarkdownText`) and composer from the components, ⋮: invite, end, remove. **Join** `AgentJoinScreen(link, back, joined)`: `closes`, preview, name, Primary "Join".
 
 | State | |
 |---|---|
@@ -56,7 +56,7 @@ Files: `auth/*`, `intro/*`, `lock/*`, `agent/*`, `common/Ui.kt`, `../MainActivit
 ## Home, new chat, codes
 Files: `chats/*`, `qr/*`, `share/*`.
 
-**Home** `ChatListScreen(open, archived, back)`, top to bottom: `HomeTopBar("Chats")` with "You" and my photo → YouKey; `SearchField`; `ConnectionLine(connection.line, refreshNow)`; at most one `Notice` (update, "Open LinkWell to get messages" after the first chat, or "Your chats are only on this phone" from three chats); `FilterToggle`s Unread and Groups from 10 chats; rows "AI chats · 1 active" and "Archived" when not empty; `ChatListRow`s; `FloatingAction("New chat")`. Pull to refresh → `sync.refreshAndWait()`, then "Checked just now". Pictures: `HomePreviews.kt`.
+**Home** `ChatListScreen(open, archived, back)`, top to bottom: `HomeTopBar("Chats")` with "You" and my photo → YouKey; `SearchField`; `ConnectionLine(connection.line, refreshNow)`; at most one `Notice` (update, "Open LinkWell to get messages" after the first chat, or "Your chats are only on this phone" from three chats); `FilterToggle`s Unread and Groups from 10 chats; row "AI chats · 1 active" only while one is active or unread; `ChatListRow`s; "Archived" after the last one; `FloatingAction("New chat")`, only its icon while scrolling down. Pull to refresh → `sync.refreshAndWait()`, then "Checked just now". Pictures: `HomePreviews.kt`.
 - Waiting row: title "New chat", `waiting = true`, tap → `ChatCodeKey(chatId)`. Draft shows even without messages.
 - Long-press: `LwSheet` titled with the name: pin, mark unread, rename for me, archive, chat info.
 - New chat sheet: three `SheetRow`s with details, hairline, "Connect something else" which swaps the sheet to "AI agent" (AgentRoomsKey) and "Computer" (ComputerSetupKey). My code and New group go through the account gate; scanning does so on Start chat.

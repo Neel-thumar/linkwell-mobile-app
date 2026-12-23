@@ -121,8 +121,8 @@ fun WaitingAndHint() = Row {
 
 @Composable private fun Composers() = Column {
   Write(); Write("See you there"); Write(edit = EditOf("4", "I booked two seats", "I booked three seats")); Write(edit = EditOf("4", "I booked two seats", "I booked three seats", saving = true))
-  VoiceComposer(false, false, { 7_000 }, {}, {})
-  RecordingBar("0:03", running = true, holding = true, onDelete = {}, onSend = {}); RecordingBar("0:07", running = true, onDelete = {}, onSend = {})
+  VoiceComposer(false, false, { 7_000 }, {}, {}, {})
+  RecordingBar("0:03", running = true, holding = true, onDelete = {}, onSend = {}); RecordingBar("0:07", running = true, onDelete = {}, onSend = {}); RecordingBar("0:07", running = false, onDelete = {}, onSend = {}, onHear = {})
   NoComposer(NoWriting.Locked, true) {}; NoComposer(NoWriting.Gone, false) {}
 }
 @Preview(widthDp = 720) @Composable fun ComposersBoth() = Row { for (d in listOf(false, true)) LinkWellTheme(d, true) { Box(Modifier.weight(1f)) { Composers() } } }

@@ -24,10 +24,10 @@ sealed interface ChatItem {
 
   /**
    * [first]/[last]: first and last bubble of a run of messages from the same sender
-   * within a few minutes. Runs sit closer together. [time] ("14:05") and [control] are worked out
+   * within a few minutes. Runs sit closer together. [waitsHere]: more unsent ones follow, and the last of them says so for all. [time] ("14:05") and [control] are worked out
    * with the list, so drawing a row does neither.
    */
-  data class Msg(val m: ChatMessage, val first: Boolean, val last: Boolean, val time: String = "", val control: Control? = null) : ChatItem { override val key = m.localId }
+  data class Msg(val m: ChatMessage, val first: Boolean, val last: Boolean, val time: String = "", val control: Control? = null, val waitsHere: Boolean = false) : ChatItem { override val key = m.localId }
 }
 
 private const val RUN_GAP_SECONDS = 5 * 60
@@ -56,7 +56,7 @@ fun buildChatItems(
     if (day != lastDay) { out += ChatItem.Day(dayLabel(day, today), "day-$day"); lastDay = day }
     if (m.localId == unreadFrom) out += ChatItem.Unread(unreadCount)
     val control = if (m.content == Content.CONTROL) ControlCodec.parseRaw(m.raw, m.mine) else null
-    out += ChatItem.Msg(m, first = !sameRun(i - 1, i), last = !sameRun(i, i + 1), time = times[i].format(clock), control = control)
+    out += ChatItem.Msg(m, first = !sameRun(i - 1, i), last = !sameRun(i, i + 1), time = times[i].format(clock), control = control, waitsHere = m.queued && messages.getOrNull(i + 1)?.queued == true)
   }
   // Counted from the newest, so loading older messages does not rename the headers on screen.
   val seen = HashMap<String, Int>()

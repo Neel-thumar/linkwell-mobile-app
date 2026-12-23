@@ -133,4 +133,36 @@ class ConversationTest {
   }
 
   @Test fun `a tap on the mic is not a hold`() { assertFalse(wasHeld(150)); assertTrue(wasHeld(400)) }
+
+  @Test fun `a draft that was sent before the app ended does not come back`() {
+    val sent = listOf(msg("1", true, SendState.SENT).copy(body = "see you"), msg("2", false, SendState.SENT).copy(body = "ok"))
+    assertEquals(true, wasSent("see you ", sent))
+    assertEquals(false, wasSent("ok", sent)) // theirs
+    assertEquals(false, wasSent("see you soon", sent))
+    assertEquals(false, wasSent("see you", emptyList()))
+  }
+
+  /** A list at [at]; each entry of [arriving] is how many rows come in below during one move. */
+  private class FakeList(var at: Int, val arriving: ArrayDeque<Int>) {
+    val jumps = mutableListOf<Int>()
+    var glides = 0
+    private fun moved(to: Int) { at = to + (arriving.removeFirstOrNull() ?: 0) }
+    fun go(reduced: Boolean) = kotlinx.coroutines.runBlocking {
+      goToNewest({ at }, { at == 0 }, reduced, { jumps += it; moved(it) }, { glides++; moved(0) }, {})
+    }
+  }
+
+  @Test fun `to the newest message from far away, also while messages come in`() {
+    val far = FakeList(353, ArrayDeque()).apply { go(false) }
+    assertEquals(0, far.at)
+    assertEquals(listOf(GLIDE_ROWS), far.jumps)
+    val busy = FakeList(353, ArrayDeque(listOf(0, 47, 3, 1))).apply { go(false) }
+    assertEquals(0, busy.at)
+    assertEquals(1, busy.glides)
+    val near = FakeList(5, ArrayDeque()).apply { go(false) }
+    assertEquals(emptyList<Int>(), near.jumps)
+    val still = FakeList(353, ArrayDeque(listOf(2))).apply { go(true) }
+    assertEquals(0, still.at)
+    assertEquals(0, still.glides)
+  }
 }

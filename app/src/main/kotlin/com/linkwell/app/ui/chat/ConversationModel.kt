@@ -475,9 +475,14 @@ internal class ConversationModel(app: LinkWellApp, val session: Session, val cha
     recording = if (recorded == null) Recording.Off else Recording.Held
   }
 
-  fun dropRecording() { holding = false; recorder.cancel(); recorded?.drop(); recorded = null; recording = Recording.Off }
+  /** Listen to it before it is sent. */
+  fun hearRecording() { recorded?.let { VoicePlayer.toggle(HEARD, it.path) { say("This recording can't be played.") } } }
+  private fun hush() { if (VoicePlayer.state.value.id == HEARD) VoicePlayer.stop() }
+
+  fun dropRecording() { hush(); holding = false; recorder.cancel(); recorded?.drop(); recorded = null; recording = Recording.Off }
 
   fun sendRecording() {
+    hush()
     val r = recorded ?: recorder.finish()
     recorded = null
     recording = Recording.Off
@@ -550,9 +555,11 @@ internal class ConversationModel(app: LinkWellApp, val session: Session, val cha
     else session.engine.unlock(chatId)
   }
 
-  override fun onCleared() { recorder.cancel(); recorded?.drop() }
+  override fun onCleared() { hush(); recorder.cancel(); recorded?.drop() }
 
   companion object {
+    /** The player's name for the recording that is not sent yet. */
+    const val HEARD = "not-sent-yet"
     /** Key of the "new messages" line. */
     const val UNREAD = "unread"
     private const val BIG = 500

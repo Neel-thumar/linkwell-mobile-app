@@ -83,6 +83,7 @@ class Recorded(private val file: File, val ms: Long) {
   /** The sound, once; the file is gone afterwards. */
   suspend fun take(): ByteArray = withContext(Dispatchers.IO) { file.readBytes().also { file.delete() } }
   fun drop() { file.delete() }
+  val path: String get() = file.path
 }
 
 /**

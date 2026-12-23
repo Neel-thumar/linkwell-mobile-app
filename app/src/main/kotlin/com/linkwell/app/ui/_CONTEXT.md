@@ -22,7 +22,7 @@ Verified: 2026-12-23
 - Does: AI chats (code name: agent rooms). `AgentRoomsScreen` (list, ⋮ Remove, start and join sheets), `AgentJoinScreen` (preview, name, join; ViewModel, since the link works once), `AgentRoomScreen` (messages, always visible "Not private" and end line with Keep longer; drafts in `container.agentDrafts`, invitation steps while waiting, ⋮: invite, copy all, end, remove), `AgentUi.kt` (words, sheets' insides, `InviteSteps`; tested), `AgentPreviews.kt`. See [agent rooms](../../../../../../../../_context/agent-rooms.md).
 - Careful: titles go through `aiChatTitle`; the `title` of core and AgentDb says "Agent room".
 ### [chats/ChatListScreen.kt](./chats/ChatListScreen.kt)
-- Does: home and Archived. Top bar with "You" and my photo, search (people and groups, then messages), connection line, one `HomeNote` (update, else "Open LinkWell to get messages", else "Your chats are only on this phone" when `HomeModel.isMyOnlyPhone`; closed for good in `HomeNotes`), `homeLine` (trouble, else freshness after a longer absence), Unread and Groups filters from 10 chats, rows "AI chats" and "Archived", chats, "New chat". Pull to check. Stateless parts: `HomeContent`, `ArchivedContent`; pictures in [HomePreviews.kt](./chats/HomePreviews.kt).
+- Does: home and Archived. Top bar with "You" and my photo, search (people and groups, then messages), connection line, one `HomeNote` (update, else "Open LinkWell to get messages", else "Your chats are only on this phone" when `HomeModel.isMyOnlyPhone`; closed for good in `HomeNotes`), `homeLine` (trouble, else freshness after a longer absence), Unread and Groups filters from 10 chats, row "AI chats" (only active or unread), chats, "Archived", "New chat" (its icon alone while scrolling down). Pull to check. Stateless parts: `HomeContent`, `ArchivedContent`; pictures in [HomePreviews.kt](./chats/HomePreviews.kt).
 - How: [HomeModel.kt](./chats/HomeModel.kt) works out `HomeState` (list of `ChatLine`) off the main thread and keeps the last value, so coming back keeps list and scroll place. [ChatLines.kt](./chats/ChatLines.kt) is the pure part (words of a row, status, filters, search hits), tested by [ChatLinesTest](../../../../../../test/kotlin/com/linkwell/app/ui/chats/ChatLinesTest.kt). [HomeSheets.kt](./chats/HomeSheets.kt): New chat sheet, long-press sheet, rename, remove. [NewGroupScreen.kt](./chats/NewGroupScreen.kt): name, then the group's code.
 - Used by: [share/](./share/SharePickerScreen.kt) uses `HomeModel`, `ChatLine`, `FaceAvatar`; [HomeModel.shortcuts](./chats/HomeModel.kt) feeds `ChatShortcuts`.
 - Careful: online and photo live in `faces`, the connection in `ConnectionSlot`: never put them into `ChatLine` or `HomeState`, every row would be drawn again. A waiting chat (`hubTitle` = my name) with a message or draft is an ordinary row, else its text could not be reached. A computer's chat is known by its stored `hello` (`latestHello`, asked once per group).
@@ -43,7 +43,7 @@ Verified: 2026-12-23
 - Does: wires one chat: top bar (`chatHead`), calls, pickers, permissions, sheets. Everything goes through:
   - [ConversationModel](./chat/ConversationModel.kt): ViewModel per chat. [ChatWindow](../data/db/ChatWindow.kt) → `Rows` (newest first, off the main thread), arriving (first unread, catch-up sync, mark read), `goTo` jumps, in-chat search over the whole stored chat, voice recording, reactions shown before the hub confirms, unlocking.
   - [MessageList](./chat/MessageList.kt): `MessageList` (stateless) and `Conversation` (first place, jumps, following, load older). [MessageBubble](./chat/MessageBubble.kt): one row, swipe to reply, long press. [ChatItems](./chat/ChatItems.kt): day, unread and message rows, `messageWords`, `quoteOf`; pure.
-  - [ChatDraft](./chat/ChatDraft.kt): text, reply and edit of one chat, per process (`Drafts`), text saved to `chat_prefs.draft`. [Composer](./chat/Composer.kt), [MessageActions](./chat/MessageActions.kt) (`messageCan`), [UnlockSheet](./chat/UnlockSheet.kt), [ChatMenu](./chat/ChatMenu.kt) (at most six items).
+  - [ChatDraft](./chat/ChatDraft.kt): text, reply and edit of one chat, per process (`Drafts`), text saved to `chat_prefs.draft` 0.3 s after typing; at the first read after a start a draft equal to my newest message is dropped (`wasSent`). [Composer](./chat/Composer.kt), [MessageActions](./chat/MessageActions.kt) (`messageCan`), [UnlockSheet](./chat/UnlockSheet.kt), [ChatMenu](./chat/ChatMenu.kt) (at most six items).
   - Uploads: `rememberSending` in [MediaContent](./chat/MediaContent.kt) follows one file of `engine.uploads`, so a percent redraws one bubble. `VoiceRecorder.finish` gives a file, read off the main thread when sent.
   - [SendPreviewScreen](./chat/SendPreviewScreen.kt): picked photos or a file before sending; its caption is the chat's draft. [MediaContent](./chat/MediaContent.kt), [MediaPlayback](./chat/MediaPlayback.kt) (`VoicePlayer`, `VoiceRecorder`), [FileActions](./chat/FileActions.kt): see [files](../../../../../../../../_context/files.md).
   - [ChatPreviews](./chat/ChatPreviews.kt): render these after any change here.
@@ -86,6 +86,9 @@ Verified: 2026-12-23
 - Does: `ChatShortcuts` (top 4 chats as dynamic, long-lived shortcuts: launcher long-press and direct share; ids `chat:<id>`; waiting chats are left out by [HomeModel](./chats/HomeModel.kt)), [SharePickerScreen](./share/SharePickerScreen.kt) (pick a chat for shared or forwarded text; it is saved as the draft before the chat opens, never sent unseen; only chats I can write in; "Another app" when forwarding).
 ### [common/Ui.kt](./common/Ui.kt)
 - Does: `AppScope`, `friendlyError` (never shows exception text, looks inside wrappers; tested), `Runner`/`rememberRunner` (one job at a time; `tag` + `isBusy(tag)` for pages with several buttons, `onError` to show a failure in place), `WorkModel` (ViewModel base for input and work that must survive rotation but not reach saved state), `rememberPaste`, `Connection.line` (sync state → `ConnectionLine`); `openOr` (a picker on a phone without one gives a sentence), `TAP_YOU`, `plural`, `sizeText`, `clipOf`.
+### [common/KnownFaces.kt](./common/KnownFaces.kt)
+- Does: remembers the last known photo (device id and version) of each chat of two, so a start without connection shows photos, not letters. Written by [HomeModel](./chats/HomeModel.kt) `faces`, read there, in the chat's top bar and in Chat info while the hub has said nothing.
+- Careful: its file lies in the folder of [AvatarCache](../data/AvatarCache.kt), so signing out clears it; a missing file empties the memory too.
 ### [common/Times.kt](./common/Times.kt)
 - Does: every way to write a time or a length of time, with one cache of formatters.
 ### [common/Markdown.kt](./common/Markdown.kt)
@@ -93,6 +96,9 @@ Verified: 2026-12-23
 - Careful: a Runner's `onDone` is skipped once the screen is left; what must happen in any case goes in `block`.
 
 ## Decisions
+- 2026-12-23 A sent draft is recognised at the next start (`wasSent`) instead of being cleared before sending, because a kill in between would lose the text. Price: a draft that repeats my last message word for word is not restored.
+- 2026-12-23 "Go to the newest message" jumps to `GLIDE_ROWS` rows from the end and glides the rest (`goToNewest`), because gliding over 350 rows took seconds.
+- 2026-12-23 A voice message that waits can be heard before sending (`hearRecording`, `VoicePlayer` id `HEARD`).
 - 2026-12-23 A draft lives in one `ChatDraft` per chat and process, shared by composer and send preview, because a caption or half-typed text must survive rotation, leaving and going back.
 - 2026-12-23 A tap on a text bubble opens its actions, because long press may not be the only way.
 - 2026-12-23 A chat code of another chat scanned in Unlock goes to the join question, because joining it silently would surprise.
@@ -101,11 +107,15 @@ Verified: 2026-12-23
 - 2026-12-23 A phone code holds at most 2300 bytes (`fitPhoneCode`): keys of the newest chats first, and the page says how many were left out. More could not be scanned, and above 2953 bytes the QR library fails.
 
 ## Lessons
+- 2026-12-23 Judge scrolling only in a build that is not debuggable: on the phone 42% slow frames in the debug build, 0.4% otherwise.
 - 2026-12-23 `rememberViewModelStoreNavEntryDecorator()` without an argument clears every screen's ViewModel when `NavDisplay` leaves composition, which the app lock does. Hence the store above the lock.
 - 2026-12-23 Two entries of the same chat on screen during a screen change leave `openChatId` empty (the old one leaves after the new one entered). `Navigator.chat` therefore keeps the chat that is in front.
 - 2026-12-23 Day headers need unique keys: phones with different clocks can bring the same day twice, and equal LazyColumn keys crash.
 
 ## Open items
+- An incoming call shows the caller's device name instead of the name I gave the chat (tester, 2026-12-23, D12). [CallOverlay](./calls/CallOverlay.kt) shows the name inside the call state; the notification takes it from `CallController.peerName`.
+- A used sign-up link is refused only after step 2; checking it at step 1 needs to know what the server offers (unverified).
+- `JumpToLatest` covers the end of long incoming messages (tester, 2026-12-23).
 - The redesign has only been rendered as previews, never run on a device.
 - Signing another phone out was read in the hub's source, never tried against a hub.
 - Ideas not built: typing indicators (need WebSocket), multi-select, widget, two-pane layout, video playback.

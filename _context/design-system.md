@@ -30,7 +30,7 @@ Typeface: Atkinson Hyperlegible Next and Mono (OFL, licence in `res/raw/atkinson
 |---|---|
 | A page | `LwScreen` (bar, insets, snackbar, bottom button; `scroll = false` + `listPadding()` for lazy lists), `PageIntro` for a page that asks one thing |
 | Bars | `LwTopBar`, `HomeTopBar`, `ChatTopBar`, `FindBar` |
-| Buttons | `LwButton`: at most one Primary per screen; Danger only deletes. `busy` while working. Several: `ButtonStack`, never side by side. `FloatingAction`, `LwLink` for a way few people need, `LwIconButton` (needs a label), `FilterToggle` |
+| Buttons | `LwButton`: at most one Primary per screen; Danger only deletes. `busy` while working. Several: `ButtonStack`, never side by side. `FloatingAction(wide =)` (false: only the icon, while scrolling), `LwLink` for a way few people need, `LwIconButton` (needs a label), `FilterToggle` |
 | Input | `LwField` (`help`, `error` under it), `SearchField` |
 | Rows | `ChatListRow`; `LwRow` for other lists; `SettingSection` with `SettingItem`, `SettingSwitch`; `ChoiceRow` |
 | People | `PeerAvatar` (loads the photo), `Avatar(kind =)`, `CountBadge`. Colour key: the device id if known, else the name |
@@ -38,7 +38,7 @@ Typeface: Atkinson Hyperlegible Next and Mono (OFL, licence in `res/raw/atkinson
 | Questions | `ConfirmDialog` (title is the question with the name, body says what is lost and for whom, button is the verb), `DeleteMessageDialog`, `ChoiceDialog`, `InputDialog` |
 | Telling | `EmptyState`, `Notice`, `ConnectionLine(sync state .line)`, `SlowNote(busy)`, `WorkingPane`, `SkeletonRows`, `NumberedSteps`, `offerUndo` |
 | Codes | `CodeFrame { QrCode(..) }`: always white |
-| Chat | `Bubble` + `BubbleText(above = quote or name) { BubbleMeta }`, `BubbleNote`, `BubbleQuote`, `ReactionStrip`, `ReactionPicker`, `DayDivider`, `UnreadDivider`, `ChatNote`, `JumpToLatest`; `ComposerArea` with `ComposerButton`, `ComposerField`, `ComposerContext`; `ComposerPanel` instead of a composer; `RecordingBar(running =)`; `MarkdownText(ink, soft, inset)` for laid-out text in a bubble |
+| Chat | `Bubble` + `BubbleText(above = quote or name) { BubbleMeta }`, `BubbleNote(onClick =)` when its words say "Tap", `BubbleQuote`, `ReactionStrip`, `ReactionPicker`, `DayDivider`, `UnreadDivider`, `ChatNote`, `JumpToLatest`; `ComposerArea` with `ComposerButton`, `ComposerField`, `ComposerContext`; `ComposerPanel` instead of a composer; `RecordingBar(running =, onHear =, playing =)`; `MarkdownText(ink, soft, inset)` for laid-out text in a bubble |
 | Media | `MediaFrame`, `FileTile`, `VoiceBar(meta = time and ticks)` with a `Transfer` state and `onCancel` while sending; `Removable` in the send preview |
 | Calls | `CallHeader`, `CallControls`, `CallButton`, colours `CallColors` in both themes |
 

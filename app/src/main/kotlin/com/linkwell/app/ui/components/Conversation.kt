@@ -29,6 +29,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -152,9 +153,10 @@ fun BubbleMeta(time: String, mine: Boolean, modifier: Modifier = Modifier, statu
 
 /** Under a bubble: "Not sent. Tap to try again", "Not sent yet. …". Sits on the chat background. */
 @Composable
-fun BubbleNote(text: String, danger: Boolean = false, modifier: Modifier = Modifier) = Text(
+fun BubbleNote(text: String, danger: Boolean = false, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) = Text(
   text, style = MaterialTheme.typography.labelMedium, color = if (danger) LinkWellTheme.colors.danger else LinkWellTheme.colors.inkSoft,
-  modifier = modifier.padding(horizontal = Space.xs, vertical = 3.dp).background(LinkWellTheme.colors.chatBackground, Corners.inset).padding(horizontal = 6.dp, vertical = 1.dp),
+  // Words that say "Tap" take the tap, with some room around them.
+  modifier = modifier.then(if (onClick != null) Modifier.clip(Corners.inset).clickable(onClick = onClick).padding(vertical = 7.dp) else Modifier).padding(horizontal = Space.xs, vertical = 3.dp).background(LinkWellTheme.colors.chatBackground, Corners.inset).padding(horizontal = 6.dp, vertical = 1.dp),
 )
 
 /** The message being answered, inside a bubble. [key]: its sender's device id, null when the original is gone. */
@@ -348,18 +350,19 @@ fun ComposerPanel(text: String, modifier: Modifier = Modifier, icon: Painter = L
   }
 }
 
-/** The composer while a voice message is recorded, or waits after the recording had to stop ([running] false): bin, time, send. [holding]: the finger is still on the mic. [time]: "0:07". */
+/** The composer while a voice message is recorded, or waits after the recording had to stop ([running] false): bin, listen ([onHear]), time, send. [holding]: the finger is still on the mic. [time]: "0:07". */
 @Composable
-fun RecordingBar(time: String, running: Boolean, holding: Boolean = false, onDelete: () -> Unit, onSend: () -> Unit, modifier: Modifier = Modifier) {
+fun RecordingBar(time: String, running: Boolean, holding: Boolean = false, onDelete: () -> Unit, onSend: () -> Unit, modifier: Modifier = Modifier, onHear: (() -> Unit)? = null, playing: Boolean = false) {
   val c = LinkWellTheme.colors
   val words = if (holding) "Let go to stop" else if (running) "Recording" else "Not sent yet"
   @Composable fun Time() = Text(time, style = MaterialTheme.typography.bodyLarge, color = c.ink, modifier = Modifier.clearAndSetSemantics {})
   ComposerArea(modifier) {
     ComposerButton(LwIcons.Delete, "Delete recording", onDelete)
     Row(
-      Modifier.weight(1f).heightIn(min = Space.target).shadow(Elevation.floating, Corners.card).clip(Corners.card).background(c.raised).padding(horizontal = Space.l, vertical = Space.xs),
-      verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+      Modifier.weight(1f).heightIn(min = Space.target).shadow(Elevation.floating, Corners.card).clip(Corners.card).background(c.raised).padding(start = if (!running && onHear != null) 0.dp else Space.l, end = Space.l),
+      verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (!running && onHear != null) 0.dp else 10.dp),
     ) {
+      if (!running && onHear != null) IconButton(onHear, Modifier.size(Space.target)) { Icon(if (playing) LwIcons.Pause else LwIcons.Play, if (playing) "Pause" else "Listen to the recording", Modifier.size(Sizes.icon), tint = c.accent) }
       if (running) Box(Modifier.size(10.dp).background(c.danger, Corners.round))
       // Under each other at large text, so neither is cut.
       Column(Modifier.weight(1f)) {

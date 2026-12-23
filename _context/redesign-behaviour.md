@@ -116,12 +116,12 @@ After any of these call `engine.unlock` and re-check `hasKey`. If some messages 
 | under 3 s | nothing |
 | 3-10 s | "Connecting…" |
 | over 10 s with internet | "LinkWell is waking up. This can take a minute." |
-| over 75 s, or the server refuses | "Can't connect right now. Trying again…" + **Try now** |
+| over 75 s, or the server refuses | "Can't connect. Trying again…" + **Try now** |
 | no internet | "No internet. You can still read and write. Keep LinkWell open to send." |
 | back after 5 minutes or more | at once "Checking for new messages…", then "Up to date" for 2.5 s; any trouble above wins |
 
 - Distinguish the last row with `ConnectivityManager` (needs `ACCESS_NETWORK_STATE`) **[core]**. Nielsen's limits set the timing: about 1 s keeps flow, about 10 s keeps attention ([source](https://www.nngroup.com/articles/website-response-times/)).
-- Messages written offline show the clock and "Not sent yet. Keep LinkWell open to send it.", and send in order on reconnect **[core]**. Auto-send only when the request surely never left; after a timeout keep "Not sent. Tap to try again", since a blind retry could send twice.
+- Messages written offline show the clock and "Not sent yet. Keep LinkWell open to send it." (under the last one of several), and send in order on reconnect **[core]**. Auto-send only when the request surely never left; after a timeout keep "Not sent. Tap to try again", since a blind retry could send twice.
 - Pull down on the list to check now (`ForegroundSync.refreshNow` exists).
 
 **4.11 Sign out, and being signed out.** You › Sign out opens a page, not a dialog: what goes ("412 messages in 6 chats will be deleted from this phone"), what helps (**Add another phone first**, **Save my chats**), then **Sign out and delete**. If offline, add: "You're offline, so LinkWell may keep listing this phone as signed in."
@@ -161,9 +161,11 @@ Copy rules: one idea per sentence, about 12 words; say what happened, then what 
 | QR, person | **Let your friend scan this** / "Works for one person, for 7 days." |
 | QR, group | **Scan to join {group}** / "Anyone who scans this can join, for 7 days. Show it only to people you trust." |
 | QR, own phone | **Scan with your new phone** / "This code opens your chats. Show it to nobody else." |
-| Waiting row | "Waiting for your friend. Tap to show the code." |
+| Waiting row, locked row | "Waiting. Tap to show the code" / "Locked. Tap to open" (one line at 360 dp) |
+| Locked message | "Locked message" |
+| Top bar of a chat of two | "Online" / "Seen 17:59" / "Seen yesterday" / "Seen 12 Dec"; Chat info has the long form |
 | First message sent, once | "Priya will see this when they open LinkWell." |
-| Notice after first chat, closable | **Open LinkWell to get messages** / "It can't alert you yet when a message arrives." |
+| Notice after first chat, closable | "Open LinkWell to get messages. It can't alert you yet." |
 | Chat, empty | "Private: only people in this chat can read it." / Say hi 👋 |
 | Slow action, after 5 s | "LinkWell is waking up. This can take a minute. Keep this open." |
 | Network error | "Couldn't connect. Check your internet, or try again in a minute." |
@@ -172,7 +174,7 @@ Copy rules: one idea per sentence, about 12 words; say what happened, then what 
 | Not our code | "This isn't a LinkWell code." |
 | Own code | "This is your own code. Your friend needs to scan it." |
 | Leaving with a recording | **Delete recording?** / "Your voice message isn't sent yet. If you leave this chat now, it is gone." / Delete recording · Keep it |
-| After three chats on the only phone, closable | **Your chats are only on this phone** / "If you lose it, they are hard to get back. Add another phone, or save a copy under You, Photos and storage." |
+| After three chats on the only phone, closable | "Your chats are only on this phone. If you lose it, they are hard to get back." / Add another phone |
 | Any instruction that leads to You | "tap You at the top of Chats" (`TAP_YOU`) |
 | Unknown error | "Something went wrong. Please try again." |
 | File expired | "This file is no longer available. Ask {name} to send it again." |
@@ -217,7 +219,7 @@ Copy rules: one idea per sentence, about 12 words; say what happened, then what 
 - **Expert load:** advanced things are one labelled step away, never deleted, never on the ordinary path.
 
 ## 9. Acceptance checks
-State 2026-12-23. `[x]` met by the code (read, and unit-tested or rendered where possible). `[~]` built, but only a phone or a running server can prove it. `[ ]` not met. Nothing was run on a phone.
+State 2026-12-23. `[x]` met by the code (read, and unit-tested or rendered where possible). `[~]` built, but only a phone or a running server can prove it. `[ ]` not met. A first phone test ran on 2026-12-23; points without "seen on the phone" were not confirmed there.
 
 **All screens**
 - [x] No user-visible "hub", "device", "token", "script", "room", "pairing" outside Advanced and computer setup; "key" only there and in Privacy › Advanced. **Met; "Type a chat key" also stands in the Unlock sheet, as a small link.**
@@ -235,10 +237,10 @@ State 2026-12-23. `[x]` met by the code (read, and unit-tested or rendered where
 
 **Home**
 - [x] Top bar holds title, search and "You" with my photo only; New sheet has 3 rows plus "Connect something else". **Met.**
-- [x] AI chats and Archived rows appear only when not empty; filters only from 10 chats. **Met.**
+- [x] AI chats row only while one is active or unread (else under You); Archived after the last chat, when not empty; filters only from 10 chats. **Met.**
 - [x] Never two waiting chats made by Show my code; a waiting row never shows my own name or "say hi". **Met (`unusedWaitingChat`).**
 - [x] A draft shows even in a chat without messages (today `ChatListScreen.kt:428` hides it). **Met.**
-- [~] After a longer absence "Checking for new messages…" comes at once, then "Up to date". **Needs a device; rules tested.**
+- [~] After a longer absence "Checking for new messages…" comes at once, then "Up to date". **"Can't connect" and "Up to date" seen on the phone; the first not.**
 - [x] At most one note at a time: update, alerts, only on this phone. **Met; the last asks the server whether another phone exists.**
 - [~] The five connection states of 4.10 are distinct, and none covers the list. **Needs a device: words and timing are in code; a sleeping server and flight mode not tried.**
 
@@ -251,7 +253,7 @@ State 2026-12-23. `[x]` met by the code (read, and unit-tested or rendered where
 - [~] A locked chat has an Unlock button; after a valid scan old messages open without leaving the chat. **Needs a device: all three ways are wired; needs real codes.**
 - [x] Picked photos never send without a Send tap. **Met.**
 - [x] Message delete always asks for scope; "only for me" can be undone. **Met; Undo shows about 4 s instead of 5 s (see decisions in redesign screens).**
-- [~] Opens at the first unread message with a divider. **Needs a device: scroll place and jumps.**
+- [x] Opens at the first unread message with a divider. **Met, seen on the phone with 14, 16 and 353 waiting.**
 - [~] Offline text says "Not sent yet. Keep LinkWell open to send it."; no message shows the clock after an app restart. **Needs a device: kill the app while sending. A queued message keeps its clock on purpose, because it is still sent.**
 - [~] Back with a recording asks first; holding the mic records and letting go stops, a tap records until send. **Needs a device: gesture and timing.**
 - [~] A dangerous computer command always asks for the phone's lock, also when it is tried again, on Android 8 and 9 through the keyguard page. **Needs a device and a script.**
@@ -286,7 +288,7 @@ State 2026-12-23. `[x]` met by the code (read, and unit-tested or rendered where
 - 2026-12-23 Chat ⋮ keeps the dropdown form but drops starred, export and clear to Chat info (replaces the 2026-12-20 item list in [local chat features](./local-chat-features.md)), because nine equal items hid the common ones.
 - 2026-12-23 "End this chat" (replaces 2026-12-23 "Delete chat for everyone"), because other people keep their copies.
 - 2026-12-23 Words say that LinkWell must stay open to send, because there is no background work (owner's rule).
-- 2026-12-23 AI chats stay a separate list, shown on home only when one exists.
+- 2026-12-23 AI chats stay a separate list, shown on home only while one is active or unread, and Archived stands after the last chat (replaces 2026-12-23 both above the chats), because on a real phone only four chats fitted.
 
 ## Open items
 - Owner to confirm: no bottom bar; whether signing out a lost phone needs a new hub request (disable another phone's device token).

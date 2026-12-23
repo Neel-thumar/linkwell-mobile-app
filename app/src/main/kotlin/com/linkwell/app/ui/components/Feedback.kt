@@ -123,7 +123,7 @@ enum class ConnectionState(val text: String?) {
   Fine(null),
   Connecting("Connecting…"),
   WakingUp("LinkWell is waking up. This can take a minute."),
-  CannotConnect("Can't connect right now. Trying again…"),
+  CannotConnect("Can't connect. Trying again…"),
   NoInternet("No internet. You can still read and write. Keep LinkWell open to send."),
   /** Back after a longer time: said at once, so an old list is not taken for the newest state. */
   Checking("Checking for new messages…"),

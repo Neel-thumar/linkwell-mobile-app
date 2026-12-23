@@ -141,7 +141,7 @@ fun MessageRow(
       Column(Modifier.weight(1f, fill = false), horizontalAlignment = if (m.mine) Alignment.End else Alignment.Start) {
         MessageBubble(item, group, events, attachment, quote, statusOf(m, read), starred, highlight, stopping = busy != null)
         if (reactions != null && !m.deleted) ReactionStrip(reactions.list) { r: ReactionCount -> events.react(m, r.emoji) }
-        noteOf(m, busy, hint)?.let { (text, danger) -> BubbleNote(text, danger) }
+        noteOf(m, busy, hint)?.takeUnless { item.waitsHere && it.first == NOT_SENT_YET }?.let { (text, danger) -> BubbleNote(text, danger, onClick = if (danger) ({ events.tap(m) }) else null) }
       }
     }
   }

@@ -38,6 +38,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -69,6 +70,7 @@ import com.linkwell.app.shareKey
 import com.linkwell.app.sync.Connection
 import com.linkwell.app.ui.auth.rememberAccountGate
 import com.linkwell.app.ui.calls.CallPermissions
+import com.linkwell.app.ui.common.KnownFaces
 import com.linkwell.app.ui.common.clipOf
 import com.linkwell.app.ui.common.openOr
 import com.linkwell.app.ui.common.presenceText
@@ -107,8 +109,10 @@ import com.linkwell.core.control.Control
 import com.linkwell.core.control.ControlCodec
 import java.io.File
 import java.util.UUID
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 
 /** Name, second line and picture on top of a chat. */
@@ -209,7 +213,10 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
   val protocol = c?.format?.supportsProtocol == true
   val waiting = c != null && session.engine.waitingForOther(c)
   val here = remember(peers, chatId) { peers.inChat(chatId) }
+  // Before the hub has said who is here: the photo known from last time.
+  val known by produceState(KnownFaces.peek(chatId), chatId) { value = withContext(Dispatchers.IO) { KnownFaces.get(context).of(chatId) } }
   val head = c?.let { chatHead(it, prefs?.customName, hasKey, waiting, computer, here, model.members) }
+    ?.let { h -> if (c.direct && here.isEmpty() && !waiting) h.copy(photoOf = known?.deviceId, photoVersion = known?.version) else h }
   val title = head?.title.orEmpty()
   val closed = c?.let { noWriting(it, hasKey) }
   val canWrite = c != null && closed == null && (hasKey != null || !c.encrypted)
@@ -402,7 +409,7 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
       Box(Modifier.allFingersUp(model::letGoOfMic)) { when {
         c == null -> Unit
         closed != null -> NoComposer(closed, model.unlocking) { unlock = true }
-        model.recording != Recording.Off -> VoiceComposer(model.recording == Recording.Running, model.holding, { model.recordedMs }, model::dropRecording, model::sendRecording)
+        model.recording != Recording.Off -> VoiceComposer(model.recording == Recording.Running, model.holding, { model.recordedMs }, model::dropRecording, model::sendRecording, model::hearRecording)
         else -> Composer(
           draft.text, { t -> draft.edit.let { e -> if (e == null) draft.type(t) else if (!e.saving) draft.edit = e.copy(text = t) } }, draft.reply, draft.edit, files, enterSends, field,
           onSend = ::send, onSaveEdit = model::saveEdit, onCancel = { if (draft.edit != null) draft.edit = null else draft.reply = null },

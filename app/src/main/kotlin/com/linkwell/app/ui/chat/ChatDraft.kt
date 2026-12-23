@@ -8,14 +8,18 @@ import androidx.compose.runtime.setValue
 import androidx.room.withTransaction
 import com.linkwell.app.AppContainer
 import com.linkwell.app.Session
+import com.linkwell.app.data.db.toModel
 import com.linkwell.app.data.db.AppDatabase
 import com.linkwell.app.data.db.updatePrefs
 import com.linkwell.app.ui.common.AppScope
+import com.linkwell.core.chat.ChatMessage
+import com.linkwell.core.chat.Content
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -89,8 +93,10 @@ class ChatDraft internal constructor(private val db: AppDatabase, private val ch
   private suspend fun adopt(): Boolean {
     val found = dao.prefs(chatId)?.draft.orEmpty()
     if (found == stored) return false
+    // First read after a start: the app may have ended between sending and forgetting the draft.
+    val sent = stored == null && found.isNotBlank() && wasSent(found, dao.messagesFrom(chatId, dao.cursorBack(chatId, Long.MAX_VALUE, 30) ?: 0).first().map { it.toModel() })
     return withContext(Dispatchers.Main) {
-      text = mergeDrafts(text, found)
+      text = mergeDrafts(text, if (sent) "" else found)
       stored = found
       text.ifBlank { "" } != found
     }
@@ -98,6 +104,9 @@ class ChatDraft internal constructor(private val db: AppDatabase, private val ch
 
   private companion object { const val SAVE_AFTER_MS = 300L }
 }
+
+/** [draft] is my newest message in [messages] (oldest first): it left already, so it must not wait to be sent twice. */
+internal fun wasSent(draft: String, messages: List<ChatMessage>): Boolean = messages.lastOrNull { it.mine && it.content == Content.TEXT && !it.deleted }?.body?.trim() == draft.trim()
 
 /** [typed] is on screen, [found] came from elsewhere: keep both, unless one already holds the other. */
 internal fun mergeDrafts(typed: String, found: String): String = when {

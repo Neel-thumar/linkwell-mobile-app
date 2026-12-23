@@ -185,7 +185,8 @@ internal fun Conversation(
         delay(700)
       } else {
         place(jump, index)
-        model.seen = rows.items.getOrNull(index + 1)?.key
+        // The last one read stands above the line. Without a line everything is read, also below a search hit.
+        model.seen = rows.index[ConversationModel.UNREAD]?.let { rows.items.getOrNull(it + 1)?.key ?: ConversationModel.UNREAD }
       }
     } else state.scrollToItem(0)
     if (model.seen == null) model.seen = rows.items.firstOrNull()?.key
@@ -223,7 +224,7 @@ internal fun Conversation(
     followed = newest.key
     if (model.jump != null || model.searching) return@LaunchedEffect
     if (model.atBottom || (mine && added)) {
-      if (reduced) state.scrollToItem(0) else state.animateScrollToItem(0)
+      toNewest(state, reduced)
       model.atBottom = true
     }
   }
@@ -249,8 +250,36 @@ internal fun Conversation(
   val scope = rememberCoroutineScope()
   Box(modifier.fillMaxSize()) {
     MessageList(rows, look, events, state, Modifier.graphicsLayer { alpha = if (model.placed) 1f else 0f }, peers, empty, model::retryOlder)
-    JumpToLatest(away && model.placed, below, { scope.launch { if (reduced) state.scrollToItem(0) else state.animateScrollToItem(0) } }, Modifier.align(Alignment.BottomEnd).padding(Space.m))
+    JumpToLatest(away && model.placed, below, {
+      // A place still waited for must not pull the list back up.
+      model.jump = null
+      scope.launch { toNewest(state, reduced); model.atBottom = true }
+    }, Modifier.align(Alignment.BottomEnd).padding(Space.m))
   }
+}
+
+private suspend fun toNewest(state: LazyListState, reduced: Boolean) = goToNewest(
+  place = { state.firstVisibleItemIndex }, atEnd = { !state.canScrollBackward }, reduced,
+  jump = { state.scrollToItem(it) }, glide = { state.animateScrollToItem(0) }, frame = { withFrameNanos {} },
+)
+
+/** So far the list glides; from further away it first jumps to here. */
+internal const val GLIDE_ROWS = 12
+private const val NEWEST_TRIES = 10
+
+/**
+ * To the very newest message, from any distance. Rows change on the way (messages come in, the window grows or starts again small),
+ * and the list then keeps the row it shows, not place 0: so after each move it looks again, and the later moves are jumps.
+ * A finger on the list cancels it, as with any scroll.
+ */
+internal suspend fun goToNewest(place: () -> Int, atEnd: () -> Boolean, reduced: Boolean, jump: suspend (Int) -> Unit, glide: suspend () -> Unit, frame: suspend () -> Unit) {
+  if (!reduced) {
+    if (place() > GLIDE_ROWS) jump(GLIDE_ROWS)
+    glide()
+    frame()
+  }
+  var tries = 0
+  while (!atEnd() && tries++ < NEWEST_TRIES) { jump(0); frame() }
 }
 
 private suspend fun snapshotHeight(state: LazyListState): Int {

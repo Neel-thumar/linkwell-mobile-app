@@ -8,6 +8,8 @@ import com.linkwell.app.data.db.ChatRow
 import com.linkwell.app.data.db.ended
 import com.linkwell.app.data.db.searchText
 import com.linkwell.app.sync.Connection
+import com.linkwell.app.ui.common.KnownFace
+import com.linkwell.app.ui.common.KnownFaces
 import com.linkwell.app.ui.settings.PhoneKind
 import com.linkwell.app.ui.settings.myPhones
 import com.linkwell.core.chat.Content
@@ -55,6 +57,7 @@ data class Face(val online: Boolean, val deviceId: String?, val photoVersion: St
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class HomeModel(context: Context) : ViewModel() {
+  private val app = context.applicationContext
   private val container = context.app.container
   private val sync = context.app.sync
   private val dao = container.db.chats()
@@ -105,11 +108,14 @@ class HomeModel(context: Context) : ViewModel() {
     known.map { all -> all.filter { it.direct && !it.gone }.map { it.id } }.distinctUntilChanged(),
     container.session.flatMapLatest { it?.engine?.peers ?: flowOf(Peers()) },
   ) { ids, peers ->
+    val known = KnownFaces.get(app)
+    // Nothing heard from the hub since the start: the last known photos.
+    if (peers.version == null) return@combine ids.associateWith { id -> known.of(id).let { Face(false, it?.deviceId, it?.version) } }
     ids.associateWith { id ->
       val people = peers.inChat(id)
       val photo = people.firstOrNull { it.avatarVersion != null }
       Face(people.any { it.online }, photo?.deviceId, photo?.avatarVersion)
-    }
+    }.also { all -> known.save(all.mapValues { (_, f) -> if (f.deviceId != null && f.photoVersion != null) KnownFace(f.deviceId, f.photoVersion) else null }) }
   }.flowOn(Dispatchers.Default).stateIn(viewModelScope, sharing, emptyMap())
 
   /** The newest usable chats for launcher shortcuts and direct share; changes only when these four or their names do. */

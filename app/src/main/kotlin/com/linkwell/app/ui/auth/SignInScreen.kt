@@ -5,15 +5,22 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentType
@@ -38,6 +45,8 @@ import com.linkwell.app.ui.qr.rememberCodeScanner
 import com.linkwell.app.ui.theme.LinkWellTheme
 import com.linkwell.app.ui.theme.Motion
 import com.linkwell.app.ui.theme.Space
+import com.linkwell.app.ui.theme.isLargeText
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -65,6 +74,11 @@ fun SignInScreen(back: () -> Unit) {
 internal fun SignInContent(form: SignInForm, snackbar: SnackbarHostState?, back: () -> Unit, scan: () -> Unit, submit: () -> Unit) {
   val c = LinkWellTheme.colors
   val signingIn = form.busy && !form.pairing
+  // Once the keyboard is up, the warning and the button come above it, as far as they fit with the field.
+  val below = remember { BringIntoViewRequester() }
+  var inPassword by remember { mutableStateOf(false) }
+  val large = isLargeText
+  LaunchedEffect(inPassword) { if (inPassword && !large) { delay(400); below.bringIntoView() } }
   LwScreen(title = "I already use LinkWell", back = back, snackbar = snackbar) {
     if (form.pairing) { WorkingPane(OPENING); return@LwScreen }
     Column(Modifier.padding(horizontal = Space.gutter).padding(top = Space.m, bottom = Space.l), verticalArrangement = Arrangement.spacedBy(Space.m)) {
@@ -81,11 +95,11 @@ internal fun SignInContent(form: SignInForm, snackbar: SnackbarHostState?, back:
         enabled = !form.busy, error = form.nameProblem, keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next, maxLength = 64,
       )
       LwField(
-        form.password, form::typePassword, "Password", Modifier.testTag("password").semantics { contentType = ContentType.Password },
+        form.password, form::typePassword, "Password", Modifier.testTag("password").onFocusChanged { inPassword = it.hasFocus }.semantics { contentType = ContentType.Password },
         password = true, enabled = !form.busy, error = form.problem, onDone = submit,
       )
       Text("Your chats stay locked. To open each one, someone in that chat has to show you its code.", style = MaterialTheme.typography.bodyLarge, color = c.ink)
-      LwButton("Sign in", submit, Modifier.fillMaxWidth().testTag("signIn"), ButtonKind.Secondary, enabled = !form.busy, busy = signingIn)
+      LwButton("Sign in", submit, Modifier.fillMaxWidth().bringIntoViewRequester(below).testTag("signIn"), ButtonKind.Secondary, enabled = !form.busy, busy = signingIn)
     }
     SlowNote(signingIn, Modifier.padding(horizontal = Space.gutter))
     if (!form.advanced) SettingItem("Advanced", LwIcons.Advanced, Modifier.padding(top = Space.s), opens = true) { form.advanced = true }

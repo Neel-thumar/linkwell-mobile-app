@@ -23,7 +23,7 @@ Verified: 2026-12-23
 - Does: `PhoneOwner` (plain prefs `owner`: server, device id and name, username of whoever's data is here; also the "erasing" mark of a sign-out), `UnreadableSignIn`, `PhoneHasChatsException`, `SavedLeftovers` (core `LeftoverStore`, prefs `leftovers`). No secrets in either. Used by [AppContainer](../AppContainer.kt); tested in [PhoneOwnerTest](../../../../../../test/kotlin/com/linkwell/app/data/PhoneOwnerTest.kt).
 - Careful: the mark is written before the first thing is erased and removed last, so a cut-off sign-out is finished at the next start instead of looking like an unreadable sign-in.
 ### [AvatarCache.kt](./AvatarCache.kt)
-- Does: profile photos by `<deviceId>-<avatarVersion>` in the cache dir + memory LRU; fetched via the session's DeviceApi. Used by `PeerAvatar`.
+- Does: profile photos by `<deviceId>-<avatarVersion>` in the cache dir + memory LRU; fetched via the session's DeviceApi. Used by `PeerAvatar`; [KnownFaces](../ui/common/KnownFaces.kt) keeps `known.txt` in the same folder, so `clear` removes it too.
 ### [AppMediaStore.kt](./AppMediaStore.kt)
 - Does: core `MediaStore`: decrypted chat files in `files/media/<chatId>/<localId>` (atomic write via `.part`), sizes, delete per chat/all. Refuses paths outside its folder. See [files](../../../../../../../../_context/files.md).
 - Also `SecureAgentTokens` (core `AgentTokens`, entries `agenttoken:<roomKey>`).

@@ -37,6 +37,7 @@ import com.linkwell.app.data.db.updatePrefs
 import com.linkwell.app.sync.Connection
 import com.linkwell.app.ui.auth.rememberAccountGate
 import com.linkwell.app.ui.common.AppScope
+import com.linkwell.app.ui.common.KnownFaces
 import com.linkwell.app.ui.common.plural
 import com.linkwell.app.ui.common.presenceText
 import com.linkwell.app.ui.common.rememberRunner
@@ -209,6 +210,7 @@ fun ChatInfoScreen(chatId: String, open: (NavKey) -> Unit, back: () -> Unit, clo
   val c = chat
   if (c == null) { LwScreen(title = "Chat info", back = back) {}; return }
   val here = peers.inChat(chatId)
+  val known = if (c.direct && here.isEmpty()) KnownFaces.peek(chatId) else null
   val face = if (c.direct) here.firstOrNull { it.avatarVersion != null } ?: here.firstOrNull() else null
   val people = remember(members, here) { members?.let { peopleOf(it, session.identity.username, here) } }
   val waiting = session.engine.waitingForOther(c)
@@ -217,7 +219,7 @@ fun ChatInfoScreen(chatId: String, open: (NavKey) -> Unit, back: () -> Unit, clo
     title = prefs?.customName ?: if (waiting) "New chat" else c.title, realName = c.title.takeIf { prefs?.customName != null && !waiting },
     kind = when { c.direct -> AvatarKind.Person; hello != null -> AvatarKind.Computer; else -> AvatarKind.Group },
     group = !c.direct, presence = if (c.gone) null else presenceText(here, !c.direct)?.replaceFirstChar { it.uppercase() }, online = c.direct && here.any { it.online },
-    deviceId = face?.deviceId, photo = face?.avatarVersion, waiting = waiting, gone = c.gone,
+    deviceId = face?.deviceId ?: known?.deviceId, photo = if (face != null) face.avatarVersion else known?.version, waiting = waiting, gone = c.gone,
     canRenameGroup = !c.direct && c.format.supportsProtocol && !c.gone && !c.readOnly && !locked,
     // A read-only member may not invite, and a code without the chat's key would open nothing.
     hasComputer = hasComputer && !c.gone && !locked,
