@@ -9,7 +9,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -17,7 +16,7 @@ import com.linkwell.app.app
 import com.linkwell.app.data.db.ChatPrefsEntity
 import com.linkwell.app.data.db.updatePrefs
 import com.linkwell.app.ui.common.AppScope
-import com.linkwell.app.ui.common.rememberRunner
+import com.linkwell.app.ui.common.Runner
 import com.linkwell.app.ui.components.ConfirmDialog
 import com.linkwell.app.ui.components.InputDialog
 import com.linkwell.app.ui.components.LwIcons
@@ -26,6 +25,8 @@ import com.linkwell.app.ui.components.SheetRow
 import com.linkwell.app.ui.components.offerUndo
 import com.linkwell.app.ui.theme.LinkWellTheme
 import com.linkwell.app.ui.theme.Space
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -57,13 +58,14 @@ internal fun ColumnScope.NewChatRows(other: Boolean, onOther: (Boolean) -> Unit,
   }
 }
 
-/** Long-press on a chat: a plain list (owner's preference). What concerns the conversation is in the chat's ⋮ and Chat info. */
+/**
+ * Long-press on a chat: a plain list (owner's preference). What concerns the conversation is in the chat's ⋮ and Chat info.
+ * [screen] and [runner] belong to the screen and outlive this sheet, for Undo and for errors.
+ */
 @Composable
-internal fun ChatRowSheet(line: ChatLine, snackbar: SnackbarHostState, onDismiss: () -> Unit, openInfo: () -> Unit, showCode: () -> Unit) {
+internal fun ChatRowSheet(line: ChatLine, snackbar: SnackbarHostState, screen: CoroutineScope, runner: Runner, onDismiss: () -> Unit, openInfo: () -> Unit, showCode: () -> Unit) {
   val container = LocalContext.current.app.container
   val dao = container.db.chats()
-  val runner = rememberRunner(snackbar)
-  val scope = rememberCoroutineScope()
   var renaming by remember { mutableStateOf(false) }
   var removing by remember { mutableStateOf(false) }
   fun change(what: (ChatPrefsEntity) -> ChatPrefsEntity) { AppScope.launch { dao.updatePrefs(line.id, what) } }
@@ -91,11 +93,12 @@ internal fun ChatRowSheet(line: ChatLine, snackbar: SnackbarHostState, onDismiss
         rename = { renaming = true },
         archive = {
           onDismiss()
-          scope.launch {
-            val before = dao.prefs(line.id)
-            dao.updatePrefs(line.id) { it.copy(archived = !line.archived, pinnedAt = null) }
+          screen.launch {
+            val pinnedAt = AppScope.async {
+              dao.prefs(line.id)?.pinnedAt.also { dao.updatePrefs(line.id) { it.copy(archived = !line.archived, pinnedAt = null) } }
+            }.await()
             if (snackbar.offerUndo(if (line.archived) "Moved back to Chats" else "Moved to Archived")) {
-              dao.updatePrefs(line.id) { it.copy(archived = line.archived, pinnedAt = before?.pinnedAt) }
+              change { it.copy(archived = line.archived, pinnedAt = pinnedAt) }
             }
           }
         },

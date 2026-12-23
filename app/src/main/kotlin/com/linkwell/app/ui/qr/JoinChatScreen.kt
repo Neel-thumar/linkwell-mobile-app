@@ -99,7 +99,13 @@ fun JoinChatScreen(link: QrLink.Join, open: (NavKey) -> Unit, back: () -> Unit, 
           else -> false
         }
       },
-    ) { id = container.joinChat(code).chatId }
+    ) {
+      val used = code
+      // Forgotten here and not in onDone, which does not run when the app lock has taken this screen away meanwhile.
+      fun forget() { container.pendingChatCode.compareAndSet(used, null) }
+      try { id = container.joinChat(used).chatId } catch (e: ApprovalNeededException) { forget(); throw e }
+      forget()
+    }
   }
 
   LaunchedEffect(code, signedIn, attempt) {
@@ -197,7 +203,7 @@ internal fun JoinContent(
     }
     Join.AskSetup -> PageIntro("Someone wants to chat with you", SETUP)
     Join.Own -> PageIntro("This is your own code", "Your friend needs to scan it.")
-    Join.Used -> PageIntro("Ask for a new code", USED_CODE)
+    Join.Used -> PageIntro("This code doesn't work", USED_CODE)
     Join.OtherLinkWell -> PageIntro("This code doesn't fit", OTHER_LINKWELL)
     Join.Approval -> PageIntro("You asked to join", "The group's owner has to let you in. Then the group appears in your chats.")
     is Join.NoAnswer -> PageIntro("That didn't work", state.words)

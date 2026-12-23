@@ -137,7 +137,7 @@ private class ChatCodeInfo(val code: ChatCode, val title: String, val kind: Kind
   enum class Kind {
     /** A two-person chat nobody has joined yet. */
     WAITING,
-    /** The other person is in; the code opens the chat on their phone again. */
+    /** The other person was in when the screen opened; the code opens the chat on their phone again. Stays open until it is left. */
     PAIR,
     GROUP,
   }
@@ -173,9 +173,14 @@ fun ChatCodeScreen(chatId: String, back: () -> Unit, openChat: () -> Unit) {
 private suspend fun AppContainer.chatCodeInfo(chatId: String): ChatCodeInfo {
   val s = session.value ?: throw HubException.Unauthorized("Not signed in")
   // A group made a moment ago may not be in the list yet.
-  val chat = store.chat(chatId) ?: run { s.engine.refreshChats(); store.chat(chatId) } ?: throw HubException.NotFound("chat")
+  var chat = store.chat(chatId) ?: run { s.engine.refreshChats(); store.chat(chatId) } ?: throw HubException.NotFound("chat")
   if (chat.gone) throw CodeProblem("You're no longer in this chat.")
   if (chat.encrypted && keys.key(chatId) == null) throw CodeProblem("This phone can't open this chat yet, so its code would not work. Show it on a phone that can.")
+  if (!chat.gone && s.engine.waitingForOther(chat)) {
+    // Someone may have joined unnoticed: then the saved code is used up, and the screen must stay open for them instead of closing at once.
+    try { s.engine.refreshDirectTitle(chat) } catch (e: HubException) { /* offline: the saved code still shows */ }
+    chat = store.chat(chatId) ?: chat
+  }
   val kind = when { !chat.direct -> ChatCodeInfo.Kind.GROUP; s.engine.waitingForOther(chat) -> ChatCodeInfo.Kind.WAITING; else -> ChatCodeInfo.Kind.PAIR }
   return ChatCodeInfo(chatCode(chatId), chat.title, kind)
 }
@@ -248,17 +253,20 @@ private fun rememberFriend(chatId: String?, arrived: (String) -> Unit): String? 
 
 // ---- drawing ----
 
+/** A home without chats shows the button itself, any other home has it one tap away. */
+private const val WHERE_SCAN = "It may be under “New chat”."
+
 @Composable
 internal fun PersonCode(frame: Frame, expiresAt: Long?, friend: String?, snackbar: SnackbarHostState?, back: () -> Unit, retry: () -> Unit) =
   CodePage("Let your friend scan this", "Works for one person, ${rememberLasting(expiresAt)}.", frame, retry, snackbar, back) {
-    Tell("Ask your friend to open LinkWell, tap New chat, then Scan a code.")
+    Tell("Ask your friend to open LinkWell and tap “Scan a code”. $WHERE_SCAN")
     if (frame is Frame.Ready) LiveLine(if (friend != null) "$friend joined" else "Waiting for your friend…", done = friend != null)
   }
 
 @Composable
 internal fun PairCode(name: String, frame: Frame, expiresAt: Long?, snackbar: SnackbarHostState?, back: () -> Unit, done: () -> Unit, retry: () -> Unit) =
   CodePage("Let $name scan this", "It opens this chat on their phone. Works ${rememberLasting(expiresAt)}. Show it only to $name.", frame, retry, snackbar, back, done) {
-    Tell("Ask $name to open LinkWell, tap New chat, then Scan a code.")
+    Tell("Ask $name to open LinkWell and tap “Scan a code”. $WHERE_SCAN")
   }
 
 @Composable
@@ -268,14 +276,14 @@ internal fun GroupCode(
   "Scan to join $name", "Anyone who scans this can join, ${rememberLasting(expiresAt)}. Show it only to people you trust.", frame, retry, snackbar, back, done,
 ) {
   if (frame is Frame.Ready && count != null) LiveLine(joinedLine(count, newest), done = count > 0)
-  Tell("Your friends open LinkWell, tap New chat, then Scan a code.")
+  Tell("Your friends open LinkWell and tap “Scan a code”. $WHERE_SCAN")
 }
 
 @Composable
 internal fun PhoneCodeContent(frame: Frame, leftOut: Int, snackbar: SnackbarHostState?, back: () -> Unit, retry: () -> Unit, countdown: @Composable () -> Unit) =
   CodePage("Scan with your new phone", "This code opens your chats. Show it to nobody else.", frame, retry, snackbar, back, back) {
     countdown()
-    Tell("On the new phone, open LinkWell. Tap I already use LinkWell, then Scan from my other phone.")
+    Tell("On the new phone, open LinkWell. Tap “I already use LinkWell”, then “Scan from my other phone”.")
     if (leftOut > 0) Tell("You have many chats, so the newest ones open right away. ${if (leftOut == 1) "One older chat stays" else "$leftOut older chats stay"} locked until you scan that chat's code.")
   }
 

@@ -28,7 +28,7 @@ private val lines = listOf(
   ChatLine("10", "Old team", "You're no longer in this chat", "3 Nov", AvatarKind.Group, gone = true),
   ChatLine("11", "Kabir", "ok", "1 Nov", AvatarKind.Person, archived = true),
 )
-private val full = HomeState(lines, aiChats = 1, aiActive = 1, emptiness = Emptiness.Certain)
+private val full = HomeState(lines, aiChats = 1, aiActive = 1, aiUnread = 3, emptiness = Emptiness.Certain)
 
 @Composable
 private fun Home(state: HomeState = full, connection: ConnectionState = ConnectionState.Fine, query: String = "", hits: Hits? = null, note: HomeNote? = null) {

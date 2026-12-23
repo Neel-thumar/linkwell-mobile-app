@@ -69,12 +69,14 @@ import com.linkwell.app.YouKey
 import com.linkwell.app.app
 import com.linkwell.app.ui.auth.rememberAccountGate
 import com.linkwell.app.ui.common.line
+import com.linkwell.app.ui.common.rememberRunner
 import com.linkwell.app.ui.components.Avatar
 import com.linkwell.app.ui.components.ButtonKind
 import com.linkwell.app.ui.components.ButtonStack
 import com.linkwell.app.ui.components.ChatListRow
 import com.linkwell.app.ui.components.ConnectionLine
 import com.linkwell.app.ui.components.ConnectionState
+import com.linkwell.app.ui.components.CountBadge
 import com.linkwell.app.ui.components.EmptyState
 import com.linkwell.app.ui.components.FilterToggle
 import com.linkwell.app.ui.components.FloatingAction
@@ -118,6 +120,7 @@ fun ChatListScreen(open: (NavKey) -> Unit, archived: Boolean = false, back: () -
   val faces = model.faces.collectAsStateWithLifecycle()
   val snackbar = remember { SnackbarHostState() }
   val scope = rememberCoroutineScope()
+  val runner = rememberRunner(snackbar)
   val withAccount = rememberAccountGate(snackbar)
   val scan = rememberCodeScanner(snackbar)
   // Kept as an id, so the open sheet shows the chat as it is now.
@@ -170,7 +173,7 @@ fun ChatListScreen(open: (NavKey) -> Unit, archived: Boolean = false, back: () -
 
   pressed?.let { id ->
     val line = state.all?.firstOrNull { it.id == id }
-    if (line != null) ChatRowSheet(line, snackbar, { pressed = null }, openInfo = { open(ChatInfoKey(id)) }, showCode = { withAccount { open(ChatCodeKey(id)) } })
+    if (line != null) ChatRowSheet(line, snackbar, scope, runner, { pressed = null }, openInfo = { open(ChatInfoKey(id)) }, showCode = { withAccount { open(ChatCodeKey(id)) } })
   }
 }
 
@@ -246,7 +249,7 @@ private fun NoChats(state: HomeState, on: HomeEvents) {
     return
   }
   Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-    if (state.aiChats > 0) AiChatsRow(state.aiActive, on.aiChats)
+    if (state.aiChats > 0) AiChatsRow(state.aiActive, state.aiUnread, on.aiChats)
     when (state.emptiness) {
       Emptiness.Unknown -> SkeletonRows()
       Emptiness.Unreachable -> EmptyState("Your chats aren't here yet", "They appear as soon as LinkWell can connect.")
@@ -278,8 +281,8 @@ private fun Chats(state: HomeState, faces: State<Map<String, Face>>, note: HomeN
         FilterToggle("Groups", groups, { groups = it })
       }
     }
-    if (state.aiChats > 0) item(key = "ai", contentType = "folder") { AiChatsRow(state.aiActive, on.aiChats) }
-    if (state.archived.isNotEmpty()) item(key = "archived", contentType = "folder") { FolderRow("Archived", LwIcons.Archive, "${state.archived.size}", on.archive) }
+    if (state.aiChats > 0) item(key = "ai", contentType = "folder") { AiChatsRow(state.aiActive, state.aiUnread, on.aiChats) }
+    if (state.archived.isNotEmpty()) item(key = "archived", contentType = "folder") { FolderRow("Archived", LwIcons.Archive, { Count(state.archived.size) }, on.archive) }
     chatRows(shown, faces, on.tap, on.press)
     if (shown.isEmpty()) item(key = "none", contentType = "words") {
       Words(
@@ -375,17 +378,21 @@ internal fun FaceAvatar(chatId: String, title: String, kind: com.linkwell.app.ui
 }
 
 @Composable
-private fun AiChatsRow(active: Int, onClick: () -> Unit) = FolderRow(if (active > 0) "AI chats · $active active" else "AI chats", LwIcons.Agent, null, onClick)
+private fun AiChatsRow(active: Int, unread: Int, onClick: () -> Unit) =
+  FolderRow(if (active > 0) "AI chats · $active active" else "AI chats", LwIcons.Agent, if (unread > 0) { { CountBadge(unread) } } else null, onClick)
 
 /** A row that opens another list. The icon stands where the avatars are. */
 @Composable
-private fun FolderRow(title: String, icon: Painter, count: String?, onClick: () -> Unit) {
+private fun FolderRow(title: String, icon: Painter, trailing: (@Composable () -> Unit)?, onClick: () -> Unit) {
   val c = LinkWellTheme.colors
   LwRow(
     title, leading = { Box(Modifier.size(width = Sizes.avatarRow, height = Sizes.avatarSmall), contentAlignment = Alignment.Center) { Icon(icon, null, Modifier.size(Sizes.icon), tint = c.inkSoft) } },
-    trailing = count?.let { { Text(it, style = MaterialTheme.typography.labelMedium, color = c.inkSoft) } }, onClick = onClick,
+    trailing = trailing, onClick = onClick,
   )
 }
+
+@Composable
+private fun Count(n: Int) = Text("$n", style = MaterialTheme.typography.labelMedium, color = LinkWellTheme.colors.inkSoft)
 
 @Composable
 private fun Words(text: String) = Text(

@@ -80,7 +80,7 @@ private class Routes(val chat: (QrLink.Join) -> Unit, val agent: (AgentLink) -> 
 private fun handle(text: String, caller: ScanCaller, to: Routes) {
   when (val s = recognise(text)) {
     is Scanned.Chat -> caller.onChat?.takeIf { caller.alive }?.invoke(s.link) ?: to.chat(s.link)
-    is Scanned.Phone -> caller.onPhone?.let { if (caller.alive) it(s.link) } ?: to.say("This code adds a new phone. Scan it on the new phone, under I already use LinkWell.")
+    is Scanned.Phone -> caller.onPhone?.let { if (caller.alive) it(s.link) } ?: to.say("This code adds a new phone. Scan it on the new phone, under “I already use LinkWell”.")
     is Scanned.AiChat -> to.agent(s.link)
     Scanned.ForAiAgent -> to.say("This link is for your AI agent. Paste it into your AI app.")
     Scanned.Unknown -> to.say(NOT_OURS)

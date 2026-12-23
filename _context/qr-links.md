@@ -11,17 +11,17 @@ Verified: 2026-12-17
    - Also accepted: the hub's web links `https://host/join#<token>` (no key) and `https://host/linkwell-chat#pair=CODE`.
 2. Join flow: owner taps Invite, [AccountFlows.inviteQr](../core/src/main/kotlin/com/linkwell/core/account/AccountFlows.kt) creates a hub invite (direct: 1 use; group: unlimited; 7 days; history "all"). The other phone scans, previews (`POST /invites/preview`), accepts with its account, saves the key, assigns its device.
 3. Pair flow: [AccountFlows.addDeviceQr](../core/src/main/kotlin/com/linkwell/core/account/AccountFlows.kt) creates a hub device, assigns it all the account's chats, gets a pairing code (10 min, one use). The new phone redeems it (`POST /pair`) and becomes that device, without a password.
-4. Scanning uses Google's code scanner (Play services, no camera permission): [Qr.kt](../app/src/main/kotlin/com/linkwell/app/ui/qr/Qr.kt).
+4. Scanning uses Google's code scanner (Play services, no camera permission): `rememberCodeScanner` in [CodeScanner.kt](../app/src/main/kotlin/com/linkwell/app/ui/qr/CodeScanner.kt) routes each kind of code; [JoinChatScreen.kt](../app/src/main/kotlin/com/linkwell/app/ui/qr/JoinChatScreen.kt) answers chat codes.
 
 ## Why it is this way
 - QR in person = the key exchange happens face to face, so the server never holds chat keys.
 - `v=1` lets a future format change keep old codes readable.
 
 ## Careful
-- A pairing QR with many chat keys gets dense; around 25+ chats it may be hard to scan. Future: send keys over an encrypted channel instead.
+- A pairing QR with many chat keys gets dense. The code screen keeps the newest chats' keys that fit in 2300 bytes (`fitPhoneCode` in [CodeText.kt](../app/src/main/kotlin/com/linkwell/app/ui/qr/CodeText.kt)) and says how many chats stay locked. Future: send keys over an encrypted channel instead.
 - A phone added by pairing has no password, so it cannot create chats or invites (`Identity.canManage`) until its owner enters the password once (`AppContainer.addPassword`).
 - QR text is never offered as a share or copy action, because it holds secrets.
 - Scanning a chat I am already in is useful: `AppContainer.joinChat` saves the key and opens stored messages. A code scanned before sign-in stays in memory only (`pendingChatCode`).
 
 ## Related
-- [redesign core API](./redesign-core-api.md), [message protocol](./message-protocol.md), [accounts and devices](./accounts-and-devices.md)
+- [ui notes](../app/src/main/kotlin/com/linkwell/app/ui/_CONTEXT.md), [redesign core API](./redesign-core-api.md), [message protocol](./message-protocol.md), [accounts and devices](./accounts-and-devices.md)

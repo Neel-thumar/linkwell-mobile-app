@@ -39,7 +39,7 @@ enum class Emptiness {
 }
 
 /** [all]: every chat, archived ones too (search finds them); null = not read from the database yet. */
-data class HomeState(val all: List<ChatLine>? = null, val aiChats: Int = 0, val aiActive: Int = 0, val emptiness: Emptiness = Emptiness.Unknown) {
+data class HomeState(val all: List<ChatLine>? = null, val aiChats: Int = 0, val aiActive: Int = 0, val aiUnread: Int = 0, val emptiness: Emptiness = Emptiness.Unknown) {
   val chats: List<ChatLine> = all.orEmpty().filter { !it.archived }
   val archived: List<ChatLine> = all.orEmpty().filter { it.archived }
 }
@@ -94,7 +94,8 @@ class HomeModel(context: Context) : ViewModel() {
     val now = Instant.now()
     HomeState(
       all.map { chatLine(it, me, it.id in locked, it.id in computers) },
-      rooms.size, rooms.count { !it.ended && runCatching { Instant.parse(it.expiresAt) > now }.getOrDefault(true) }, empty,
+      rooms.size, rooms.count { !it.ended && runCatching { Instant.parse(it.expiresAt) > now }.getOrDefault(true) },
+      rooms.sumOf { it.unread }, empty,
     )
   }.flowOn(Dispatchers.Default).stateIn(viewModelScope, sharing, HomeState())
 
