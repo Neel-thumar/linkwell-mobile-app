@@ -44,9 +44,27 @@ Verified: 2026-12-23 (foundation, navigation and stubs; the entries of screens s
 - Does: `Qr.kt` (`QrCode` drawing, `scanQr` Google code scanner), `CodeScanner.kt` (`rememberCodeScanner`: the one way to scan; recognises chat, phone and AI codes and routes them), `CodeScreens.kt` (`MyCodeScreen`, `ChatCodeScreen`, `PhoneCodeScreen`, stubs), `JoinChatScreen.kt` (stub).
 - Careful: a code's text holds secrets: screen memory only, never a navigation key, saved state, log, clipboard or share.
 ### Stubs of the redesign
-- [NewGroupScreen](./chats/NewGroupScreen.kt), [SendPreviewScreen](./chat/SendPreviewScreen.kt) and in settings/ `YouScreen`, `AddPhoneScreen`, `PhonesScreen`, `LookScreen`, `PrivacyScreen`, `AdvancedScreen`, `HelpScreen`, `SignOutScreen`, `ComputerSetupScreen`. Signatures are final (Navigation.kt calls them); bodies are placeholders or show the old screen.
-### [settings/SettingsScreen.kt](./settings/SettingsScreen.kt)
-- Does: profile header with photo (pick, upload to `PUT /devices/me/avatar`, remove), Add a device, wallpaper, message text size, auto-download, Starred and Storage links, Theme, Enter sends, App lock (+ lock delay), Screen privacy, "Signed-in phones" (app sessions; sign another phone out; shown only with an app token), security/server/info rows, sign out. `UpdateScreen.kt`: current version, check for updates, what's new (`common/Markdown.kt`), download and install. `StorageScreen.kt`: database size, per-chat size estimate and message count, clear per chat.
+- [NewGroupScreen](./chats/NewGroupScreen.kt), [SendPreviewScreen](./chat/SendPreviewScreen.kt).
+### [chat/ControlCards.kt](./chat/ControlCards.kt), [chat/ControlBar.kt](./chat/ControlBar.kt)
+- Does: `ControlRow` draws a computer's messages as cards (reply with Copy/Show more/Load more, confirm with countdown, menu, form, job with progress/Stop/View log) and what this phone sent as chips. `CommandBar` (buttons above the composer from the computer's `hello`, suggestions while typing `/`), `CommandSheet` ("All actions"), pure and tested: `collapseJobCards`, `answeredCards`, `parseSlash`, `suggestions`.
+- Used by: [ChatScreen](./chat/ChatScreen.kt), which does the phone-lock check (`runCommand`, `cap.gated`); the bar only passes the `Cap` on. Spec: [device control](../../../../../../../../_context/device-control-protocol.md).
+- Careful: names come from the computer, may repeat: no list keys from them. Cards replace `sunken` with `theirsInset` for their content, because in the dark `sunken` is almost the card's colour and buttons vanish.
+### [settings/YouScreen.kt](./settings/YouScreen.kt)
+- Does: photo, username, 11 rows to every settings page; Sign out last. Small pages beside it: `LookScreen`, `PrivacyScreen`, `AdvancedScreen`, `HelpScreen` (answers must be true for the app as built: no alerts while closed), `AddPhoneScreen` (leads to `PhoneCodeScreen`). Previews of the folder: `SettingsPreviews.kt`; shared bits: `SettingsParts.kt` (`ResultLine`, `sensitiveClip`).
+### [settings/PhonesScreen.kt](./settings/PhonesScreen.kt)
+- Does: all phones and computers of the account (`PhoneList.kt`: `myPhones`, tested) and signing one out: first `disableDevice` (stops getting and sending), then `revokeAppSession` for every sign-in with that name.
+- Careful: the hub does not link a sign-in to a device; the name is the only match, so a phone with the same name may be asked for its password too, and sign-ins without a device get their own line. `signOutText` says what stops; keep it in step with "Lost phone" in the core notes.
+### [settings/SignOutScreen.kt](./settings/SignOutScreen.kt)
+- Does: what will be lost (counts), safer ways (add a phone, save the chats), then the one button that deletes. Disabled until counted and while saving.
+- Needs: `SaveChats.kt`: `ChatSaver` (state of the one running save, for the whole process), `rememberSaveAllChats`, `SaveChatsButton`; also used by `StorageScreen`.
+- Careful: `ChatSaver` is not in the page on purpose: `LockGate` drops the page when the app locks behind the file picker. A failed save deletes its half file and says so. AI chats are not in the file; the page says that.
+### [settings/StorageScreen.kt](./settings/StorageScreen.kt)
+- Does: auto-download, space used, save all chats, chats by size with a menu (Chat info, delete messages from this phone).
+### [settings/UpdateScreen.kt](./settings/UpdateScreen.kt)
+- Does: version, check, what's new (`common/Markdown.kt`), download, permission, install, through [UpdateManager](../update/UpdateManager.kt) (all checks live there). `updateProblem` shows only the manager's own sentences, because `Failed.message` can hold exception text.
+### [settings/ComputerSetupScreen.kt](./settings/ComputerSetupScreen.kt)
+- Does: name, then numbered steps with server, one-time code (10 minutes, counted down), chat key and this phone's id; notices when the computer says hello.
+- Careful: code and key live in the ViewModel only, copied as sensitive. An old code cannot be renewed: "Start again" makes a new chat and leaves the old one.
 ### [lock/AppLock.kt](./lock/AppLock.kt)
 - Does: `AppLock` (locked at start and after `lockAfter` in background, via ProcessLifecycleOwner) and `LockGate` (asks by itself once per locking; platform `BiometricPrompt` with biometrics or screen lock; Android 8 uses the keyguard confirm screen). `confirmWithDeviceLock(context, title, subtitle, onResult)`: the same prompt for risky actions (dangerous computer commands): true when confirmed or when the phone has no lock to ask; false if cancelled or the prompt cannot start.
 - How: the app under the lock leaves composition (its dialogs would draw above the lock), a `SaveableStateHolder` keeps its place.
@@ -60,5 +78,7 @@ Verified: 2026-12-23 (foundation, navigation and stubs; the entries of screens s
 ## Open items
 - The redesign has only been rendered as previews, never run on a device.
 - AI chats: the hub keeps a message whose answer got lost, sync stores it as a second row, and `retry` then breaks on the unique `serverId` and stays "Not sent" (read in the code, not tried). Fix in core [AgentRooms](../../../../../../../../core/src/main/kotlin/com/linkwell/core/agent/AgentRooms.kt) `sync`/`publish`.
+- Signing another phone out was read in the hub's source, never tried against a hub.
+- No way to get a new one-time code for an existing computer chat; core would need one.
 - Ideas not built: typing indicators (need WebSocket), multi-select, widget, two-pane layout, video playback.
 - In-chat search scans only messages loaded on this phone (all local history), not older hub pages not yet fetched.

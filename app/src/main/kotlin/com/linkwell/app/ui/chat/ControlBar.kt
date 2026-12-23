@@ -1,26 +1,24 @@
 package com.linkwell.app.ui.chat
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import com.linkwell.app.ui.components.LwIcons
-import com.linkwell.app.ui.components.SettingRow
-import com.linkwell.app.ui.theme.LinkWellTheme
+import androidx.compose.ui.text.TextStyle
+import com.linkwell.app.ui.components.*
+import com.linkwell.app.ui.theme.*
 import com.linkwell.core.chat.ChatMessage
 import com.linkwell.core.chat.Content
+import com.linkwell.core.control.Button
 import com.linkwell.core.control.Cap
 import com.linkwell.core.control.Control
 import com.linkwell.core.control.ControlCodec
@@ -58,55 +56,64 @@ fun parseSlash(hello: Control.Hello, draft: String): Pair<Cap, JsonObject>? {
 }
 
 /**
- * Buttons above the composer: the script's menu (or its first commands), `/` autocomplete while typing,
- * and "All" for the full list. Tapping runs the command; the script asks for missing arguments with a form.
+ * Buttons above the composer: the computer's menu (or its first actions), `/` autocomplete while typing,
+ * and "All actions" for the full list. Tapping runs the command; the computer asks for missing arguments with a form.
  */
 @Composable
 fun CommandBar(hello: Control.Hello, draft: String, onRun: (Cap?, String, JsonObject?) -> Unit, onFill: (String) -> Unit, onAll: () -> Unit) {
   val typing = draft.startsWith("/")
-  val prefix = draft.drop(1).substringBefore(' ').lowercase()
-  val suggestions = if (typing && ' ' !in draft) hello.caps.filter { it.name.lowercase().startsWith(prefix) } else emptyList()
-  LazyRow(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+  // No item keys: names come from the computer and may repeat, which would crash the list.
+  LazyRow(contentPadding = PaddingValues(horizontal = Space.s), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
     if (typing) {
-      items(suggestions, key = { it.name }) { cap ->
-        SuggestionChip(onClick = { if (cap.args.any { it.required }) onFill("/${cap.name} ") else onRun(cap, cap.name, null) }, label = { Text("/${cap.name}") })
+      items(suggestions(hello, draft)) { cap ->
+        BarButton("/${cap.name}", MonoStyle) { if (cap.args.any { it.required }) onFill("/${cap.name} ") else onRun(cap, cap.name, null) }
       }
     } else {
-      val buttons = hello.menu.ifEmpty { hello.caps.filter { !it.gated }.take(8).map { com.linkwell.core.control.Button(it.label, it.name, null) } }
-      items(buttons, key = { it.cmd + it.label }) { b ->
-        val cap = hello.caps.firstOrNull { it.name == b.cmd }
-        SuggestionChip(onClick = { onRun(cap, b.cmd, b.args) }, label = { Text(b.label) })
+      items(hello.menu.ifEmpty { hello.caps.filter { !it.gated }.take(8).map { Button(it.label, it.name, null) } }) { b ->
+        BarButton(b.label) { onRun(hello.caps.firstOrNull { it.name == b.cmd }, b.cmd, b.args) }
       }
-      items(listOf("all")) { SuggestionChip(onClick = onAll, label = { Text("All commands") }) }
+      item { BarButton("All actions", onClick = onAll) }
     }
   }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** Commands that begin with what is typed; none once the command word is complete. */
+internal fun suggestions(hello: Control.Hello, draft: String): List<Cap> {
+  if (!draft.startsWith("/") || ' ' in draft) return emptyList()
+  val prefix = draft.drop(1).lowercase()
+  return hello.caps.filter { it.name.lowercase().startsWith(prefix) }
+}
+
+/** Floats over the wallpaper like the composer's other pieces. */
 @Composable
-fun CommandSheet(hello: Control.Hello, onRun: (Cap) -> Unit, onFill: (String) -> Unit, onDismiss: () -> Unit) {
-  val lw = LinkWellTheme.colors
-  ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
-    LazyColumn(Modifier.navigationBarsPadding().padding(bottom = 16.dp)) {
-      hello.caps.groupBy { it.group ?: "Commands" }.forEach { (group, caps) ->
-        item(key = "g:$group") {
-          Text(group, Modifier.padding(start = 20.dp, top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        items(caps, key = { it.name }) { cap ->
-          val needsArgs = cap.args.any { it.required }
-          SettingRow(
-            cap.label,
-            buildString {
-              append("/${cap.name}")
-              cap.args.forEach { append(if (it.required) " <${it.name}>" else " [${it.name}]") }
-              if (cap.gated) append("  ·  asks for your lock")
-            },
-            if (cap.danger) LwIcons.Error else LwIcons.Send,
-            tint = if (cap.danger) lw.danger else MaterialTheme.colorScheme.primary,
-            onClick = { onDismiss(); if (needsArgs) onFill("/${cap.name} ") else onRun(cap) },
-          )
-        }
+private fun BarButton(text: String, style: TextStyle = MaterialTheme.typography.titleSmall, onClick: () -> Unit) {
+  val c = LinkWellTheme.colors
+  Surface(onClick = onClick, shape = Corners.control, color = c.raised, contentColor = c.ink, shadowElevation = Elevation.floating, modifier = Modifier.padding(vertical = Space.xs)) {
+    Box(Modifier.heightIn(min = Space.target).padding(horizontal = Space.m), contentAlignment = Alignment.Center) { Text(text, style = style, maxLines = 1) }
+  }
+}
+
+@Composable
+fun CommandSheet(hello: Control.Hello, onRun: (Cap) -> Unit, onFill: (String) -> Unit, onDismiss: () -> Unit) =
+  LwSheet(onDismiss, "What ${hello.name} can do") { CommandList(hello, onRun, onFill, onDismiss) }
+
+/** The inside of [CommandSheet], separate so previews can draw it. */
+@Composable
+internal fun CommandList(hello: Control.Hello, onRun: (Cap) -> Unit, onFill: (String) -> Unit, onDismiss: () -> Unit) {
+  hello.caps.groupBy { it.group ?: "Actions" }.forEach { (group, caps) ->
+    SectionTitle(group)
+    caps.forEach { cap ->
+      SheetRow(cap.label, if (cap.danger) LwIcons.Warning else LwIcons.Terminal, detail = usage(cap), danger = cap.danger) {
+        onDismiss()
+        if (cap.args.any { it.required }) onFill("/${cap.name} ") else onRun(cap)
       }
     }
   }
+}
+
+/** "/wipe <folder> [force]", and whether the phone's lock is asked first. */
+internal fun usage(cap: Cap): String = buildString {
+  append("/${cap.name}")
+  cap.args.forEach { append(if (it.required) " <${it.name}>" else " [${it.name}]") }
+  if (cap.gated) append(" · asks for your lock")
 }

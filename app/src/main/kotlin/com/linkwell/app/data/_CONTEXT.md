@@ -21,7 +21,7 @@ Verified: 2026-12-23
 - Also `SecureAgentTokens` (core `AgentTokens`, entries `agenttoken:<roomKey>`).
 ### [AppPrefs.kt](./AppPrefs.kt)
 - Does: plain SharedPreferences `app_prefs` as StateFlows: `theme`, `appLock`, `lockAfter`, `secureScreen`, `enterSends`, `autoDownload`, `defaultWallpaper`, `textScale`, `myAvatarVersion` (cleared on sign-out).
-- Used by: [MainActivity](../MainActivity.kt), [AppLock](../ui/lock/AppLock.kt), [SettingsScreen](../ui/settings/SettingsScreen.kt), [ChatScreen](../ui/chat/ChatScreen.kt).
+- Used by: [MainActivity](../MainActivity.kt), [AppLock](../ui/lock/AppLock.kt), [YouScreen](../ui/settings/YouScreen.kt), [ChatScreen](../ui/chat/ChatScreen.kt).
 - Careful: kept on sign-out on purpose (phone settings, not account data). Not secret; never put tokens here.
 ### [ImageCache.kt](./ImageCache.kt)
 - Does: decoded message pictures and previews in memory, by path and size. Used by [ImageTools](../ui/common/ImageTools.kt); emptied in the background and on sign-out. See [performance](../../../../../../../../_context/performance.md).

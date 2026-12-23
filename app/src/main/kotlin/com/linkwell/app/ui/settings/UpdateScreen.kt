@@ -1,161 +1,147 @@
 package com.linkwell.app.ui.settings
 
-import androidx.compose.foundation.background
+import android.content.Intent
+import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.linkwell.app.app
 import com.linkwell.app.ui.common.MarkdownText
 import com.linkwell.app.ui.common.shortTime
-import com.linkwell.app.ui.components.GradientButton
-import com.linkwell.app.ui.components.LinkWellMark
-import com.linkwell.app.ui.components.LwIcons
-import com.linkwell.app.ui.components.ScreenHeader
-import com.linkwell.app.ui.components.TonalButton
+import com.linkwell.app.ui.components.*
+import com.linkwell.app.ui.theme.*
 import com.linkwell.app.update.UpdateState
 import com.linkwell.core.update.AppRelease
+import kotlinx.coroutines.launch
 
-/** Current version, "Check for updates", and for a newer version: what's new, download, install. */
+/** This version, "Check for updates", and for a newer one: what's new, download, install. Checks are in UpdateManager. */
 @Composable
 fun UpdateScreen(back: () -> Unit) {
   val context = LocalContext.current
   val updates = context.app.updates
   val state by updates.state.collectAsStateWithLifecycle()
   val uri = LocalUriHandler.current
-  // Re-read "Install unknown apps" when coming back from Android's settings.
+  val snackbar = remember { SnackbarHostState() }
+  val scope = rememberCoroutineScope()
+  // Read again when coming back from Android's "Install unknown apps" page.
   var canInstall by remember { mutableStateOf(updates.canInstall()) }
-  val lifecycle = LocalLifecycleOwner.current
-  DisposableEffect(lifecycle) {
-    val o = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) canInstall = updates.canInstall() }
-    lifecycle.lifecycle.addObserver(o)
-    onDispose { lifecycle.lifecycle.removeObserver(o) }
+  LifecycleResumeEffect(Unit) { canInstall = updates.canInstall(); onPauseOrDispose { } }
+  fun say(text: String) { scope.launch { snackbar.showSnackbar(text) } }
+  fun start(intent: () -> Intent) {
+    if (runCatching { context.startActivity(intent()) }.isFailure) say("Your phone couldn't open that page. You can also get the update from the release page.")
   }
+  UpdateContent(
+    updates.currentVersion, state, canInstall, { Formatter.formatShortFileSize(context, it) }, snackbar,
+    onCheck = { updates.checkNow() }, onDownload = updates::download,
+    onPage = { r -> if (runCatching { uri.openUri(r.pageUrl) }.isFailure) say("This phone has no browser to open the page.") },
+    onAllow = { start(updates::permissionIntent) },
+    onInstall = { s ->
+      // Android may empty the cache while a finished download waits.
+      if (s.file.exists()) start { updates.installIntent(s.file) } else updates.download(s.release)
+    },
+    back = back,
+  )
+}
 
-  Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-    ScreenHeader("App updates", back)
-    Column(
-      Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).navigationBarsPadding(),
-      verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-      // This version.
-      Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        LinkWellMark(72.dp)
-        Spacer(Modifier.height(12.dp))
-        Text("LinkWell ${updates.currentVersion}", style = MaterialTheme.typography.headlineSmall)
-        Text(
-          when (val s = state) {
-            is UpdateState.UpToDate -> "You're on the latest version"
-            is UpdateState.Available, is UpdateState.Downloading, is UpdateState.Ready -> "A newer version is available"
-            UpdateState.Checking -> "Checking…"
-            else -> "Installed version"
-          },
-          style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-      }
+/** UpdateManager's own sentences pass; anything else is an exception's text and gets plain words. */
+internal fun updateProblem(message: String): String =
+  if (PROBLEMS.any { message.startsWith(it) }) message else "The download didn't finish. Check your internet and try again."
 
-      when (val s = state) {
-        UpdateState.Idle, is UpdateState.UpToDate -> {
-          TonalButton("Check for updates", { updates.checkNow() }, Modifier.fillMaxWidth(), icon = LwIcons.Download)
-          Text(
-            "LinkWell checks quietly by itself about once a day and only shows a small note when there is something new.",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
-          )
-        }
-        UpdateState.Checking -> Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-        is UpdateState.Failed -> {
-          Text(s.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-          s.release?.let { ReleaseCard(it) }
-          TonalButton("Try again", { s.release?.let(updates::download) ?: updates.checkNow() }, Modifier.fillMaxWidth())
-        }
-        is UpdateState.Available -> {
-          ReleaseCard(s.release)
-          GradientButton("Download and install", { updates.download(s.release) }, Modifier.fillMaxWidth(), icon = LwIcons.Download)
-          TextButton(onClick = { uri.openUri(s.release.pageUrl) }, modifier = Modifier.fillMaxWidth()) { Text("Open the release page") }
-        }
-        is UpdateState.Downloading -> {
-          ReleaseCard(s.release)
-          Text("Downloading… ${(s.progress * 100).toInt()}%", style = MaterialTheme.typography.labelLarge)
-          LinearProgressIndicator(progress = { s.progress }, modifier = Modifier.fillMaxWidth().height(8.dp), drawStopIndicator = {})
-        }
-        is UpdateState.Ready -> {
-          ReleaseCard(s.release)
-          if (!canInstall) {
-            Text(
-              "One more step: allow LinkWell to install updates. Android asks this once.",
-              style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            GradientButton("Allow updates", { context.startActivity(updates.permissionIntent()) }, Modifier.fillMaxWidth(), icon = LwIcons.Shield)
-          } else {
-            GradientButton("Install update", { context.startActivity(updates.installIntent(s.file)) }, Modifier.fillMaxWidth(), icon = LwIcons.Check)
-            Text(
-              "Android shows its installer: tap Install. Your chats, keys and settings stay as they are.",
-              style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
-              modifier = Modifier.fillMaxWidth(),
-            )
-          }
-        }
-      }
-      Spacer(Modifier.height(24.dp))
+private val PROBLEMS = listOf(
+  "Couldn't check for updates.", "The download was damaged.", "The downloaded file is not a valid app.", "This is the development build:",
+  "The download is not LinkWell.", "The download is not newer", "The download is not signed by LinkWell.",
+)
+
+@Composable
+internal fun UpdateContent(
+  version: String, state: UpdateState, canInstall: Boolean, sizeText: (Long) -> String, snackbar: SnackbarHostState? = null,
+  onCheck: () -> Unit, onDownload: (AppRelease) -> Unit, onPage: (AppRelease) -> Unit, onAllow: () -> Unit, onInstall: (UpdateState.Ready) -> Unit, back: () -> Unit,
+) = LwScreen(title = "About and updates", back = back, snackbar = snackbar, bottom = updateActions(state, canInstall, onCheck, onDownload, onPage, onAllow, onInstall)) {
+  val c = LinkWellTheme.colors
+  Column(Modifier.fillMaxWidth().padding(horizontal = Space.gutter, vertical = Space.l), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+    LinkWellMark(72.dp)
+    Text("LinkWell $version", style = MaterialTheme.typography.headlineSmall, color = c.ink, textAlign = TextAlign.Center, modifier = Modifier.padding(top = Space.m).semantics { heading() })
+    Text(
+      when (state) {
+        is UpdateState.UpToDate -> "You have the newest version"
+        is UpdateState.Available, is UpdateState.Downloading, is UpdateState.Ready -> "A newer version is ready to get"
+        UpdateState.Checking -> "Checking…"
+        else -> "This is the version on your phone"
+      },
+      style = MaterialTheme.typography.bodyMedium, color = c.inkSoft, textAlign = TextAlign.Center,
+    )
+  }
+  when (state) {
+    UpdateState.Idle, is UpdateState.UpToDate, UpdateState.Checking -> {
+      Explain("LinkWell looks for updates by itself, about once a day. It shows a small note on the Chats page when there is one.", Modifier.padding(horizontal = Space.gutter))
+      Explain("The letters are Atkinson Hyperlegible Next by the Braille Institute, made to be easy to read (SIL Open Font License).", Modifier.padding(horizontal = Space.gutter, vertical = Space.l))
+    }
+    is UpdateState.Failed -> {
+      Notice(updateProblem(state.message), icon = LwIcons.Error, kind = NoticeKind.Danger)
+      state.release?.let { WhatsNew(it, sizeText) }
+    }
+    is UpdateState.Available -> WhatsNew(state.release, sizeText)
+    is UpdateState.Downloading -> WhatsNew(state.release, sizeText)
+    is UpdateState.Ready -> {
+      if (canInstall) Notice("Your phone asks you once more: tap Install. Your chats and settings stay as they are.", title = "Ready to install", icon = LwIcons.CheckCircle)
+      else Notice("Allow LinkWell to install its updates. Your phone asks this only once.", title = "One more step", icon = LwIcons.Shield)
+      WhatsNew(state.release, sizeText)
+    }
+  }
+}
+
+private fun updateActions(
+  state: UpdateState, canInstall: Boolean, onCheck: () -> Unit, onDownload: (AppRelease) -> Unit, onPage: (AppRelease) -> Unit, onAllow: () -> Unit, onInstall: (UpdateState.Ready) -> Unit,
+): @Composable ColumnScope.() -> Unit = {
+  val wide = Modifier.fillMaxWidth()
+  when (state) {
+    UpdateState.Idle, is UpdateState.UpToDate, UpdateState.Checking ->
+      LwButton("Check for updates", onCheck, wide, ButtonKind.Secondary, LwIcons.Refresh, busy = state == UpdateState.Checking, busyText = "Checking")
+    is UpdateState.Available -> {
+      LwButton("Download update", { onDownload(state.release) }, wide, icon = LwIcons.Download)
+      LwButton("Open the release page", { onPage(state.release) }, wide, ButtonKind.Text)
+    }
+    is UpdateState.Downloading -> {
+      Text("Downloading, ${(state.progress * 100).toInt()}%", style = MaterialTheme.typography.labelLarge, color = LinkWellTheme.colors.ink)
+      LinearProgressIndicator({ state.progress }, wide.height(8.dp), trackColor = LinkWellTheme.colors.sunken, drawStopIndicator = {})
+    }
+    is UpdateState.Ready ->
+      if (canInstall) LwButton("Install update", { onInstall(state) }, wide, icon = LwIcons.Check)
+      else LwButton("Allow updates", onAllow, wide, icon = LwIcons.Shield)
+    is UpdateState.Failed -> {
+      LwButton("Try again", { state.release?.let(onDownload) ?: onCheck() }, wide, icon = LwIcons.Refresh)
+      state.release?.let { LwButton("Open the release page", { onPage(it) }, wide, ButtonKind.Text) }
     }
   }
 }
 
 @Composable
-private fun ReleaseCard(r: AppRelease) {
-  val context = LocalContext.current
-  Column(
-    Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(24.dp)).padding(20.dp),
-    verticalArrangement = Arrangement.spacedBy(6.dp),
-  ) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-      Box(Modifier.size(10.dp).background(Color(0xFF22C55E), CircleShape))
-      Text("  LinkWell ${r.version}", style = MaterialTheme.typography.titleLarge)
-    }
-    Text(
-      listOfNotNull(
-        r.publishedAt.takeIf { it.isNotBlank() }?.let { "Released " + shortTime(it) },
-        android.text.format.Formatter.formatShortFileSize(context, r.sizeBytes).takeIf { r.sizeBytes > 0 },
-      ).joinToString(" · "),
-      style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    Spacer(Modifier.height(6.dp))
-    if (r.notes.isNotBlank()) MarkdownText(r.notes)
-    else Text("Bug fixes and improvements.", style = MaterialTheme.typography.bodyMedium)
-  }
+private fun WhatsNew(r: AppRelease, sizeText: (Long) -> String) = Column(Modifier.fillMaxWidth().padding(horizontal = Space.gutter, vertical = Space.m), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+  Text("What's new in ${r.version}", style = MaterialTheme.typography.titleLarge, color = LinkWellTheme.colors.ink, modifier = Modifier.semantics { heading() })
+  val facts = listOfNotNull(r.publishedAt.takeIf { it.isNotBlank() }?.let { "From " + shortTime(it) }, r.sizeBytes.takeIf { it > 0 }?.let(sizeText))
+  if (facts.isNotEmpty()) Text(facts.joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = LinkWellTheme.colors.inkSoft)
+  MarkdownText(r.notes.ifBlank { "Small fixes and improvements." }, Modifier.padding(top = Space.s))
 }
