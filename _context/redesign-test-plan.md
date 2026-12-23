@@ -1,7 +1,7 @@
 # Redesign test plan
 > Context note. Follows the Context Notes Protocol: read `AGENTS.md` in the project root before editing this file or the code it describes.
 
-Summary: What testing must prove on real phones before the redesign (branch `redesign`) goes to `main` or into a release. Two sessions on one phone (OPPO, Android 17, 720x1604) ran on 2026-12-23. What is left needs the owner's finger, a second phone or a second person.
+Summary: What testing must prove on real phones about the redesign (released as 1.4.0 on 2026-12-23). Two sessions on one phone (OPPO, Android 17, 720x1604) ran on 2026-12-23. What is left needs the owner's finger, a second phone or a second person.
 Verified: 2026-12-23 (second phone session)
 
 ## Results of 2026-12-23
@@ -88,7 +88,7 @@ Next session: 4.1 and 5.3 with the owner, then 2.x and 4.2 with two phones, 6.4.
 
 ## Then
 - Owner decides: camera inside the message field with mic turning into Send; no bottom bar; app unlocks if the phone offers no way to ask.
-- Merge `redesign` into `main`, bump the version and release only when the owner says so ([release](./release.md)).
+- Merged and released as 1.4.0 on the owner's word, 2026-12-23 ([release](./release.md)).
 
 ## Related
 - [root](../_CONTEXT.md), [acceptance checks](./redesign-behaviour.md#9-acceptance-checks), [screens](./redesign-screens.md), [core API](./redesign-core-api.md), [ui notes](../app/src/main/kotlin/com/linkwell/app/ui/_CONTEXT.md)
