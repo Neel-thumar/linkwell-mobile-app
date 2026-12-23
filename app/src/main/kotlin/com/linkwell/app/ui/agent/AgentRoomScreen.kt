@@ -256,6 +256,7 @@ internal fun AgentRoomContent(
         if (waiting && messages != null) Column(Modifier.background(c.paper)) { Notice("Waiting for your AI agent to join.", icon = LwIcons.Agent, action = "Show the invitation", onAction = showInvitation) }
         Messages(messages.orEmpty(), Modifier.weight(1f), empty = messages != null, over = room.ended, retry, copyMessage)
       }
+      snackbar?.let { LwSnackbarHost(it) }
       if (room.ended) ComposerPanel("This AI chat has ended.")
       else ComposerArea {
         // Four bytes a letter at most; the hub counts bytes.
@@ -263,7 +264,6 @@ internal fun AgentRoomContent(
         ComposerButton(LwIcons.Send, "Send", { if (draft.isNotBlank()) send() }, primary = draft.isNotBlank(), enabled = draft.isNotBlank())
       }
     }
-    snackbar?.let { LwSnackbarHost(it, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 68.dp)) }
   }
 }
 

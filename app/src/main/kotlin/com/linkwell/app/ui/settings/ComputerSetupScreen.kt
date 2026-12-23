@@ -59,7 +59,7 @@ internal class ComputerSetup : WorkModel() {
   var error by mutableStateOf<String?>(null)
     private set
 
-  fun create(session: Session, name: String) = make(after = { session.engine.refreshChats() }) { session.flows.createScriptChat(name) }
+  fun create(session: Session, name: String) = make(::friendlyError, after = { session.engine.refreshChats() }) { session.flows.createScriptChat(name) }
 
   /** Another code for the computer of [chatId]; chat and key stay. */
   fun renew(container: AppContainer, session: Session, chatId: String) = make {
@@ -68,11 +68,11 @@ internal class ComputerSetup : WorkModel() {
     session.flows.newScriptCode(chat)
   }
 
-  private fun make(after: suspend () -> Unit = {}, block: suspend () -> ScriptSetup) {
+  private fun make(problem: (Throwable) -> String = ::codeProblem, after: suspend () -> Unit = {}, block: suspend () -> ScriptSetup) {
     if (busy) return
     error = null
     val made = arrayOfNulls<ScriptSetup>(1)
-    work(failed = { error = codeProblem(it) }, done = { setup = made[0] }) {
+    work(failed = { error = problem(it) }, done = { setup = made[0] }) {
       made[0] = block()
       AppScope.launch { runCatching { after() } }
     }
@@ -81,7 +81,7 @@ internal class ComputerSetup : WorkModel() {
   override fun onCleared() { super.onCleared(); setup = null }
 }
 
-/** The hub allows three unused codes at a time. */
+/** A new code for a known computer: the hub allows three unused ones at a time. */
 internal fun codeProblem(e: Throwable): String =
   if (e is HubException.BadRequest) "There are already three unused codes. Wait ten minutes, then make a new one." else friendlyError(e)
 

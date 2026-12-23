@@ -59,14 +59,17 @@ class SetupFlowsTest {
       p == listOf("credentials") -> answer(200, """{"credentials":[${if (r.url.queryParameter("deviceId") in paired) """{"id":"k"}""" else ""}]}""")
       p == listOf("assignments") -> r.url.queryParameter("channelId").let { c -> answer(200, """{"assignments":[${assigned.filter { it.second == c }.joinToString { """{"deviceId":"${it.first}","channelId":"$c"}""" }}]}""") }
       p == listOf("channels") && r.method == "GET" -> answer(200, """{"channels":[${chats.keys.joinToString { chat(it) }}]}""")
-      p == listOf("channels") -> { val id = "c${++n}"; chats[id] = "active"; answer(201, chat(id)) }
+      p == listOf("channels") -> field(r, "name").let { name ->
+        if (name in names.values) answer(400, """{"error":{"code":"invalid_request","message":"taken"}}""")
+        else { val id = "c${++n}"; chats[id] = "active"; names[id] = name; answer(201, chat(id)) }
+      }
       p[0] == "channels" -> answer(200, chat(p[1]))
       else -> answer(404, "")
     }
 
     private fun field(r: RecordedRequest, name: String) = Regex("\"$name\":\"([^\"]*)\"").find(r.body!!.utf8())!!.groupValues[1]
     private fun device(id: String) = """{"id":"$id","name":"${names[id]}","status":"${devices[id]}"}"""
-    private fun chat(id: String) = """{"id":"$id","type":"json","name":"x"}"""
+    private fun chat(id: String) = """{"id":"$id","type":"json","name":"${names[id]}"}"""
     private fun answer(code: Int, body: String) = MockResponse.Builder().code(code).body(body).build()
     fun activeDevices() = devices.filterValues { it == "active" }.keys
     fun activeChats() = chats.filterValues { it == "active" }.keys
@@ -139,6 +142,13 @@ class SetupFlowsTest {
     val s = flows().createScriptChat("Laptop")
     assertEquals(now + 600_000, s.expiresAt); assertEquals(keys.map[s.chatId]!!.encoded, s.key)
     assertEquals(setOf("me" to s.chatId, "d1" to s.chatId), hub.assigned); assertTrue(kept.map.isEmpty())
+  }
+
+  @Test fun `a second computer with the same name gets a number, a group does not`() = runTest {
+    assertEquals("Laptop", flows().createScriptChat("Laptop").title)
+    assertEquals("Laptop 2", flows().createScriptChat("Laptop").title); assertEquals("Laptop 3", flows().createScriptChat("Laptop").title)
+    assertEquals(3, hub.activeChats().size); assertTrue(kept.map.isEmpty())
+    try { flows().createChat("Laptop", direct = false); fail() } catch (e: HubException.BadRequest) { }
   }
 
   @Test fun `wherever a computer's setup breaks, nothing is left`() = runTest {

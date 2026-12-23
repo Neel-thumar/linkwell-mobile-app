@@ -3,6 +3,7 @@ package com.linkwell.core.account
 import com.linkwell.core.chat.Chat
 import com.linkwell.core.chat.ChatKeys
 import com.linkwell.core.crypto.Enc1Key
+import com.linkwell.core.hub.ChannelDto
 import com.linkwell.core.hub.AccountApi
 import com.linkwell.core.hub.AppSessionDto
 import com.linkwell.core.hub.DeviceApi
@@ -128,13 +129,22 @@ class AccountFlows(
   suspend fun createChat(name: String, direct: Boolean): String {
     val id = identity() ?: throw HubException.Unauthorized("Not signed in")
     val channelName = if (direct) Chat.directName(id.username) else name.trim()
-    return making.withLock { orNothing { withSession { newChat(it, id, channelName) } } }
+    return making.withLock { orNothing { withSession { newChat(it, id, channelName).id } } }
   }
 
-  /** [computer]: a device to put into the chat before this phone. Call with [making]. */
-  private suspend fun newChat(api: AccountApi, id: Identity, name: String, computer: String? = null): String {
+  /**
+   * [computer]: a device to put into the chat before this phone. Its chat gets a number behind the name when the
+   * name is taken (the hub counts deleted chats too, which this phone does not know). Call with [making].
+   */
+  private suspend fun newChat(api: AccountApi, id: Identity, name: String, computer: String? = null): ChannelDto {
     val c = caps()
-    val ch = api.createChannel(ChannelFormat.TYPE_JSON, name, c.maxRetention, c.maxPayloadBytes)
+    suspend fun create(title: String) = api.createChannel(ChannelFormat.TYPE_JSON, title, c.maxRetention, c.maxPayloadBytes)
+    var ch: ChannelDto? = null
+    var n = 1
+    while (ch == null) {
+      val title = if (n == 1) name else "${name.take(56)} $n"
+      ch = try { create(title) } catch (e: HubException.BadRequest) { if (computer == null || ++n > 20) throw e else null }
+    }
     val unfinished = Leftover(ch.id, Leftover.Kind.CHAT)
     leftovers.put(unfinished)
     // Save the key before turning encryption on, so a crash cannot leave a chat nobody can read.
@@ -151,7 +161,7 @@ class AccountFlows(
       withContext(NonCancellable) { leftovers.put(unfinished) }
       throw e
     }
-    return ch.id
+    return ch
   }
 
   // ---- what is left when something is not finished ----
@@ -232,10 +242,11 @@ class AccountFlows(
           val device = api.createDevice(scriptName(title))
           leftovers.put(Leftover(device.id, Leftover.Kind.COMPUTER))
           val (code, until) = scriptCode(api, device.id)
-          val chatId = newChat(api, id, title, computer = device.id)
+          val chat = newChat(api, id, title, computer = device.id)
+          val chatId = chat.id
           val key = requireNotNull(keys.key(chatId)) { "The chat key is missing" }
           leftovers.remove(device.id)
-          ScriptSetup(chatId, title, id.server, code, key.encoded, id.deviceId, until)
+          ScriptSetup(chatId, chat.name, id.server, code, key.encoded, id.deviceId, until)
         }
       }
     }
