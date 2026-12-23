@@ -1,0 +1,124 @@
+package com.linkwell.app.ui.chats
+
+import android.content.Context
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.linkwell.app.app
+import com.linkwell.app.data.db.ChatRow
+import com.linkwell.app.data.db.ended
+import com.linkwell.app.data.db.searchText
+import com.linkwell.app.sync.Connection
+import com.linkwell.core.chat.Content
+import com.linkwell.core.chat.Peers
+import java.time.Instant
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.withContext
+
+/** While there are no chats at all: is that certain? */
+enum class Emptiness {
+  /** The first check has not finished: placeholders. */
+  Unknown,
+  /** It cannot finish now. */
+  Unreachable,
+  Certain,
+}
+
+/** [all]: every chat, archived ones too (search finds them); null = not read from the database yet. */
+data class HomeState(val all: List<ChatLine>? = null, val aiChats: Int = 0, val aiActive: Int = 0, val aiUnread: Int = 0, val emptiness: Emptiness = Emptiness.Unknown) {
+  val chats: List<ChatLine> = all.orEmpty().filter { !it.archived }
+  val archived: List<ChatLine> = all.orEmpty().filter { it.archived }
+}
+
+/** What changes often about the other person of a chat; read only by the avatar, so the rows stay as they are. */
+data class Face(val online: Boolean, val deviceId: String?, val photoVersion: String?)
+
+/**
+ * The chat list for home, Archived and the share picker. Everything is worked out off the main thread; it stops a few seconds after the
+ * screen is left and keeps the last value, so coming back shows the list, at the same place, in the first frame.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class HomeModel(context: Context) : ViewModel() {
+  private val container = context.app.container
+  private val sync = context.app.sync
+  private val dao = container.db.chats()
+  private val sharing = SharingStarted.WhileSubscribed(5_000)
+
+  private val rows: StateFlow<List<ChatRow>?> = dao.chatRows().stateIn(viewModelScope, sharing, null)
+  private val known = rows.filterNotNull()
+
+  // Reading a key for the first time asks the Keystore, for every chat: the list does not wait for that.
+  private var lastLocked = emptySet<String>()
+  private val locked: Flow<Set<String>> =
+    combine(known.map { all -> all.filter { it.encrypted && !it.gone }.map { it.id } }.distinctUntilChanged(), container.keys.version) { ids, _ -> ids }
+      .mapLatest { ids -> ids.filter { container.keys.key(it) == null }.toSet().also { lastLocked = it } }
+      .onStart { emit(lastLocked) }.distinctUntilChanged()
+
+  // A computer's chat is a group in which a computer has introduced itself. Asked once per chat, and again while it could still happen.
+  private val computers = HashSet<String>()
+  private val askedAt = HashMap<String, Long?>()
+  private val computerChats: Flow<Set<String>> = known.mapLatest { all ->
+    for (r in all) {
+      if (r.direct || r.id in computers) continue
+      if (r.id in askedAt && (r.lastContent != Content.CONTROL.name || askedAt[r.id] == r.lastCursor)) continue
+      if (dao.latestHello(r.id).first() != null) computers += r.id
+      askedAt[r.id] = r.lastCursor
+    }
+    computers.toSet()
+  }.onStart { emit(computers.toSet()) }.distinctUntilChanged()
+
+  private val emptiness: Flow<Emptiness> = combine(known.map { it.isEmpty() }.distinctUntilChanged(), sync.lastChecked.map { it != null }.distinctUntilChanged(), sync.connection) { none, checked, link ->
+    when {
+      !none || checked -> Emptiness.Certain
+      link == Connection.NO_INTERNET || link == Connection.CANT_CONNECT -> Emptiness.Unreachable
+      else -> Emptiness.Unknown
+    }
+  }.distinctUntilChanged()
+
+  val state: StateFlow<HomeState> = combine(known, locked, computerChats, container.db.agents().roomRows(), emptiness) { all, locked, computers, rooms, empty ->
+    val me = container.session.value?.identity?.username.orEmpty()
+    val now = Instant.now()
+    HomeState(
+      all.map { chatLine(it, me, it.id in locked, it.id in computers) },
+      rooms.size, rooms.count { !it.ended && runCatching { Instant.parse(it.expiresAt) > now }.getOrDefault(true) },
+      rooms.sumOf { it.unread }, empty,
+    )
+  }.flowOn(Dispatchers.Default).stateIn(viewModelScope, sharing, HomeState())
+
+  val faces: StateFlow<Map<String, Face>> = combine(
+    known.map { all -> all.filter { it.direct && !it.gone }.map { it.id } }.distinctUntilChanged(),
+    container.session.flatMapLatest { it?.engine?.peers ?: flowOf(Peers()) },
+  ) { ids, peers ->
+    ids.associateWith { id ->
+      val people = peers.inChat(id)
+      val photo = people.firstOrNull { it.avatarVersion != null }
+      Face(people.any { it.online }, photo?.deviceId, photo?.avatarVersion)
+    }
+  }.flowOn(Dispatchers.Default).stateIn(viewModelScope, sharing, emptyMap())
+
+  /** The newest usable chats for launcher shortcuts and direct share; changes only when these four or their names do. */
+  val shortcuts: Flow<List<ChatRow>> = known.map { all ->
+    val me = container.session.value?.identity?.username
+    all.filter { !it.gone && !it.archived && !it.readOnly && !(it.direct && it.hubTitle == me) }.take(4)
+  }.distinctUntilChanged { a, b -> a.map { it.id to it.title } == b.map { it.id to it.title } }.flowOn(Dispatchers.Default)
+
+  /** Messages on this phone that contain [query], newest first. */
+  suspend fun search(query: String): List<HitLine> = withContext(Dispatchers.Default) {
+    val chats = state.value.all.orEmpty().associateBy { it.id }
+    dao.searchText(query).map { hitLine(it, chats[it.chatId], query) }
+  }
+}

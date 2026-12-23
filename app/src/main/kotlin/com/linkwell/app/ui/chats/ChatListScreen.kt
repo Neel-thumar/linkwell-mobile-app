@@ -1,622 +1,422 @@
 package com.linkwell.app.ui.chats
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.NavKey
+import com.linkwell.app.AgentRoomsKey
 import com.linkwell.app.ArchivedKey
+import com.linkwell.app.ChatCodeKey
 import com.linkwell.app.ChatInfoKey
 import com.linkwell.app.ChatKey
+import com.linkwell.app.ComputerSetupKey
+import com.linkwell.app.MyCodeKey
+import com.linkwell.app.NewGroupKey
+import com.linkwell.app.UpdateKey
 import com.linkwell.app.YouKey
 import com.linkwell.app.app
-import com.linkwell.app.data.db.ChatRow
-import com.linkwell.app.data.db.SearchHit
-import com.linkwell.app.data.db.searchText
-import com.linkwell.app.data.db.updatePrefs
-import com.linkwell.app.ui.common.AppScope
-import com.linkwell.app.sync.SyncStatus
-import com.linkwell.app.ui.common.friendlyError
+import com.linkwell.app.ui.auth.rememberAccountGate
+import com.linkwell.app.ui.common.line
 import com.linkwell.app.ui.common.rememberRunner
-import com.linkwell.app.ui.common.shortTime
 import com.linkwell.app.ui.components.Avatar
+import com.linkwell.app.ui.components.ButtonKind
+import com.linkwell.app.ui.components.ButtonStack
+import com.linkwell.app.ui.components.ChatListRow
+import com.linkwell.app.ui.components.ConnectionLine
+import com.linkwell.app.ui.components.ConnectionState
+import com.linkwell.app.ui.components.CountBadge
 import com.linkwell.app.ui.components.EmptyState
-import com.linkwell.app.ui.components.GradientButton
+import com.linkwell.app.ui.components.FilterToggle
+import com.linkwell.app.ui.components.FloatingAction
+import com.linkwell.app.ui.components.HomeTopBar
+import com.linkwell.app.ui.components.LwButton
 import com.linkwell.app.ui.components.LwIcons
-import com.linkwell.app.ui.components.LwTextField
-import com.linkwell.app.ui.components.TextInputDialog
-import com.linkwell.app.ui.components.ScreenHeader
+import com.linkwell.app.ui.components.LwRow
+import com.linkwell.app.ui.components.LwScreen
+import com.linkwell.app.ui.components.LwTopBar
+import com.linkwell.app.ui.components.Notice
+import com.linkwell.app.ui.components.PeerAvatar
+import com.linkwell.app.ui.components.SearchField
+import com.linkwell.app.ui.components.SectionTitle
+import com.linkwell.app.ui.components.SkeletonRows
+import com.linkwell.app.ui.components.listPadding
+import com.linkwell.app.ui.qr.rememberCodeScanner
 import com.linkwell.app.ui.share.ChatShortcuts
-import com.linkwell.app.ui.components.StatusPill
-import com.linkwell.app.ui.components.TonalButton
-import com.linkwell.app.ui.qr.scanQr
-import com.linkwell.app.ui.theme.BrandGradient
+import com.linkwell.app.ui.theme.Corners
 import com.linkwell.app.ui.theme.LinkWellTheme
-import com.linkwell.core.chat.Content
-import com.linkwell.core.chat.SendState
-import com.linkwell.core.hub.InvitePreview
-import com.linkwell.core.links.QrLink
+import com.linkwell.app.ui.theme.Motion
+import com.linkwell.app.ui.theme.Sizes
+import com.linkwell.app.ui.theme.Space
+import com.linkwell.app.update.UpdateState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class Filter(val label: String) { ALL("All"), UNREAD("Unread"), GROUPS("Groups"), DIRECT("Direct") }
-
 /**
- * The chat list. [archived] shows only archived chats (reached from the "Archived" row);
- * the main list hides them. Long-press a row for pin, rename, archive, mark read, info.
+ * Home: the chat list. [archived] shows only archived chats (from the "Archived" row). The list is worked out in [HomeModel]; the
+ * connection and who is online are read only by the small parts that show them, so they never redraw the list.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatListScreen(open: (NavKey) -> Unit, archived: Boolean = false, back: () -> Unit = {}) {
   val context = LocalContext.current
   val container = context.app.container
   val sync = context.app.sync
   val session = container.session.collectAsStateWithLifecycle().value ?: return
-  val dao = container.db.chats()
-  val allRows by remember { dao.chatRows() }.collectAsStateWithLifecycle(emptyList())
-  val rows = remember(allRows, archived) { allRows.filter { it.archived == archived } }
-  val archivedCount = remember(allRows) { allRows.count { it.archived } }
-  val peers by session.engine.peers.collectAsStateWithLifecycle()
-  val status by sync.status.collectAsStateWithLifecycle()
+  val model = viewModel(key = "home-${session.identity.deviceId}") { HomeModel(context.applicationContext) }
+  val state by model.state.collectAsStateWithLifecycle()
+  val faces = model.faces.collectAsStateWithLifecycle()
   val snackbar = remember { SnackbarHostState() }
-  val runner = rememberRunner(snackbar)
   val scope = rememberCoroutineScope()
-  val listState = rememberLazyListState()
+  val runner = rememberRunner(snackbar)
+  val withAccount = rememberAccountGate(snackbar)
+  val scan = rememberCodeScanner(snackbar)
+  // Kept as an id, so the open sheet shows the chat as it is now.
+  var pressed by rememberSaveable { mutableStateOf<String?>(null) }
+  val tap = { line: ChatLine -> if (line.waiting) withAccount { open(ChatCodeKey(line.id)) } else open(ChatKey(line.id)) }
 
-  var query by remember { mutableStateOf("") }
-  var sheet by remember { mutableStateOf(false) }
-  var joinPreview by remember { mutableStateOf<Pair<QrLink.Join, InvitePreview>?>(null) }
-  var filter by remember { mutableStateOf(Filter.ALL) }
-  var rowActions by remember { mutableStateOf<ChatRow?>(null) }
-  var hits by remember { mutableStateOf<List<SearchHit>>(emptyList()) }
-  val fabExpanded by remember { derivedStateOf { listState.firstVisibleItemIndex == 0 } }
-  val shown = remember(rows, query, filter) {
-    rows.filter { r ->
-      when (filter) {
-        Filter.ALL -> true
-        Filter.UNREAD -> r.unread > 0 || r.markedUnread
-        Filter.GROUPS -> !r.direct
-        Filter.DIRECT -> r.direct
-      } && (query.isBlank() || r.title.contains(query.trim(), ignoreCase = true) || r.hubTitle.contains(query.trim(), ignoreCase = true))
+  if (archived) {
+    ArchivedContent(state, faces, snackbar, back, tap) { pressed = it.id }
+  } else {
+    var starting by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var checking by remember { mutableStateOf(false) }
+    val hits by produceState<Hits?>(null, query) {
+      if (query.isBlank()) { value = null; return@produceState }
+      delay(200)
+      value = Hits(query, model.search(query))
     }
-  }
-  // Message search, debounced, over the whole local history.
-  LaunchedEffect(query) {
-    if (query.isBlank()) { hits = emptyList(); return@LaunchedEffect }
-    delay(250)
-    hits = withContext(Dispatchers.IO) { dao.searchText(query) }
-  }
-  // Recent chats as launcher shortcuts and direct-share targets.
-  // Keyed on the top chats only, so a new message does not republish them.
-  val shortcutKey = remember(allRows) { allRows.filter { !it.gone && !it.archived && !it.readOnly }.take(4).map { it.id to it.title } }
-  LaunchedEffect(shortcutKey) { if (!archived) withContext(Dispatchers.IO) { ChatShortcuts.update(context, allRows) } }
+    val connection = sync.connection.collectAsStateWithLifecycle()
+    LaunchedEffect(model) { withContext(Dispatchers.IO) { model.shortcuts.collect { ChatShortcuts.update(context, it) } } }
+    BackHandler(query.isNotEmpty()) { query = "" }
+    val showCode = { withAccount { open(MyCodeKey) } }
 
-  fun newChat() = open(com.linkwell.app.MyCodeKey)
-
-  fun scan() = scope.launch {
-    val text = runCatching { scanQr(context) }.getOrElse { snackbar.showSnackbar(friendlyError(it)); null } ?: return@launch
-    com.linkwell.core.agent.AgentLinks.parse(text)?.let { container.pendingAgentLink.value = it; return@launch }
-    if (com.linkwell.core.agent.AgentLinks.isAgentSeatLink(text)) {
-      snackbar.showSnackbar("That link is for the AI agent, not for your phone. Paste it into your agent.")
-      return@launch
+    HomeContent(
+      state, faces, { connection.value.line }, query, hits, rememberHomeNote(state, open), checking, snackbar,
+      HomeEvents(
+        you = { open(YouKey) }, query = { query = it }, tryNow = sync::refreshNow, tap = tap, press = { pressed = it.id },
+        hit = { open(ChatKey(it.chatId, focus = it.localId)) }, newChat = { starting = true }, showCode = showCode, scan = scan,
+        aiChats = { open(AgentRoomsKey) }, archive = { open(ArchivedKey) },
+        check = {
+          scope.launch {
+            checking = true
+            val ok = try { sync.refreshAndWait() } finally { checking = false }
+            // When it failed for long, the line under the search field already says so.
+            if (ok) snackbar.showSnackbar("Checked just now")
+            else if (connection.value.line == ConnectionState.Fine) snackbar.showSnackbar("Couldn't connect. Check your internet, or try again in a minute.")
+          }
+        },
+      ),
+    ) {
+      val version by container.prefs.myAvatarVersion.collectAsStateWithLifecycle()
+      PeerAvatar(session.identity.deviceId, version, session.identity.username, Sizes.avatarSmall)
     }
-    when (val link = QrLink.parse(text)) {
-      is QrLink.Join -> runner.run {
-        val preview = session.hub.previewInvite(link.inviteToken)
-        withContext(Dispatchers.Main) { joinPreview = link to preview }
-      }
-      is QrLink.Pair -> snackbar.showSnackbar("That code adds a new phone to an account. Scan it on the phone you want to add, before signing in.")
-      null -> snackbar.showSnackbar("That QR code isn't from LinkWell.")
-    }
-  }
-
-  Scaffold(
-    containerColor = MaterialTheme.colorScheme.background,
-    floatingActionButton = {
-      if (rows.isNotEmpty() && !archived) {
-        ExtendedFloatingActionButton(
-          onClick = { sheet = true },
-          expanded = fabExpanded,
-          icon = { Icon(LwIcons.AddComment, null) },
-          text = { Text("New") },
-          containerColor = MaterialTheme.colorScheme.primary,
-          contentColor = Color.White,
-          shape = RoundedCornerShape(20.dp),
-          modifier = Modifier.testTag("addNew"),
-        )
-      }
-    },
-    snackbarHost = { SnackbarHost(snackbar) },
-  ) { pad ->
-    Column(Modifier.fillMaxSize().padding(bottom = pad.calculateBottomPadding())) {
-      // Header
-      if (archived) ScreenHeader("Archived", back, subtitle = "Kept out of your chat list. New messages don't bring them back.")
-      Column(Modifier.then(if (archived) Modifier else Modifier.statusBarsPadding()).padding(start = 20.dp, end = 8.dp, top = if (archived) 0.dp else 12.dp)) {
-        if (!archived) Row(verticalAlignment = Alignment.CenterVertically) {
-          Text("Chats", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.weight(1f))
-          IconButton(onClick = { open(com.linkwell.app.AgentRoomsKey) }) { Icon(LwIcons.Agent, "Agent rooms") }
-          IconButton(onClick = { scan() }) { Icon(LwIcons.Scan, "Scan QR") }
-          IconButton(onClick = { open(YouKey) }) { Icon(LwIcons.Settings, "Settings") }
-        }
-        AnimatedVisibility(status == SyncStatus.CONNECTING || status == SyncStatus.OFFLINE, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-          Box(Modifier.padding(top = 6.dp)) {
-            if (status == SyncStatus.OFFLINE) StatusPill("Offline · server may be waking up", icon = LwIcons.CloudOff)
-            else StatusPill("Connecting…", pulsing = true)
-          }
-        }
-      }
-      if (!archived) UpdateStrip(open)
-      if (rows.isNotEmpty() && !archived) {
-        SearchBox(query, { query = it }, Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 6.dp))
-        if (query.isBlank()) FilterRow(filter, { filter = it }, rows)
-      }
-      if (archived && rows.isEmpty()) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-          EmptyState("No archived chats", "Long-press a chat and choose Archive to tidy your list.")
-        }
-      } else if (rows.isEmpty() && archivedCount == 0 && (status == SyncStatus.IDLE || status == SyncStatus.CONNECTING)) {
-        // First sync still running: placeholders instead of a misleading "no chats yet".
-        val brush = com.linkwell.app.ui.components.shimmerBrush()
-        Column(Modifier.padding(top = 8.dp)) {
-          listOf(150, 110, 170, 90, 130).forEach { com.linkwell.app.ui.components.SkeletonChatRow(brush, it.dp) }
-        }
-      } else if (rows.isEmpty() && archivedCount == 0) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-          EmptyState(
-            "Start your first chat",
-            "Create a chat and show its QR code, or scan a code someone shows you. Everything is end-to-end encrypted.",
-          ) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-              GradientButton("New chat", ::newChat, icon = LwIcons.AddComment, loading = runner.busy, modifier = Modifier.fillMaxWidth())
-              TonalButton("Scan QR", { scan() }, icon = LwIcons.Scan, modifier = Modifier.fillMaxWidth())
-              TextButton(onClick = { sheet = true }, modifier = Modifier.fillMaxWidth()) { Text("More options") }
-            }
-          }
-        }
-      } else {
-        LazyColumn(state = listState, contentPadding = PaddingValues(bottom = 96.dp), modifier = Modifier.fillMaxSize()) {
-          if (!archived && archivedCount > 0 && query.isBlank()) item(key = "archived") {
-            ArchivedRow(archivedCount, Modifier.animateItem()) { open(ArchivedKey) }
-          }
-          items(shown, key = { it.id }) { row ->
-            ChatRowItem(
-              row, Modifier.animateItem(), online = row.direct && peers.inChat(row.id).any { it.online },
-              photoOf = if (row.direct) peers.inChat(row.id).firstOrNull { it.avatarVersion != null } else null,
-              onLongClick = { rowActions = row },
-            ) { open(ChatKey(row.id)) }
-          }
-          if (shown.isEmpty() && hits.isEmpty()) item {
-            Text(
-              when {
-                query.isNotBlank() -> "Nothing matches \"$query\""
-                filter == Filter.UNREAD -> "You're all caught up"
-                else -> "No chats here yet"
-              },
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              modifier = Modifier.fillMaxWidth().padding(32.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            )
-          }
-          if (hits.isNotEmpty()) {
-            item(key = "hits-header") {
-              Text(
-                "Messages", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(start = 20.dp, top = 16.dp, bottom = 4.dp),
-              )
-            }
-            items(hits, key = { "hit-" + it.localId }) { hit ->
-              SearchHitRow(hit, query) { open(ChatKey(hit.chatId, focus = hit.localId)) }
-            }
-          }
-        }
-      }
-    }
+    if (starting) NewChatSheet(
+      NewChatActions(
+        showCode = showCode, scan = scan, group = { withAccount { open(NewGroupKey) } }, aiAgent = { open(AgentRoomsKey) },
+        computer = { withAccount { open(ComputerSetupKey) } },
+      ),
+    ) { starting = false }
   }
 
-  if (sheet) {
-    ModalBottomSheet(onDismissRequest = { sheet = false }, containerColor = MaterialTheme.colorScheme.surface) {
-      Column(Modifier.padding(horizontal = 12.dp).padding(bottom = 20.dp).navigationBarsPadding()) {
-        Text("Start something", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 12.dp, bottom = 8.dp))
-        val c = com.linkwell.app.ui.components.ActionColors
-        com.linkwell.app.ui.components.ActionRow("New chat", "Show a QR to one person", LwIcons.AddComment, c.Purple) { sheet = false; newChat() }
-        com.linkwell.app.ui.components.ActionRow("New group", "Name it, share one code", LwIcons.GroupAdd, c.Pink) { sheet = false; open(com.linkwell.app.NewGroupKey) }
-        com.linkwell.app.ui.components.ActionRow("My computer or script", "Control a computer from this phone", LwIcons.Devices, c.Blue) { sheet = false; open(com.linkwell.app.ComputerSetupKey) }
-        com.linkwell.app.ui.components.ActionRow("Scan a QR", "Join a chat someone shows you", LwIcons.Scan, c.Teal) { sheet = false; scan() }
-        com.linkwell.app.ui.components.ActionRow("Agent room", "Chat with an AI agent, no account needed", LwIcons.Agent, c.Amber) {
-          sheet = false; open(com.linkwell.app.AgentRoomsKey)
-        }
-        com.linkwell.app.ui.components.ActionRow("Add a device", "Use your account on another phone", LwIcons.Devices, c.Blue) {
-          sheet = false
-          open(com.linkwell.app.AddPhoneKey)
-        }
-      }
-    }
-  }
-
-  rowActions?.let { row -> QuickActions(row, snackbar, onDismiss = { rowActions = null }, openInfo = { open(ChatInfoKey(row.id)) }) }
-
-  joinPreview?.let { (link, preview) ->
-    AlertDialog(
-      onDismissRequest = { joinPreview = null },
-      shape = RoundedCornerShape(28.dp),
-      icon = { Avatar(if (link.direct) preview.invitedBy else preview.channelName, 64.dp, icon = if (link.direct) null else LwIcons.Group) },
-      title = { Text(if (link.direct) "Chat with ${preview.invitedBy}?" else "Join ${preview.channelName}?") },
-      text = {
-        Text(
-          (if (link.direct) "You'll start a private, end-to-end encrypted chat." else "Invited by ${preview.invitedBy}. Messages are end-to-end encrypted.") +
-            (if (link.key == null) "\n\nThis invite has no key, so encrypted messages will stay locked." else "") +
-            (if (preview.requireApproval) "\n\nThe owner must approve you first." else ""),
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-      },
-      confirmButton = {
-        TextButton(onClick = {
-          joinPreview = null
-          runner.run {
-            val id = session.flows.join(link)
-            session.engine.refreshChats()
-            session.engine.sync(id)
-            withContext(Dispatchers.Main) { sync.refreshNow(); open(ChatKey(id)) }
-          }
-        }) { Text("Join", fontWeight = FontWeight.SemiBold) }
-      },
-      dismissButton = { TextButton(onClick = { joinPreview = null }) { Text("Cancel") } },
-    )
+  pressed?.let { id ->
+    val line = state.all?.firstOrNull { it.id == id }
+    if (line != null) ChatRowSheet(line, snackbar, scope, runner, { pressed = null }, openInfo = { open(ChatInfoKey(id)) }, showCode = { withAccount { open(ChatCodeKey(id)) } })
   }
 }
+
+/** Messages found for [query]; the text in the field may be newer. */
+internal class Hits(val query: String, val list: List<HitLine>)
+
+/** The one note above the list. */
+internal class HomeNote(val title: String?, val text: String, val icon: @Composable () -> Painter, val action: String?, val onAction: () -> Unit, val onClose: () -> Unit)
 
 @Composable
-private fun SearchBox(value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
-  Row(
-    modifier.fillMaxWidth().heightIn(min = 46.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 16.dp),
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    Icon(LwIcons.Search, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-    Spacer(Modifier.width(10.dp))
-    Box(Modifier.weight(1f)) {
-      if (value.isEmpty()) Text("Search chats", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
-      BasicTextField(
-        value, onChange, singleLine = true, modifier = Modifier.fillMaxWidth(),
-        textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
-        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-      )
-    }
-    if (value.isNotEmpty()) IconButton(onClick = { onChange("") }, Modifier.size(32.dp)) { Icon(LwIcons.Close, "Clear", Modifier.size(18.dp)) }
+private fun rememberHomeNote(state: HomeState, open: (NavKey) -> Unit): HomeNote? {
+  val context = LocalContext.current
+  val updates = context.app.updates
+  val update by updates.state.collectAsStateWithLifecycle()
+  val dismissed by updates.dismissed.collectAsStateWithLifecycle()
+  val notes = remember { HomeNotes.get(context) }
+  val alertsClosed by notes.alertsClosed.collectAsStateWithLifecycle()
+  val release = (update as? UpdateState.Available)?.release?.takeIf { it.version != dismissed }
+  return when {
+    release != null -> HomeNote(null, "LinkWell ${release.version} is ready to install.", { LwIcons.Download }, "See what's new", { open(UpdateKey) }) { updates.dismiss(release.version) }
+    !alertsClosed && state.chats.any { !it.waiting && !it.gone } -> alertsNote { notes.closeAlerts() }
+    else -> null
   }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun ChatRowItem(row: ChatRow, modifier: Modifier = Modifier, online: Boolean = false, photoOf: com.linkwell.core.chat.Peer? = null, onLongClick: () -> Unit, onClick: () -> Unit) {
-  val colors = MaterialTheme.colorScheme
-  val unread = row.unread > 0 || row.markedUnread
-  val preview = when {
-    row.gone -> "You no longer have access"
-    row.lastBody == null && row.lastContent == null -> "No messages yet · say hi 👋"
-    !row.draft.isNullOrBlank() -> row.draft
-    row.lastDeleted == true -> "Message deleted"
-    row.lastContent == Content.LOCKED.name -> "Encrypted message"
-    row.lastContent == Content.SYSTEM.name -> row.lastBody.orEmpty()
-    row.lastContent == Content.MEDIA.name -> (if (row.lastMine != true && !row.direct) "${row.lastSender}: " else "") + mediaPreview(row)
-    else -> (if (row.lastMine != true && !row.direct) "${row.lastSender}: " else "") + row.lastBody.orEmpty()
-  }
-  Row(
-    modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(horizontal = 20.dp, vertical = 10.dp),
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    Box {
-      val photo = if (row.direct) photoOf else null
-      com.linkwell.app.ui.components.PeerAvatar(photo?.deviceId, photo?.avatarVersion, row.title, 54.dp, icon = if (row.direct) null else LwIcons.Group)
-      if (online) com.linkwell.app.ui.components.OnlineDot(Modifier.align(Alignment.BottomEnd))
-    }
-    Spacer(Modifier.width(14.dp))
-    Column(Modifier.weight(1f)) {
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        // Title and lock share the space left of the time; the title only shortens when it really must.
-        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-          Text(
-            row.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
-          )
-          if (row.encrypted) {
-            Spacer(Modifier.width(6.dp))
-            Icon(LwIcons.Lock, "Encrypted", Modifier.size(13.dp), tint = colors.onSurfaceVariant.copy(alpha = 0.7f))
-          }
-        }
-        Spacer(Modifier.width(8.dp))
-        Text(
-          shortTime(row.lastAt), style = MaterialTheme.typography.labelSmall,
-          color = if (unread) colors.primary else colors.onSurfaceVariant,
-        )
-      }
-      Spacer(Modifier.height(3.dp))
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        val hasDraft = !row.draft.isNullOrBlank() && !row.gone
-        if (hasDraft) {
-          Text("Draft: ", style = MaterialTheme.typography.bodyMedium, color = colors.error, fontWeight = FontWeight.Medium)
-        } else if (row.lastMine == true && row.lastDeleted != true && row.lastContent != Content.SYSTEM.name) {
-          val read = row.lastCursor != null && row.lastCursor <= row.othersReadCursor
-          val (icon, tint) = when (row.lastState) {
-            SendState.SENDING.name -> LwIcons.Schedule to colors.onSurfaceVariant
-            SendState.FAILED.name -> LwIcons.Error to colors.error
-            else -> (if (read) LwIcons.DoneAll else LwIcons.Check) to (if (read) colors.primary else colors.onSurfaceVariant)
-          }
-          Icon(icon, null, Modifier.size(16.dp), tint = tint)
-          Spacer(Modifier.width(4.dp))
-        }
-        Text(
-          preview, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
-          style = MaterialTheme.typography.bodyMedium,
-          color = if (unread) colors.onSurface else colors.onSurfaceVariant,
-          fontWeight = if (unread) FontWeight.Medium else FontWeight.Normal,
-        )
-        if (row.pinnedAt != null) {
-          Spacer(Modifier.width(6.dp))
-          Icon(LwIcons.PinFill, "Pinned", Modifier.size(16.dp), tint = colors.onSurfaceVariant)
-        }
-        if (unread) {
-          Spacer(Modifier.width(8.dp))
-          Box(
-            // A count, or just a dot for "marked as unread".
-            if (row.unread > 0) Modifier.heightIn(min = 22.dp).clip(CircleShape).background(BrandGradient).padding(horizontal = 7.dp, vertical = 2.dp)
-            else Modifier.size(12.dp).clip(CircleShape).background(BrandGradient),
-            contentAlignment = Alignment.Center,
-          ) {
-            if (row.unread > 0) Text(if (row.unread > 99) "99+" else row.unread.toString(), color = Color.White, style = MaterialTheme.typography.labelSmall)
-          }
-        }
-      }
-    }
-  }
-}
+internal fun alertsNote(close: () -> Unit) =
+  HomeNote("Open LinkWell to get messages", "It can't alert you yet when a message arrives.", { LwIcons.AlertsOff }, null, {}, close)
 
-@Composable
-private fun FilterRow(selected: Filter, onSelect: (Filter) -> Unit, rows: List<ChatRow>) {
-  Row(
-    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 6.dp),
-    horizontalArrangement = Arrangement.spacedBy(8.dp),
-  ) {
-    Filter.entries.forEach { f ->
-      val count = when (f) { Filter.UNREAD -> rows.count { it.unread > 0 || it.markedUnread }; else -> 0 }
-      FilterChip(
-        selected = selected == f, onClick = { onSelect(f) },
-        label = { Text(if (count > 0) "${f.label} $count" else f.label) },
-        shape = CircleShape,
-        colors = FilterChipDefaults.filterChipColors(
-          selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-          selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-        ),
-        border = null,
-      )
-    }
-  }
-}
+internal class HomeEvents(
+  val you: () -> Unit = {}, val query: (String) -> Unit = {}, val tryNow: () -> Unit = {}, val tap: (ChatLine) -> Unit = {}, val press: (ChatLine) -> Unit = {},
+  val hit: (HitLine) -> Unit = {}, val newChat: () -> Unit = {}, val showCode: () -> Unit = {}, val scan: () -> Unit = {}, val aiChats: () -> Unit = {},
+  val archive: () -> Unit = {}, val check: () -> Unit = {},
+)
 
-@Composable
-private fun ArchivedRow(count: Int, modifier: Modifier = Modifier, onClick: () -> Unit) {
-  Row(
-    modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 12.dp),
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    Box(Modifier.size(54.dp), contentAlignment = Alignment.Center) {
-      Icon(LwIcons.Archive, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
-    }
-    Spacer(Modifier.width(14.dp))
-    Text("Archived", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-    Text(count.toString(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-  }
-}
-
-@Composable
-private fun SearchHitRow(hit: SearchHit, query: String, onClick: () -> Unit) {
-  val colors = MaterialTheme.colorScheme
-  Row(
-    Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 10.dp),
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    Avatar(hit.chatTitle, 44.dp)
-    Spacer(Modifier.width(14.dp))
-    Column(Modifier.weight(1f)) {
-      Row {
-        Text(hit.chatTitle, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        Text(shortTime(hit.createdAt), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-      }
-      Text(
-        com.linkwell.app.ui.components.richText(
-          (if (hit.mine) "You: " else "${hit.senderName}: ") + snippet(hit.body, query), query, colors.primary, colors.primaryContainer,
-        ),
-        style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis,
-      )
-    }
-  }
-}
-
-/** The part of [body] around the first match, so the match is visible in two lines. */
-internal fun snippet(body: String, query: String): String {
-  val i = body.indexOf(query.trim(), ignoreCase = true)
-  if (i < 40) return body
-  return "…" + body.substring(i - 30).trimStart()
-}
-
-/** "📷 Photo", "🎤 Voice message", "📎 report.pdf", followed by the caption if there is one. */
-internal fun mediaPreview(row: ChatRow): String {
-  val mime = row.lastMime.orEmpty()
-  val label = when {
-    mime.startsWith("image/") -> "📷 Photo"
-    mime.startsWith("audio/") -> "🎤 Voice message"
-    mime.startsWith("video/") -> "🎬 Video"
-    else -> "📎 " + (row.lastFileName?.ifBlank { null } ?: "File")
-  }
-  return row.lastBody?.takeIf { it.isNotBlank() }?.let { "$label · $it" } ?: label
-}
-
-/**
- * Long-press on a chat: quick list management as a plain list (pin, read/unread, rename, archive, info),
- * plus "Delete from this phone" for chats you can no longer use. Conversation things
- * (search, media, wallpaper, export, clear, leave) are in the chat's ⋮ menu.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun QuickActions(row: ChatRow, snackbar: SnackbarHostState, onDismiss: () -> Unit, openInfo: () -> Unit) {
-  val context = LocalContext.current
-  val container = context.app.container
-  val session = container.session.collectAsStateWithLifecycle().value ?: return
-  val dao = container.db.chats()
-  val peers by session.engine.peers.collectAsStateWithLifecycle()
-  val runner = rememberRunner(snackbar)
-  val scope = rememberCoroutineScope()
-  var rename by remember { mutableStateOf(false) }
-  var confirmDelete by remember { mutableStateOf(false) }
-  val pinned = row.pinnedAt != null
-  val unread = row.unread > 0 || row.markedUnread
-  fun prefs(message: String? = null, change: (com.linkwell.app.data.db.ChatPrefsEntity) -> com.linkwell.app.data.db.ChatPrefsEntity) {
-    onDismiss()
-    AppScope.launch { dao.updatePrefs(row.id, change) }
-    message?.let { scope.launch { snackbar.showSnackbar(it) } }
+internal fun HomeContent(
+  state: HomeState, faces: State<Map<String, Face>>, connection: () -> ConnectionState, query: String, hits: Hits?, note: HomeNote?, checking: Boolean,
+  snackbar: SnackbarHostState?, on: HomeEvents, myPhoto: @Composable () -> Unit,
+) {
+  val none = state.all?.isEmpty() == true
+  LwScreen(
+    scroll = false, snackbar = snackbar, top = { HomeTopBar("Chats", on.you, myPhoto = myPhoto) },
+    floating = if (state.all == null || none) null else { { FloatingAction("New chat", LwIcons.Compose, on.newChat, Modifier.testTag("addNew")) } },
+  ) {
+    if (!none) SearchField(query, on.query, "Search", Modifier.padding(horizontal = Space.gutter, vertical = Space.s))
+    ConnectionSlot(connection, on.tryNow)
+    val pull = rememberPullToRefreshState()
+    PullToRefreshBox(
+      checking, on.check, Modifier.weight(1f).fillMaxWidth(), pull,
+      indicator = {
+        PullToRefreshDefaults.Indicator(pull, checking, Modifier.align(Alignment.TopCenter), containerColor = LinkWellTheme.colors.raised, color = LinkWellTheme.colors.accent)
+      },
+    ) {
+      when {
+        state.all == null -> Unit
+        none -> NoChats(state, on)
+        query.isNotBlank() -> Results(state.all.named(query), query, hits, faces, on)
+        else -> Chats(state, faces, note, on)
+      }
+    }
   }
+}
 
-  ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
-    Column(Modifier.padding(bottom = 20.dp).navigationBarsPadding()) {
-      Row(Modifier.padding(horizontal = 24.dp).padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        val photo = if (row.direct) peers.inChat(row.id).firstOrNull { it.avatarVersion != null } else null
-        com.linkwell.app.ui.components.PeerAvatar(photo?.deviceId, photo?.avatarVersion, row.title, 44.dp, icon = if (row.direct) null else LwIcons.Group)
-        Spacer(Modifier.width(14.dp))
-        Text(row.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+/** Reads the connection here, so a change redraws this line only. */
+@Composable
+private fun ConnectionSlot(connection: () -> ConnectionState, onTryNow: () -> Unit) = ConnectionLine(connection(), onTryNow)
+
+@Composable
+private fun NoChats(state: HomeState, on: HomeEvents) {
+  if (state.emptiness == Emptiness.Unknown && state.aiChats == 0) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { SkeletonRows() }
+    return
+  }
+  Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    if (state.aiChats > 0) AiChatsRow(state.aiActive, state.aiUnread, on.aiChats)
+    when (state.emptiness) {
+      Emptiness.Unknown -> SkeletonRows()
+      Emptiness.Unreachable -> EmptyState("Your chats aren't here yet", "They appear as soon as LinkWell can connect.")
+      Emptiness.Certain -> EmptyState("No chats yet", "Sit next to a friend. One shows a code, the other scans it.") {
+        ButtonStack {
+          LwButton("Show my code", on.showCode, Modifier.fillMaxWidth(), icon = LwIcons.QrCode)
+          LwButton("Scan a code", on.scan, Modifier.fillMaxWidth(), ButtonKind.Secondary, LwIcons.Scan)
+          LwButton("New group or something else", on.newChat, Modifier.fillMaxWidth(), ButtonKind.Text)
+        }
       }
-      val action = @Composable { label: String, icon: androidx.compose.ui.graphics.painter.Painter, onClick: () -> Unit ->
-        com.linkwell.app.ui.components.SheetAction(label, icon, onClick = onClick)
+    }
+  }
+}
+
+@Composable
+private fun Chats(state: HomeState, faces: State<Map<String, Face>>, note: HomeNote?, on: HomeEvents) {
+  var unread by rememberSaveable { mutableStateOf(false) }
+  var groups by rememberSaveable { mutableStateOf(false) }
+  val shown = remember(state.chats, unread, groups) { state.chats.filtered(unread, groups) }
+  val list = rememberLazyListState()
+  StayAtTop(list, shown)
+  LazyColumn(Modifier.fillMaxSize(), list, contentPadding = listPadding(extra = Sizes.fabClearance)) {
+    if (note != null) item(key = "note", contentType = "note") {
+      Notice(note.text, title = note.title, icon = note.icon(), action = note.action, onAction = note.onAction, onClose = note.onClose)
+    }
+    if (state.chats.size >= FILTERS_FROM) item(key = "filters", contentType = "filters") {
+      Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Space.gutter), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+        FilterToggle("Unread", unread, { unread = it })
+        FilterToggle("Groups", groups, { groups = it })
       }
-      action(if (pinned) "Unpin" else "Pin to top", if (pinned) LwIcons.Pin else LwIcons.PinFill) {
-        prefs { it.copy(pinnedAt = if (pinned) null else System.currentTimeMillis(), archived = false) }
+    }
+    if (state.aiChats > 0) item(key = "ai", contentType = "folder") { AiChatsRow(state.aiActive, state.aiUnread, on.aiChats) }
+    if (state.archived.isNotEmpty()) item(key = "archived", contentType = "folder") { FolderRow("Archived", LwIcons.Archive, { Count(state.archived.size) }, on.archive) }
+    chatRows(shown, faces, on.tap, on.press)
+    if (shown.isEmpty()) item(key = "none", contentType = "words") {
+      Words(
+        when {
+          state.chats.isEmpty() -> "All your chats are in Archived."
+          unread && groups -> "No groups with new messages."
+          unread -> "No new messages. You have read everything."
+          else -> "You have no groups yet."
+        },
+      )
+    }
+  }
+}
+
+@Composable
+private fun Results(people: List<ChatLine>, query: String, hits: Hits?, faces: State<Map<String, Face>>, on: HomeEvents) {
+  val found = hits?.list.orEmpty()
+  LazyColumn(Modifier.fillMaxSize(), contentPadding = listPadding(extra = Sizes.fabClearance)) {
+    if (people.isNotEmpty()) {
+      item(key = "people", contentType = "title") { SectionTitle("People and groups") }
+      chatRows(people, faces, on.tap, on.press)
+    }
+    if (found.isNotEmpty()) {
+      item(key = "messages", contentType = "title") { SectionTitle("Messages") }
+      items(found, key = { "hit-" + it.localId }, contentType = { "hit" }) { hit ->
+        val c = LinkWellTheme.colors
+        LwRow(
+          hit.title, subtitle = remember(hit, c) { marked(hit.text, hits?.query.orEmpty(), SpanStyle(background = c.accentSoft, color = c.onAccentSoft, fontWeight = FontWeight.SemiBold)) },
+          leading = { FaceAvatar(hit.chatId, hit.title, hit.kind, faces, Sizes.avatarSmall, online = false) }, meta = hit.time,
+        ) { on.hit(hit) }
       }
-      action(if (unread) "Mark as read" else "Mark as unread", if (unread) LwIcons.MarkRead else LwIcons.MarkUnread) {
-        if (unread) {
-          onDismiss()
-          AppScope.launch { dao.updatePrefs(row.id) { it.copy(markedUnread = false) }; runCatching { session.engine.markRead(row.id) } }
-        } else prefs { it.copy(markedUnread = true) }
-      }
-      action("Rename for me", LwIcons.Edit) { rename = true }
-      action(if (row.archived) "Unarchive" else "Archive", if (row.archived) LwIcons.Unarchive else LwIcons.Archive) {
-        prefs(if (row.archived) null else "Chat archived") { it.copy(archived = !row.archived, pinnedAt = null) }
-      }
-      action("Chat info", LwIcons.Info) { onDismiss(); openInfo() }
-      if (row.gone) {
-        com.linkwell.app.ui.components.SheetAction("Delete from this phone", LwIcons.Delete, LinkWellTheme.colors.danger) { confirmDelete = true }
+    }
+    // Only when this very text was looked for, so the sentence does not flash while typing.
+    if (people.isEmpty() && found.isEmpty() && hits?.query == query) item(key = "none", contentType = "words") {
+      Words("Nothing found on this phone. Older messages may not have been downloaded.")
+    }
+  }
+}
+
+@Composable
+internal fun ArchivedContent(state: HomeState, faces: State<Map<String, Face>>, snackbar: SnackbarHostState?, back: () -> Unit, tap: (ChatLine) -> Unit, press: (ChatLine) -> Unit) =
+  LwScreen(scroll = false, snackbar = snackbar, top = { LwTopBar("Archived", back) }) {
+    if (state.all != null && state.archived.isEmpty()) {
+      EmptyState("No archived chats", "To tidy your list, press and hold a chat, then tap Archive.")
+    } else {
+      LazyColumn(Modifier.weight(1f), contentPadding = listPadding()) {
+        item(key = "words", contentType = "words") {
+          Text(
+            "New messages don't move a chat out of here.", style = MaterialTheme.typography.bodyMedium, color = LinkWellTheme.colors.inkSoft,
+            modifier = Modifier.padding(horizontal = Space.gutter, vertical = Space.s),
+          )
+        }
+        chatRows(state.archived, faces, tap, press)
       }
     }
   }
 
-  if (rename) {
-    TextInputDialog(
-      title = "Rename for me",
-      body = "Only you see this name, on this phone. Leave it empty to use \"${row.hubTitle}\" again.",
-      label = "Name", initial = row.customName.orEmpty(), icon = LwIcons.Edit, allowEmpty = true,
-      onDismiss = { rename = false },
-    ) { name -> prefs { it.copy(customName = name.ifEmpty { null }) } }
-  }
-  if (confirmDelete) {
-    AlertDialog(
-      onDismissRequest = { confirmDelete = false },
-      shape = RoundedCornerShape(28.dp),
-      title = { Text("Delete from this phone?") },
-      text = { Text("You no longer have access to this chat. Its messages and files are removed from this phone.") },
-      confirmButton = {
-        TextButton(onClick = { confirmDelete = false; onDismiss(); runner.run { container.deleteChatLocally(row.id) } }) {
-          Text("Delete", color = LinkWellTheme.colors.danger)
-        }
-      },
-      dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
-    )
+// ---- rows ----
+
+private fun LazyListScope.chatRows(lines: List<ChatLine>, faces: State<Map<String, Face>>, tap: (ChatLine) -> Unit, press: (ChatLine) -> Unit) =
+  items(lines, key = { it.id }, contentType = { "chat" }) { line -> Line(line, faces, tap, press) }
+
+@Composable
+private fun LazyItemScope.Line(line: ChatLine, faces: State<Map<String, Face>>, tap: (ChatLine) -> Unit, press: (ChatLine) -> Unit) = ChatListRow(
+  line.title, line.preview, line.time, if (Motion.reduced) Modifier else Modifier.animateItem(), line.draft, line.status, line.unread, line.markedUnread, line.pinned, line.waiting,
+  avatar = {
+    when {
+      line.waiting -> Avatar(line.title, icon = LwIcons.QrCode)
+      line.locked -> Box { FaceAvatar(line.id, line.title, line.kind, faces, online = false); LockMark(Modifier.align(Alignment.BottomEnd)) }
+      else -> FaceAvatar(line.id, line.title, line.kind, faces)
+    }
+  },
+  onLongClick = { press(line) },
+) { tap(line) }
+
+@Composable
+private fun LockMark(modifier: Modifier) {
+  val c = LinkWellTheme.colors
+  Box(modifier.size(22.dp).background(c.paper, Corners.round).padding(2.dp).background(c.sunken, Corners.round), contentAlignment = Alignment.Center) {
+    Icon(LwIcons.Lock, "Locked", Modifier.size(12.dp), tint = c.ink)
   }
 }
 
-/**
- * A quiet note under the header when a newer version is out: no popup, closable, and once
- * closed it stays hidden for that version. Tapping it opens Settings › App updates.
- */
+/** Avatar with photo and online dot. Only the avatars whose [Face] changed are drawn again. */
 @Composable
-private fun UpdateStrip(open: (NavKey) -> Unit) {
-  val updates = LocalContext.current.app.updates
-  val state by updates.state.collectAsStateWithLifecycle()
-  val dismissed by updates.dismissed.collectAsStateWithLifecycle()
-  val release = (state as? com.linkwell.app.update.UpdateState.Available)?.release
-  AnimatedVisibility(release != null && release.version != dismissed, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-    val r = release ?: return@AnimatedVisibility
-    Row(
-      Modifier.padding(start = 20.dp, end = 20.dp, top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp))
-        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f))
-        .clickable { open(com.linkwell.app.UpdateKey) }.padding(start = 14.dp, top = 4.dp, bottom = 4.dp),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Box(Modifier.size(8.dp).clip(CircleShape).background(Color(0xFF22C55E)))
-      Spacer(Modifier.width(10.dp))
-      Text(
-        "LinkWell ${r.version} is available", style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-      )
-      IconButton(onClick = { updates.dismiss(r.version) }, Modifier.size(36.dp)) { Icon(LwIcons.Close, "Not now", Modifier.size(16.dp)) }
+internal fun FaceAvatar(chatId: String, title: String, kind: com.linkwell.app.ui.components.AvatarKind, faces: State<Map<String, Face>>, size: Dp = Sizes.avatarRow, online: Boolean = true) {
+  val face by remember(chatId, faces) { derivedStateOf { faces.value[chatId] } }
+  val dot = online && face?.online == true
+  // A photo already in memory is there in the first frame, without a flash of letters.
+  val ready = if (LocalInspectionMode.current) null else face?.let { f -> f.deviceId?.let { d -> f.photoVersion?.let { v -> LocalContext.current.app.container.avatars.peek(d, v) } } }
+  if (ready != null) Avatar(title, size, kind = kind, photo = ready, online = dot)
+  else PeerAvatar(face?.deviceId, face?.photoVersion, title, size, kind = kind, online = dot)
+}
+
+@Composable
+private fun AiChatsRow(active: Int, unread: Int, onClick: () -> Unit) =
+  FolderRow(if (active > 0) "AI chats · $active active" else "AI chats", LwIcons.Agent, if (unread > 0) { { CountBadge(unread) } } else null, onClick)
+
+/** A row that opens another list. The icon stands where the avatars are. */
+@Composable
+private fun FolderRow(title: String, icon: Painter, trailing: (@Composable () -> Unit)?, onClick: () -> Unit) {
+  val c = LinkWellTheme.colors
+  LwRow(
+    title, leading = { Box(Modifier.size(width = Sizes.avatarRow, height = Sizes.avatarSmall), contentAlignment = Alignment.Center) { Icon(icon, null, Modifier.size(Sizes.icon), tint = c.inkSoft) } },
+    trailing = trailing, onClick = onClick,
+  )
+}
+
+@Composable
+private fun Count(n: Int) = Text("$n", style = MaterialTheme.typography.labelMedium, color = LinkWellTheme.colors.inkSoft)
+
+@Composable
+private fun Words(text: String) = Text(
+  text, style = MaterialTheme.typography.bodyLarge, color = LinkWellTheme.colors.inkSoft, textAlign = TextAlign.Center,
+  modifier = Modifier.fillMaxWidth().padding(Space.xxl),
+)
+
+/** [text] with every place of [query] marked. */
+internal fun marked(text: String, query: String, style: SpanStyle): AnnotatedString = buildAnnotatedString {
+  append(text)
+  val q = query.trim()
+  if (q.isEmpty()) return@buildAnnotatedString
+  var i = text.indexOf(q, ignoreCase = true)
+  while (i >= 0) { addStyle(style, i, i + q.length); i = text.indexOf(q, i + q.length, ignoreCase = true) }
+}
+
+/** A list holds on to its first visible row; at the top it must rather stay at the top, or a chat with a new message moves up out of sight. */
+@Composable
+private fun StayAtTop(list: LazyListState, lines: List<ChatLine>) {
+  val before = remember { arrayOf(lines) }
+  SideEffect {
+    if (before[0] !== lines) {
+      before[0] = lines
+      Snapshot.withoutReadObservation { if (list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset < 40) list.requestScrollToItem(0) }
     }
   }
 }
