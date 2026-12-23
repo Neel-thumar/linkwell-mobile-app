@@ -80,7 +80,7 @@ internal fun endsWords(expiresAt: String, now: Instant = Instant.now()): String 
 internal fun rowWords(row: AgentRoomRow, now: Instant = Instant.now()): String {
   val state = when {
     isOver(row.status) -> "Ended"
-    !row.peerJoined -> "Waiting for your AI agent · ${endsWords(row.expiresAt, now)}"
+    !row.peerJoined -> "Waiting for your AI agent\n${endsWords(row.expiresAt, now)}"
     else -> endsWords(row.expiresAt, now)
   }
   val last = row.lastText?.let { (if (row.lastMine == true) "You: " else "") + it.trim().replace(Regex("\\s+"), " ").take(160) }

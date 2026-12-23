@@ -14,7 +14,7 @@ Verified: 2026-12-18
 3. [Identity](../core/src/main/kotlin/com/linkwell/core/account/Identity.kt) (server, deviceId, device token, username, appToken or password) is stored by [SecureStore](../app/src/main/kotlin/com/linkwell/app/data/SecureStore.kt) (Android Keystore AES-GCM). `canManage` = has appToken or password.
 4. Messages use only the device token (`DeviceApi`).
 5. Managing (create chat, invite, join, add device, leave, list/revoke app sessions) goes through `AccountFlows.withSession`:
-   - app token: one call; a 401 calls `onAccountSignedOut` → `AppContainer.signedOutByHub` → "Sign in again" dialog. No re-login.
+   - app token: one call; a 401 calls `onAccountSignedOut` → `AppContainer.signedOutByHub` → [SignInAgainGate](../app/src/main/kotlin/com/linkwell/app/ui/auth/SignInAgain.kt) asks for the password in place and calls `signInAgain`. No re-login by itself.
    - old hub: logs in lazily with the stored password, once more after a 401.
 6. Upgrade: on each app start `AppContainer.refreshHub` trades a stored password for an app token once the hub has `app-sessions` (`AccountFlows.upgradeToAppToken`), then forgets the password. A 401 there asks to sign in again.
 7. Settings shows "Signed-in phones" (`GET /auth/app-sessions`) and can sign another phone out (`DELETE /auth/app-sessions/{id}`).

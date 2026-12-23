@@ -22,7 +22,7 @@ class AgentWordsTest {
   private fun row(joined: Boolean, status: String, last: String?) = AgentRoomRow("k", null, null, joined, status, inMinutes(120), inMinutes(0), last, true, null, 0)
 
   @Test fun rows() {
-    assertEquals("Waiting for your AI agent · Ends today at 16:05", rowWords(row(false, "waiting", null), now))
+    assertEquals("Waiting for your AI agent\nEnds today at 16:05", rowWords(row(false, "waiting", null), now))
     assertEquals("Ends today at 16:05\nYou: hello there", rowWords(row(true, "open", " hello\nthere"), now))
     assertEquals("Ended", rowWords(row(true, "expired", null), now))
   }

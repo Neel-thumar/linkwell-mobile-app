@@ -49,7 +49,6 @@ import com.linkwell.app.data.db.AgentMessageEntity
 import com.linkwell.app.data.db.toModel
 import com.linkwell.app.ui.common.AppScope
 import com.linkwell.app.ui.common.clockTime
-import com.linkwell.app.ui.common.dayAndTime
 import com.linkwell.app.ui.common.friendlyError
 import com.linkwell.app.ui.common.rememberRunner
 import com.linkwell.app.ui.components.Avatar
@@ -83,6 +82,7 @@ import com.linkwell.app.ui.theme.LinkWellTheme
 import com.linkwell.app.ui.theme.Motion
 import com.linkwell.app.ui.theme.Sizes
 import com.linkwell.app.ui.theme.Space
+import com.linkwell.app.ui.theme.isLargeText
 import com.linkwell.core.agent.AgentInviteResponse
 import com.linkwell.core.agent.AgentMessage
 import com.linkwell.core.agent.AgentRoom
@@ -178,7 +178,7 @@ fun AgentRoomScreen(key: String, back: () -> Unit) {
     copyMessage = { m -> copy("Message", m.text); scope.launch { snackbar.showSnackbar("Message copied") } },
     keeping = runner.isBusy("keep"), working = runner.busy,
     keepLonger = {
-      runner.run(tag = "keep", onDone = { room?.let { snackbar.showSnackbar("Good. It now ends ${dayAndTime(it.expiresAt)}.") } }) { agents.extend(key) }
+      runner.run(tag = "keep", onDone = { snackbar.showSnackbar("This AI chat now stays for one more day from now.") }) { agents.extend(key) }
     },
     menu = { close ->
       val r = room
@@ -277,16 +277,23 @@ internal fun AgentRoomContent(
 @Composable
 private fun FactsLine(room: AgentRoom, now: Instant, keeping: Boolean, working: Boolean, keepLonger: () -> Unit) {
   val c = LinkWellTheme.colors
+  @Composable fun Facts(modifier: Modifier) = Text(
+    if (room.ended) "$SERVER_READS." else "$SERVER_READS · ${endsWords(room.expiresAt, now)}",
+    style = MaterialTheme.typography.bodyMedium, color = c.inkSoft, modifier = modifier.padding(vertical = Space.s),
+  )
+  val button = !room.ended && room.extendable
+  @Composable fun KeepLonger() = LwButton("Keep longer", keepLonger, kind = ButtonKind.Text, busy = keeping, enabled = !working)
   Column(Modifier.background(c.paper)) {
-    Row(
-      Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = Space.gutter, end = if (room.ended) Space.gutter else Space.s),
+    // Side by side the two would squeeze each other at large text.
+    if (isLargeText) Column {
+      Facts(Modifier.padding(horizontal = Space.gutter))
+      if (button) Box(Modifier.padding(start = Space.s)) { KeepLonger() }
+    } else Row(
+      Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = Space.gutter, end = if (button) Space.s else Space.gutter),
       verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s),
     ) {
-      Text(
-        if (room.ended) "$SERVER_READS." else "$SERVER_READS · ${endsWords(room.expiresAt, now)}",
-        style = MaterialTheme.typography.bodyMedium, color = c.inkSoft, modifier = Modifier.weight(1f).padding(vertical = Space.s),
-      )
-      if (!room.ended && room.extendable) LwButton("Keep longer", keepLonger, kind = ButtonKind.Text, busy = keeping, enabled = !working)
+      Facts(Modifier.weight(1f))
+      if (button) KeepLonger()
     }
     HorizontalDivider(color = c.line)
   }

@@ -29,7 +29,6 @@ import com.linkwell.app.data.db.AgentRoomRow
 import com.linkwell.app.ui.common.AppScope
 import com.linkwell.app.ui.common.friendlyError
 import com.linkwell.app.ui.common.rememberRunner
-import com.linkwell.app.ui.common.shortTime
 import com.linkwell.app.ui.components.Avatar
 import com.linkwell.app.ui.components.AvatarKind
 import com.linkwell.app.ui.components.ButtonKind
@@ -135,7 +134,7 @@ private fun AiChatRow(row: AgentRoomRow, now: Instant, onClick: () -> Unit, onRe
   val title = aiChatTitle(row.purpose, row.peerName)
   LwRow(
     title, subtitle = AnnotatedString(remember(row, now) { rowWords(row, now) }), subtitleLines = if (isLargeText) 4 else 2,
-    leading = { Avatar(title, kind = AvatarKind.Agent) }, meta = shortTime(row.lastAt ?: row.createdAt), onClick = onClick,
+    leading = { Avatar(title, kind = AvatarKind.Agent) }, onClick = onClick,
     trailing = {
       Row(verticalAlignment = Alignment.CenterVertically) {
         if (row.unread > 0) CountBadge(row.unread)
