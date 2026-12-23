@@ -10,28 +10,20 @@ import android.os.CancellationSignal
 import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
@@ -39,9 +31,12 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.linkwell.app.app
 import com.linkwell.app.data.AppPrefs
-import com.linkwell.app.ui.components.GradientButton
+import com.linkwell.app.ui.components.LinkWellMark
+import com.linkwell.app.ui.components.LwButton
 import com.linkwell.app.ui.components.LwIcons
-import com.linkwell.app.ui.theme.HeroGradient
+import com.linkwell.app.ui.components.LwScreen
+import com.linkwell.app.ui.theme.LinkWellTheme
+import com.linkwell.app.ui.theme.Space
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -58,7 +53,12 @@ class AppLock(private val prefs: AppPrefs) : DefaultLifecycleObserver {
 
   fun install() = ProcessLifecycleOwner.get().lifecycle.addObserver(this)
 
-  fun unlock() { _locked.value = false }
+  private var asked = false
+
+  fun unlock() { _locked.value = false; asked = false }
+
+  /** True once per locking: turning the phone or closing the prompt must not bring it back; the Unlock button does. */
+  internal fun mayAskByItself(): Boolean = !asked.also { asked = true }
 
   override fun onStop(owner: LifecycleOwner) { stoppedAt = SystemClock.elapsedRealtime() }
 
@@ -74,58 +74,65 @@ class AppLock(private val prefs: AppPrefs) : DefaultLifecycleObserver {
   }
 }
 
-/** Covers [content] with the lock screen while locked. */
+/**
+ * Shows the lock screen instead of [content] while locked. The content really leaves (its dialogs and sheets would otherwise
+ * show above the lock), but its place is kept, so unlocking returns to the same screen.
+ */
 @Composable
 fun LockGate(content: @Composable () -> Unit) {
   val context = LocalContext.current
   val lock = context.app.lock
   val locked by lock.locked.collectAsStateWithLifecycle()
-  if (!locked) { content(); return }
+  val place = rememberSaveableStateHolder()
+  if (!locked) { place.SaveableStateProvider("app", content); return }
   // Phone lost its screen lock: the app lock can't work, so don't trap the user.
   if (!AppLock.canLock(context)) { LaunchedEffect(Unit) { lock.unlock() }; return }
 
-  // Android 8.x has no BiometricPrompt: use the screen-lock confirmation screen.
-  val legacy = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+  // The phone's own "enter your PIN" screen: for Android 8, which has no BiometricPrompt, and whenever the prompt fails.
+  val screenLock = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
     if (it.resultCode == Activity.RESULT_OK) lock.unlock()
   }
   fun screenLockCheck() {
     @Suppress("DEPRECATION")
-    context.getSystemService(KeyguardManager::class.java)
-      .createConfirmDeviceCredentialIntent("Unlock LinkWell", null)?.let { legacy.launch(it) } ?: lock.unlock()
+    val intent = context.getSystemService(KeyguardManager::class.java).createConfirmDeviceCredentialIntent("Unlock LinkWell", null)
+    // This phone can ask in neither way: opening is better than losing one's chats, and the phone has its own lock.
+    if (intent == null || runCatching { screenLock.launch(intent) }.isFailure) lock.unlock()
   }
   fun ask() {
     // If the biometric prompt can't start (missing permission, vendor quirk), fall back to the
     // phone's own screen-lock check instead of crashing: a crash here would lock the user out.
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-      runCatching { prompt(context) { lock.unlock() } }.onFailure { screenLockCheck() }
+      runCatching { prompt(context, onFailed = { if (needsScreenLockCheck(it)) screenLockCheck() }) { lock.unlock() } }.onFailure { screenLockCheck() }
     } else {
       screenLockCheck()
     }
   }
-  LaunchedEffect(Unit) { ask() }
+  LaunchedEffect(Unit) { if (lock.mayAskByItself()) ask() }
+  LockedContent(::ask)
+}
 
-  Box(Modifier.fillMaxSize().background(HeroGradient), contentAlignment = Alignment.Center) {
-    Column(Modifier.padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-      Box(Modifier.size(84.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
-        Icon(LwIcons.Lock, null, Modifier.size(38.dp), tint = Color.White)
-      }
-      Spacer(Modifier.height(20.dp))
-      Text("LinkWell is locked", style = MaterialTheme.typography.headlineSmall, color = Color.White)
-      Spacer(Modifier.height(8.dp))
-      Text(
-        "Use your fingerprint, face or screen lock to open your chats.",
-        style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.8f), textAlign = TextAlign.Center,
-      )
-      Spacer(Modifier.height(28.dp))
-      GradientButton("Unlock", ::ask, icon = LwIcons.Key)
+@Composable
+internal fun LockedContent(unlock: () -> Unit) = LwScreen(bottom = { LwButton("Unlock", unlock, Modifier.fillMaxWidth(), icon = LwIcons.Fingerprint) }) {
+  Column(Modifier.padding(horizontal = Space.gutter).padding(top = 72.dp), verticalArrangement = Arrangement.spacedBy(Space.xl)) {
+    LinkWellMark(88.dp)
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
+      Text("LinkWell is locked", style = MaterialTheme.typography.headlineLarge, color = LinkWellTheme.colors.ink, modifier = Modifier.semantics { heading() })
+      Text("Use your fingerprint, face or PIN to open your chats.", style = MaterialTheme.typography.bodyLarge, color = LinkWellTheme.colors.inkSoft)
     }
   }
 }
 
+/**
+ * After a prompt that ended with [code] (BiometricPrompt.BIOMETRIC_ERROR_*): is the phone's own PIN screen the next try? Not when
+ * the person closed it, it timed out or the app went away; then the Unlock button waits. In every other case the prompt itself
+ * has trouble (sensor busy or locked, nothing enrolled, vendor errors) and would fail again.
+ */
+internal fun needsScreenLockCheck(code: Int): Boolean = code !in setOf(3 /* timeout */, 5 /* cancelled */, 10 /* user cancelled */, 13 /* negative button */)
+
 @Suppress("DEPRECATION")
 private fun prompt(
   context: Context, title: String = "Unlock LinkWell", subtitle: String = "Confirm it's you",
-  onFailed: () -> Unit = {}, onSuccess: () -> Unit,
+  onFailed: (code: Int) -> Unit = {}, onSuccess: () -> Unit,
 ) {
   if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
   val builder = BiometricPrompt.Builder(context)
@@ -140,7 +147,7 @@ private fun prompt(
     CancellationSignal(), context.mainExecutor,
     object : BiometricPrompt.AuthenticationCallback() {
       override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult?) = onSuccess()
-      override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) = onFailed()
+      override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) = onFailed(errorCode)
     },
   )
 }

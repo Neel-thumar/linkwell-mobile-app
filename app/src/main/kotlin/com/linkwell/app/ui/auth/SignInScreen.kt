@@ -1,200 +1,100 @@
 package com.linkwell.app.ui.auth
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
-import com.linkwell.app.BuildConfig
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation3.runtime.NavKey
 import com.linkwell.app.app
-import com.linkwell.app.ui.common.friendlyError
-import com.linkwell.app.ui.common.rememberRunner
-import com.linkwell.app.ui.components.GradientButton
-import com.linkwell.app.ui.components.LinkWellMark
+import com.linkwell.app.ui.components.ButtonKind
+import com.linkwell.app.ui.components.LwButton
+import com.linkwell.app.ui.components.LwField
 import com.linkwell.app.ui.components.LwIcons
-import com.linkwell.app.ui.components.LwTextField
-import com.linkwell.app.ui.components.TonalButton
-import com.linkwell.app.ui.qr.scanQr
-import com.linkwell.app.ui.theme.HeroGradient
-import com.linkwell.core.links.QrLink
+import com.linkwell.app.ui.components.LwScreen
+import com.linkwell.app.ui.components.Notice
+import com.linkwell.app.ui.components.NoticeKind
+import com.linkwell.app.ui.components.SettingItem
+import com.linkwell.app.ui.components.SlowNote
+import com.linkwell.app.ui.components.WorkingPane
+import com.linkwell.app.ui.qr.rememberCodeScanner
+import com.linkwell.app.ui.theme.LinkWellTheme
+import com.linkwell.app.ui.theme.Motion
+import com.linkwell.app.ui.theme.Space
 import kotlinx.coroutines.launch
 
-/** First screen: sign in, sign up with an invite link, or become a device by scanning a QR. */
+/**
+ * "I already use LinkWell": scanning from the other phone first, because only that brings the chat keys; the password second,
+ * with the locked-chats warning before the button. Success switches to the signed-in stack by itself. Spec 4.1.
+ */
 @Composable
-fun SignInScreen(open: (androidx.navigation3.runtime.NavKey) -> Unit, @Suppress("UNUSED_PARAMETER") back: () -> Unit) {
-  val onAgentRooms = { open(com.linkwell.app.AgentRoomsKey) }
-  val context = LocalContext.current
-  val container = context.app.container
+fun SignInScreen(@Suppress("UNUSED_PARAMETER") open: (NavKey) -> Unit, back: () -> Unit) {
+  val container = LocalContext.current.app.container
   val snackbar = remember { SnackbarHostState() }
-  val runner = rememberRunner(snackbar)
   val scope = rememberCoroutineScope()
-
-  var server by rememberSaveable { mutableStateOf(BuildConfig.DEFAULT_HUB_URL) }
-  var username by rememberSaveable { mutableStateOf("") }
-  var password by rememberSaveable { mutableStateOf("") }
-  var invite by rememberSaveable { mutableStateOf("") }
-  var signUp by rememberSaveable { mutableStateOf(false) }
-  var editServer by rememberSaveable { mutableStateOf(false) }
-
-  val canSubmit = username.isNotBlank() && password.isNotBlank() && (!signUp || invite.isNotBlank())
-  fun submit() {
-    if (!canSubmit) return
-    runner.run {
-      if (signUp) container.signUp(server, inviteToken(invite), username, password)
-      else container.signIn(server, username, password)
-    }
-  }
-
-  Scaffold(snackbarHost = { SnackbarHost(snackbar) }, containerColor = MaterialTheme.colorScheme.background) { pad ->
-    Column(Modifier.fillMaxSize().padding(bottom = pad.calculateBottomPadding()).imePadding().verticalScroll(rememberScrollState())) {
-      // Hero
-      Box(Modifier.fillMaxWidth().background(HeroGradient)) {
-        Column(Modifier.statusBarsPadding().padding(start = 28.dp, end = 28.dp, top = 36.dp, bottom = 64.dp)) {
-          LinkWellMark(64.dp)
-          Spacer(Modifier.height(24.dp))
-          Text("LinkWell", style = MaterialTheme.typography.displaySmall, color = Color.White)
-          Spacer(Modifier.height(6.dp))
-          Text(
-            "Private chats, linked by a scan.\nEnd-to-end encrypted.",
-            style = MaterialTheme.typography.bodyLarge, color = Color.White.copy(alpha = 0.85f),
-          )
-        }
-      }
-      // Card
-      Surface(
-        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
-        color = MaterialTheme.colorScheme.background,
-        modifier = Modifier.fillMaxWidth().offset(y = (-32).dp),
-      ) {
-        Column(Modifier.padding(horizontal = 24.dp, vertical = 28.dp).animateContentSize(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-          Segmented(listOf("Sign in", "Join with invite"), if (signUp) 1 else 0) { signUp = it == 1 }
-          Spacer(Modifier.height(2.dp))
-          AnimatedVisibility(signUp) {
-            LwTextField(invite, { invite = it }, "Invite link", LwIcons.Link, keyboardType = KeyboardType.Uri)
-          }
-          LwTextField(username, { username = it.trim() }, "Username", LwIcons.Person, Modifier.testTag("username"), keyboardType = KeyboardType.Ascii)
-          LwTextField(
-            password, { password = it }, "Password", LwIcons.Key, Modifier.testTag("password"),
-            password = true, imeAction = ImeAction.Done, onDone = ::submit,
-          )
-          Spacer(Modifier.height(4.dp))
-          GradientButton(
-            if (signUp) "Create account" else "Sign in", ::submit,
-            enabled = canSubmit, loading = runner.busy, modifier = Modifier.fillMaxWidth().testTag("signIn"),
-          )
-          Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 6.dp)) {
-            HorizontalDivider(Modifier.weight(1f))
-            Text("  or  ", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            HorizontalDivider(Modifier.weight(1f))
-          }
-          TonalButton(
-            "Scan from my other phone", icon = LwIcons.Scan, enabled = !runner.busy, modifier = Modifier.fillMaxWidth(),
-            onClick = {
-              scope.launch {
-                val text = runCatching { scanQr(context) }.getOrElse { snackbar.showSnackbar(friendlyError(it)); null } ?: return@launch
-                val agentLink = com.linkwell.core.agent.AgentLinks.parse(text)
-                if (agentLink != null) { container.pendingAgentLink.value = agentLink; return@launch }
-                when (val link = QrLink.parse(text)) {
-                  is QrLink.Pair -> runner.run { container.pair(link, server) }
-                  is QrLink.Join -> container.pendingChatCode.value = link
-                  null -> snackbar.showSnackbar("That QR code isn't from LinkWell.")
-                }
-              }
-            },
-          )
-          Text(
-            "On your other phone: Settings › Add a device.",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.fillMaxWidth().padding(top = 2.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-          )
-          androidx.compose.material3.TextButton(onClick = onAgentRooms, modifier = Modifier.fillMaxWidth()) {
-            Icon(LwIcons.Agent, null, Modifier.size(18.dp))
-            Text("  Talk to an AI agent · no account needed")
-          }
-          Spacer(Modifier.height(8.dp))
-          if (editServer) {
-            LwTextField(server, { server = it.trim() }, "Server", LwIcons.Link, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done, onDone = { editServer = false })
-          } else {
-            Row(
-              Modifier.fillMaxWidth().clip(CircleShape).clickable { editServer = true }.padding(8.dp).navigationBarsPadding(),
-              horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
-            ) {
-              Icon(LwIcons.Shield, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-              Text(
-                "  " + server.removePrefix("https://").removePrefix("http://"),
-                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-            }
-          }
-        }
-      }
-    }
-  }
+  val form = viewModel { SignInForm() }
+  val scan = rememberCodeScanner(
+    snackbar, onPhone = { form.pair(container, it, form.server) },
+    onChat = { code ->
+      // When its question is already waiting under this page nothing would seem to happen, so say it.
+      container.pendingChatCode.value = code
+      scope.launch { snackbar.showSnackbar("That is a friend's code. It is kept until you have signed in.") }
+    },
+  )
+  SignInContent(form, snackbar, back, scan) { form.submit(container) }
 }
 
-/** Two-option pill switch. */
 @Composable
-private fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
-  Row(
-    Modifier.fillMaxWidth().clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant).padding(4.dp),
-  ) {
-    options.forEachIndexed { i, label ->
-      val on = i == selected
-      Box(
-        Modifier.weight(1f).clip(CircleShape)
-          .background(if (on) MaterialTheme.colorScheme.surface else Color.Transparent)
-          .clickable { onSelect(i) }.padding(vertical = 10.dp),
-        contentAlignment = Alignment.Center,
-      ) {
-        Text(
-          label, style = MaterialTheme.typography.labelLarge,
-          color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-      }
+internal fun SignInContent(form: SignInForm, snackbar: SnackbarHostState?, back: () -> Unit, scan: () -> Unit, submit: () -> Unit) {
+  val c = LinkWellTheme.colors
+  val signingIn = form.busy && !form.pairing
+  LwScreen(title = "I already use LinkWell", back = back, snackbar = snackbar) {
+    if (form.pairing) { WorkingPane(OPENING); return@LwScreen }
+    Column(Modifier.padding(horizontal = Space.gutter).padding(top = Space.m, bottom = Space.l), verticalArrangement = Arrangement.spacedBy(Space.m)) {
+      LwButton("Scan from my other phone", scan, Modifier.fillMaxWidth(), icon = LwIcons.Scan, enabled = !form.busy)
+      Text("Best: your chats open right away.", style = MaterialTheme.typography.bodyLarge, color = c.ink)
+      Text("On your other phone, tap your photo, then Add another phone.", style = MaterialTheme.typography.bodyMedium, color = c.inkSoft)
+    }
+    form.pairProblem?.let { Notice(it, kind = NoticeKind.Danger, icon = LwIcons.Error) }
+    HorizontalDivider(Modifier.padding(horizontal = Space.gutter, vertical = Space.s), color = c.line)
+    Column(Modifier.padding(horizontal = Space.gutter).padding(top = Space.l), verticalArrangement = Arrangement.spacedBy(Space.l)) {
+      Text("Use my password", style = MaterialTheme.typography.titleLarge, color = c.ink, modifier = Modifier.semantics { heading() })
+      LwField(
+        form.username, form::typeUsername, "Username", Modifier.testTag("username").semantics { contentType = ContentType.Username },
+        enabled = !form.busy, keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next, maxLength = 64,
+      )
+      LwField(
+        form.password, form::typePassword, "Password", Modifier.testTag("password").semantics { contentType = ContentType.Password },
+        password = true, enabled = !form.busy, error = form.problem, onDone = submit,
+      )
+      Text("Your chats appear, but stay locked until you scan a code.", style = MaterialTheme.typography.bodyLarge, color = c.ink)
+      LwButton("Sign in", submit, Modifier.fillMaxWidth().testTag("signIn"), ButtonKind.Secondary, enabled = form.ready && !form.busy, busy = signingIn)
+    }
+    SlowNote(signingIn, Modifier.padding(horizontal = Space.gutter))
+    if (!form.advanced) SettingItem("Advanced", LwIcons.Advanced, Modifier.padding(top = Space.s), opens = true) { form.advanced = true }
+    AnimatedVisibility(form.advanced, enter = Motion.expand(), exit = Motion.collapse()) {
+      LwField(
+        form.server, form::typeServer, "Server address", Modifier.padding(horizontal = Space.gutter).padding(top = Space.xl),
+        help = "Only change this if someone gave you another address.", error = form.serverProblem, enabled = !form.busy,
+        keyboardType = KeyboardType.Uri, onDone = submit,
+      )
     }
   }
 }
-
-/** Accepts a full signup link (https://host/signup#TOKEN) or just the token. */
-private fun inviteToken(input: String): String = input.trim().substringAfter("#")

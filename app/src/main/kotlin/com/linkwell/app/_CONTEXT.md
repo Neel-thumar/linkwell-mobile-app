@@ -23,7 +23,7 @@ Verified: 2026-12-23
 - Careful: screens never navigate by editing the stack; a screen gets lambdas. Entries have their own ViewModel store and saved state.
 - Used by: [MainActivity](./MainActivity.kt); screens: [ui note](./ui/_CONTEXT.md), plan: [redesign screens](../../../../../../../_context/redesign-screens.md)
 ### [MainActivity.kt](./MainActivity.kt)
-- Does: edge-to-edge Compose host: theme from `AppPrefs.theme`, FLAG_SECURE + no Recents screenshot when "Screen privacy" is on, `IntroGate { LockGate { AppNavigation } }`. `handle(intent)`: shared text, direct-share shortcut id, launcher shortcut extra, agent-room links (then clears `intent.data`, a one-time secret).
+- Does: edge-to-edge Compose host: theme from `AppPrefs.theme`, FLAG_SECURE + no Recents screenshot when "Screen privacy" is on, `IntroGate { LockGate { AppNavigation, CallOverlay } }`. `handle(intent)`: shared text, direct-share shortcut id, launcher shortcut extra, agent-room links (then clears `intent.data`, a one-time secret).
 
 ## Decisions
 - 2026-12-23 `signOut` stays the only call that deletes data; a session ended by the hub is repaired with `signInAgain`, because the phone holds the only copy of the history.

@@ -32,7 +32,7 @@ Verified: 2026-12-23 (core, data, sync; UI lines are from the code of that day, 
 - [ChatScreen](../app/src/main/kotlin/com/linkwell/app/ui/chat/ChatScreen.kt): `messagesFlow` and `attachmentsFlow` load the whole chat, all items are rebuilt per change → ChatWindow. The largest gain left.
 - [MediaContent](../app/src/main/kotlin/com/linkwell/app/ui/chat/MediaContent.kt): `rememberFileImage` has no cache; `rememberThumb` decodes on the main thread in composition; every voice row collects `VoicePlayer.state` (ticks 5 times a second) → collect only in the playing row.
 - [MediaPlayback](../app/src/main/kotlin/com/linkwell/app/ui/chat/MediaPlayback.kt): `mp.prepare()` on the main thread.
-- [RichText](../app/src/main/kotlin/com/linkwell/app/ui/components/RichText.kt) (build once per text), [Ui.kt](../app/src/main/kotlin/com/linkwell/app/ui/common/Ui.kt), [Presence](../app/src/main/kotlin/com/linkwell/app/ui/common/Presence.kt) and [ChatItems](../app/src/main/kotlin/com/linkwell/app/ui/chat/ChatItems.kt): `DateTimeFormatter.ofPattern` and `Instant.parse` on each call → constants, parse once.
+- [RichText](../app/src/main/kotlin/com/linkwell/app/ui/components/RichText.kt) (build once per text), [Presence](../app/src/main/kotlin/com/linkwell/app/ui/common/Presence.kt) and [ChatItems](../app/src/main/kotlin/com/linkwell/app/ui/chat/ChatItems.kt): `DateTimeFormatter.ofPattern` and `Instant.parse` on each call → constants, parse once.
 - [StorageScreen](../app/src/main/kotlin/com/linkwell/app/ui/settings/StorageScreen.kt): walks files again on each database change.
 
 ## Left alone on purpose

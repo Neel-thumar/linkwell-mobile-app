@@ -1,0 +1,78 @@
+package com.linkwell.app.ui.auth
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import com.linkwell.app.ui.common.friendlyError
+import com.linkwell.app.ui.components.LwField
+import com.linkwell.app.ui.theme.Space
+import com.linkwell.core.account.DifferentAccountException
+import com.linkwell.core.account.Identity
+import com.linkwell.core.hub.HubException
+
+internal const val WRONG_PASSWORD = "That username or password isn't right."
+
+/**
+ * The password of the account this phone already belongs to (sign in again, password once). Kept in `remember` only: a password
+ * must not reach saved state.
+ */
+internal class PasswordForm(identity: Identity?) {
+  /** Whose chats are on this phone. Null when unknown: a phone added from a web link stores its own name instead. */
+  val owner: String? = identity?.username?.takeIf { it.isNotBlank() && it != identity.deviceName }
+  /** Asked for only when we don't know it, or the stored one may be the reason for a refusal. */
+  var askName by mutableStateOf(owner == null)
+    private set
+  var username by mutableStateOf(owner.orEmpty())
+    private set
+  var password by mutableStateOf("")
+    private set
+  var problem by mutableStateOf<String?>(null)
+    private set
+
+  val ready: Boolean get() = password.isNotEmpty() && (!askName || username.isNotBlank())
+  /** What to give to the container: null = the stored name. */
+  val otherName: String? get() = username.trim().takeIf { askName && it.isNotEmpty() && it != owner }
+
+  fun typeName(v: String) { username = v; problem = null }
+  fun typePassword(v: String) { password = v; problem = null }
+  fun starting() { problem = null }
+  fun failed(e: Throwable) {
+    problem = passwordProblem(e, owner)
+    if (e is HubException.Unauthorized) askName = true
+  }
+}
+
+/** Why signing in to this phone's own account did not work. */
+internal fun passwordProblem(e: Throwable, owner: String?): String = when (e) {
+  is HubException.Unauthorized -> WRONG_PASSWORD
+  is DifferentAccountException ->
+    if (owner != null) "That is a different account. The chats on this phone belong to $owner." else "That is a different account. The chats on this phone belong to another one."
+  is HubException.Forbidden -> "LinkWell didn't allow this. Ask the person who runs LinkWell."
+  else -> friendlyError(e)
+}
+
+/** The fields of [PasswordForm], with what went wrong under them. */
+@Composable
+internal fun PasswordFields(form: PasswordForm, busy: Boolean, onDone: () -> Unit, modifier: Modifier = Modifier, focus: FocusRequester? = null) {
+  Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.l)) {
+    if (form.askName) LwField(
+      form.username, form::typeName, "Username", Modifier.semantics { contentType = ContentType.Username },
+      enabled = !busy, keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next, maxLength = 64,
+    )
+    LwField(
+      form.password, form::typePassword, if (form.askName || form.owner == null) "Password" else "Password for ${form.owner}",
+      Modifier.semantics { contentType = ContentType.Password }, password = true, enabled = !busy, error = form.problem,
+      onDone = { if (form.ready) onDone() }, focus = focus,
+    )
+  }
+}

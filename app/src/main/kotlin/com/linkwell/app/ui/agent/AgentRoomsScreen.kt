@@ -1,187 +1,148 @@
 package com.linkwell.app.ui.agent
 
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.AnnotatedString
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavKey
 import com.linkwell.app.AgentRoomKey
+import com.linkwell.app.AppContainer
 import com.linkwell.app.app
 import com.linkwell.app.data.db.AgentRoomRow
-import com.linkwell.app.data.db.ended
-import com.linkwell.app.data.db.title
 import com.linkwell.app.ui.common.AppScope
 import com.linkwell.app.ui.common.friendlyError
 import com.linkwell.app.ui.common.rememberRunner
-import com.linkwell.app.ui.common.shortTime
 import com.linkwell.app.ui.components.Avatar
+import com.linkwell.app.ui.components.AvatarKind
+import com.linkwell.app.ui.components.ButtonKind
+import com.linkwell.app.ui.components.CountBadge
 import com.linkwell.app.ui.components.EmptyState
-import com.linkwell.app.ui.components.GradientButton
+import com.linkwell.app.ui.components.LwButton
+import com.linkwell.app.ui.components.LwIconButton
 import com.linkwell.app.ui.components.LwIcons
-import com.linkwell.app.ui.components.ScreenHeader
-import com.linkwell.app.ui.components.TonalButton
-import com.linkwell.app.ui.qr.scanQr
-import com.linkwell.app.ui.theme.BrandGradient
-import com.linkwell.core.agent.AgentLinks
+import com.linkwell.app.ui.components.LwMenu
+import com.linkwell.app.ui.components.LwMenuItem
+import com.linkwell.app.ui.components.LwRow
+import com.linkwell.app.ui.components.LwScreen
+import com.linkwell.app.ui.components.LwSheet
+import com.linkwell.app.ui.components.SettingItem
+import com.linkwell.app.ui.components.listPadding
+import com.linkwell.app.ui.qr.rememberCodeScanner
+import com.linkwell.app.ui.theme.Space
+import com.linkwell.app.ui.theme.isLargeText
+import java.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/**
- * Agent rooms on this phone: start one for your agent, join one by QR or link.
- * Works signed in or out (rooms need no account).
- */
+/** AI chats on this phone: start one, or join one by code or link. Works signed in or out (they need no account). Spec 4.12. */
 @Composable
 fun AgentRoomsScreen(open: (NavKey) -> Unit, back: () -> Unit) {
-  val context = LocalContext.current
-  val container = context.app.container
-  val rows by remember { container.db.agents().roomRows() }.collectAsStateWithLifecycle(emptyList())
+  val container = LocalContext.current.app.container
+  // Null until read, so an existing list never flashes "No AI chats yet".
+  val rows by remember { container.db.agents().roomRows() }.collectAsStateWithLifecycle(null)
   val snackbar = remember { SnackbarHostState() }
   val runner = rememberRunner(snackbar)
-  val scope = rememberCoroutineScope()
   var starting by remember { mutableStateOf(false) }
-  var pasting by remember { mutableStateOf(false) }
-  var forget by remember { mutableStateOf<AgentRoomRow?>(null) }
+  var startProblem by remember { mutableStateOf<String?>(null) }
+  var joining by remember { mutableStateOf(false) }
+  var removing by remember { mutableStateOf<AgentRoomRow?>(null) }
+  // A phone link that was scanned goes to its own question (AgentJoinKey, through navigation).
+  val scan = rememberCodeScanner(snackbar)
 
-  // Refresh each live room's state once (who joined, time left, closed).
+  // Refresh each live chat's state once (who joined, when it ends). Quiet: what is stored stays readable offline.
   LaunchedEffect(Unit) {
-    withContext(Dispatchers.IO) {
-      container.agents.let { a -> container.db.agents().rooms().filter { !it.toModelEnded() }.forEach { runCatching { a.sync(it.key) } } }
-    }
+    withContext(Dispatchers.IO) { container.db.agents().rooms().filterNot { isOver(it.status) }.forEach { runCatching { container.agents.sync(it.key) } } }
   }
 
-  fun handle(text: String) {
-    val link = AgentLinks.parse(text)
-    when {
-      link != null -> container.pendingAgentLink.value = link
-      AgentLinks.isAgentSeatLink(text) -> scope.launch { snackbar.showSnackbar("That link is for the AI agent, not for your phone. Paste it into your agent.") }
-      else -> scope.launch { snackbar.showSnackbar("That isn't an agent room link.") }
-    }
-  }
+  AgentRoomsContent(
+    rows, rememberNow(), snackbar, back, open = { open(AgentRoomKey(it.key)) }, remove = { removing = it },
+    start = { startProblem = null; starting = true }, join = { joining = true },
+  )
 
-  fun scan() = scope.launch {
-    val text = runCatching { scanQr(context) }.getOrElse { snackbar.showSnackbar(friendlyError(it)); null } ?: return@launch
-    handle(text)
-  }
-
-  Scaffold(snackbarHost = { SnackbarHost(snackbar) }, containerColor = MaterialTheme.colorScheme.background) { pad ->
-    Column(Modifier.fillMaxSize().padding(bottom = pad.calculateBottomPadding())) {
-      ScreenHeader("Agent rooms", back, subtitle = "Chat with an AI agent and run the room. No account needed.")
-      Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-        val c = com.linkwell.app.ui.components.ActionColors
-        com.linkwell.app.ui.components.ActionCircle("New room", LwIcons.Agent, c.Amber, { if (!runner.busy) starting = true })
-        com.linkwell.app.ui.components.ActionCircle("Scan QR", LwIcons.Scan, c.Teal, { scan() })
-        com.linkwell.app.ui.components.ActionCircle("Paste link", LwIcons.AddLink, c.Purple, { pasting = true })
-      }
-      if (runner.busy) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 20.dp))
-      if (rows.isEmpty()) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-          EmptyState(
-            "No agent rooms yet",
-            "Start a room and paste the invite into your AI agent, or scan the QR an agent or the LinkWell website shows you.",
-          )
-        }
-      } else {
-        LazyColumn(contentPadding = PaddingValues(bottom = 32.dp)) {
-          items(rows, key = { it.key }) { row -> AgentRoomRowItem(row, onLong = { forget = row }) { open(AgentRoomKey(row.key)) } }
-        }
-      }
-    }
-  }
-
-  if (starting) {
-    StartAgentRoomDialog(container.session.value?.identity?.username.orEmpty(), onDismiss = { starting = false }) { purpose, name ->
-      runner.run {
-        val (key, invite) = container.agents.start(container.agentHub(), purpose.ifBlank { null }, name.ifBlank { null })
+  if (starting) LwSheet(onDismiss = { starting = false }, title = "Start an AI chat") {
+    StartForm(runner.busy, startProblem, container.session.value?.identity?.username.orEmpty()) { topic, name ->
+      startProblem = null
+      val made = arrayOfNulls<String>(1)
+      runner.run(
+        onDone = { if (starting) { starting = false; made[0]?.let { open(AgentRoomKey(it)) } } },
+        onError = { if (starting) startProblem = friendlyError(it); starting },
+      ) {
+        val (key, invite) = container.agents.start(container.agentHub(), topic.ifBlank { null }, name.ifBlank { null })
         container.freshAgentInvite = key to invite
-        withContext(Dispatchers.Main) { open(AgentRoomKey(key)) }
+        made[0] = key
       }
     }
   }
-  if (pasting) PasteAgentLinkDialog(onDismiss = { pasting = false }) { handle(it) }
-  forget?.let { row ->
-    AlertDialog(
-      onDismissRequest = { forget = null },
-      shape = RoundedCornerShape(28.dp),
-      title = { Text("Remove ${row.title}?") },
-      text = { Text(if (row.ended) "Its messages are deleted from this phone." else "Its messages are deleted from this phone and you leave the room. The room itself keeps running until it ends; end it from the room first if you want it closed.") },
-      confirmButton = { TextButton(onClick = { forget = null; AppScope.launch { container.agents.forget(row.key) } }) { Text("Remove") } },
-      dismissButton = { TextButton(onClick = { forget = null }) { Text("Cancel") } },
-    )
+  if (joining) LwSheet(onDismiss = { joining = false }, title = "Join with a code or link") {
+    JoinForm(scan = { joining = false; scan() }) { joining = false; container.pendingAgentLink.value = it }
+  }
+  removing?.let { row ->
+    RemoveAiChatDialog(aiChatTitle(row.purpose, row.peerName), isOver(row.status), { removing = null }) { removeAiChat(container, row.key) }
   }
 }
 
-private fun com.linkwell.app.data.db.AgentRoomEntity.toModelEnded() = status == "closed" || status == "expired" || status == com.linkwell.core.agent.AgentRoom.ENDED
+internal fun removeAiChat(container: AppContainer, key: String) {
+  AiDrafts.texts.remove(key)
+  if (container.freshAgentInvite?.first == key) container.freshAgentInvite = null
+  AppScope.launch { container.agents.forget(key) }
+}
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun AgentRoomRowItem(row: AgentRoomRow, onLong: () -> Unit, onClick: () -> Unit) {
-  val colors = MaterialTheme.colorScheme
-  Row(
-    Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLong).padding(horizontal = 20.dp, vertical = 10.dp),
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    Avatar(row.title, 54.dp, icon = LwIcons.Agent)
-    Spacer(Modifier.width(14.dp))
-    Column(Modifier.weight(1f)) {
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(row.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        Text(shortTime(row.lastAt ?: row.createdAt), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+internal fun AgentRoomsContent(
+  rows: List<AgentRoomRow>?, now: Instant, snackbar: SnackbarHostState?, back: () -> Unit, open: (AgentRoomRow) -> Unit, remove: (AgentRoomRow) -> Unit,
+  start: () -> Unit, join: () -> Unit,
+) = LwScreen(
+  title = "AI chats", back = back, snackbar = snackbar, scroll = false,
+  bottom = if (rows.isNullOrEmpty()) null else ({ LwButton("Start an AI chat", start, Modifier.fillMaxWidth(), icon = LwIcons.Add) }),
+) {
+  when {
+    rows == null -> Unit
+    rows.isEmpty() -> Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+      EmptyState("No AI chats yet", "Chat here with an AI agent you already use, like the one in your AI app. You need no account for it.") {
+        LwButton("Start an AI chat", start, Modifier.fillMaxWidth())
+        LwButton("Join with a code or link", join, Modifier.fillMaxWidth().padding(top = Space.s), ButtonKind.Secondary)
       }
-      Text(
-        row.lastText?.let { (if (row.lastMine == true) "You: " else "") + it.replace('\n', ' ') }
-          ?: agentStatus(row.status, row.peerJoined, row.peerName, row.expiresAt),
-        style = MaterialTheme.typography.bodyMedium, color = if (row.unread > 0) colors.onSurface else colors.onSurfaceVariant,
-        fontWeight = if (row.unread > 0) FontWeight.Medium else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis,
-      )
-      Text(
-        agentStatus(row.status, row.peerJoined, row.peerName, row.expiresAt), style = MaterialTheme.typography.labelSmall,
-        color = if (row.ended) colors.error else colors.primary, maxLines = 1,
-      )
     }
-    if (row.unread > 0) {
-      Spacer(Modifier.width(8.dp))
-      Box(Modifier.heightIn(min = 22.dp).clip(CircleShape).background(BrandGradient).padding(horizontal = 7.dp, vertical = 2.dp), contentAlignment = Alignment.Center) {
-        Text(if (row.unread > 99) "99+" else row.unread.toString(), color = Color.White, style = MaterialTheme.typography.labelSmall)
-      }
+    else -> LazyColumn(Modifier.weight(1f), contentPadding = listPadding(extra = Space.s)) {
+      items(rows, key = { it.key }, contentType = { "chat" }) { row -> AiChatRow(row, now, { open(row) }, { remove(row) }) }
+      item(key = "join", contentType = "join") { SettingItem("Join with a code or link", LwIcons.AddLink, opens = true, onClick = join) }
     }
   }
+}
+
+@Composable
+private fun AiChatRow(row: AgentRoomRow, now: Instant, onClick: () -> Unit, onRemove: () -> Unit) {
+  var menu by remember { mutableStateOf(false) }
+  val title = aiChatTitle(row.purpose, row.peerName)
+  LwRow(
+    title, subtitle = AnnotatedString(remember(row, now) { rowWords(row, now) }), subtitleLines = if (isLargeText) 4 else 2,
+    leading = { Avatar(title, kind = AvatarKind.Agent) }, onClick = onClick,
+    trailing = {
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        if (row.unread > 0) CountBadge(row.unread)
+        Box {
+          LwIconButton(LwIcons.More, "More for $title", { menu = true })
+          LwMenu(menu, { menu = false }) { LwMenuItem("Remove", LwIcons.Delete, danger = true) { menu = false; onRemove() } }
+        }
+      }
+    },
+  )
 }
