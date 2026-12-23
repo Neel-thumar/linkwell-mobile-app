@@ -217,6 +217,42 @@ class OkHttpHubTest {
     assertEquals(32768, caps.callSignalMaxBytes)
     assertFalse(HubCapabilities.CURRENT.copy(features = setOf("video-calls")).videoCalls)
   }
+
+  @Test fun `push requests have the shapes the hub takes`() = runTest {
+    fun ok() = server.enqueue(MockResponse.Builder().code(204).build())
+    ok(); hub.registerPush("a-push-token-of-this-phone")
+    server.takeRequest().let {
+      assertEquals("PUT /api/v1/devices/me/push", it.method + " " + it.url.encodedPath)
+      assertEquals("Bearer tok", it.headers["Authorization"]); assertEquals("""{"token":"a-push-token-of-this-phone"}""", it.body!!.utf8())
+    }
+    ok(); hub.removePush()
+    server.takeRequest().let { assertEquals("DELETE /api/v1/devices/me/push", it.method + " " + it.url.encodedPath) }
+    ok(); hub.mute("c1", "2027-01-01T08:00:00Z")
+    server.takeRequest().let { assertEquals("PUT /api/v1/devices/me/channels/c1/mute", it.method + " " + it.url.encodedPath); assertEquals("""{"until":"2027-01-01T08:00:00Z"}""", it.body!!.utf8()) }
+    ok(); hub.mute("c1")
+    server.takeRequest().let { assertEquals(0L, it.bodySize); assertNull("the hub refuses an empty JSON body", it.headers["Content-Type"]) }
+    ok(); hub.unmute("c1")
+    server.takeRequest().let { assertEquals("DELETE /api/v1/devices/me/channels/c1/mute", it.method + " " + it.url.encodedPath) }
+    server.enqueue(json(200, """{"result":"gone"}"""))
+    assertEquals("gone", hub.testPush().result)
+    server.takeRequest().let { assertEquals("POST /api/v1/devices/me/push/test", it.method + " " + it.url.encodedPath); assertEquals(0L, it.bodySize) }
+  }
+
+  @Test fun `push status reads both kinds of mute`() = runTest {
+    server.enqueue(json(200, """{"enabled":true,"registered":false,"mutes":[{"channelId":"a","until":null},{"channelId":"b","until":"2027-01-01T08:00:00.000Z"}],"later":1}"""))
+    val s = hub.pushStatus()
+    assertTrue(s.enabled); assertFalse(s.registered)
+    assertEquals(listOf("a" to null, "b" to "2027-01-01T08:00:00.000Z"), s.mutes.map { it.channelId to it.until })
+  }
+
+  @Test fun `the notify flag is sent only when there is one`() = runTest {
+    val stored = """{"id":"m","channelId":"c1","senderDeviceId":"d","type":"json.message","payload":{},"createdAt":"","cursor":"1"}"""
+    val bodies = listOf(null, true, false).map { flag ->
+      server.enqueue(json(201, stored))
+      hub.publish("c1", kotlinx.serialization.json.JsonPrimitive("x"), notify = flag); server.takeRequest().body!!.utf8()
+    }
+    assertEquals(listOf("""{"payload":"x"}""", """{"payload":"x","notify":true}""", """{"payload":"x","notify":false}"""), bodies)
+  }
 }
 
 private object HubJsonCaps {

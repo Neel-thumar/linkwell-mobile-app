@@ -46,7 +46,7 @@ class OkHttpHub(
   private val deviceToken: () -> String?,
   private val appToken: () -> String? = { null },
   client: OkHttpClient = defaultClient(),
-) : PublicApi, AccountApi, DeviceApi, CallApi, FileTransfer {
+) : PublicApi, AccountApi, DeviceApi, CallApi, PushApi, FileTransfer {
 
   private val api: HttpUrl = (baseUrl.trimEnd('/') + "/api/v1/").toHttpUrl()
   private val cookies = MemoryCookieJar()
@@ -200,8 +200,8 @@ class OkHttpHub(
     return call(Request.Builder().url(url).get().bearer())
   }
 
-  override suspend fun publish(channelId: String, payload: JsonElement, replyTo: String?): MessageDto =
-    call(postOnce("channels/$channelId/messages", buildJsonObject { put("payload", payload); replyTo?.let { put("replyTo", it) } }).bearer())
+  override suspend fun publish(channelId: String, payload: JsonElement, replyTo: String?, notify: Boolean?): MessageDto =
+    call(postOnce("channels/$channelId/messages", buildJsonObject { put("payload", payload); replyTo?.let { put("replyTo", it) }; notify?.let { put("notify", it) } }).bearer())
 
   override suspend fun members(channelId: String): List<MemberDto> =
     call<MemberListResponse>(get("channels/$channelId/members").bearer()).members
@@ -272,6 +272,16 @@ class OkHttpHub(
       .addQueryParameter("after", after.toString()).addQueryParameter("wait", waitSeconds.toString()).build()
     return call(Request.Builder().url(url).get().bearer())
   }
+
+  // ---- push ----
+  override suspend fun pushStatus(): PushStatusDto = call(get("devices/me/push").bearer())
+  override suspend fun registerPush(token: String) = callUnit(request("devices/me/push", "PUT", obj { put("token", token) }).bearer())
+  override suspend fun removePush() = callUnit(request("devices/me/push", "DELETE", null).bearer())
+  override suspend fun testPush(): PushTestResponse = call(post("devices/me/push/test", null).bearer())
+  // Without an end the PUT has no body at all, as in assignDevice.
+  override suspend fun mute(channelId: String, until: String?) =
+    callUnit(request("devices/me/channels/$channelId/mute", "PUT", until?.let { obj { put("until", it) } }).bearer())
+  override suspend fun unmute(channelId: String) = callUnit(request("devices/me/channels/$channelId/mute", "DELETE", null).bearer())
 
   // ---- plumbing ----
   private fun obj(block: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit) = buildJsonObject(block)

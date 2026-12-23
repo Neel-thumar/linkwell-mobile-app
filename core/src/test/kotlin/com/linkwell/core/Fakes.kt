@@ -137,6 +137,8 @@ class FakeHub {
   var storedAnyway = false
   /** Next message reads fail with these (null = this one works). */
   val readErrors = ArrayDeque<Exception?>()
+  /** The `notify` flag of every publish, in order. */
+  val notifies = mutableListOf<Boolean?>()
   var published = 0
   var deviceNames = mapOf<String, String>()
   val memberErrors = ArrayDeque<Exception>()
@@ -191,7 +193,8 @@ class FakeHub {
       val page = older.take(limit)
       return MessageListResponse(page, nextCursor = if (older.size > limit) page.last().cursor else null, devices = devices)
     }
-    override suspend fun publish(channelId: String, payload: JsonElement, replyTo: String?): MessageDto {
+    override suspend fun publish(channelId: String, payload: JsonElement, replyTo: String?, notify: Boolean?): MessageDto {
+      notifies += notify
       onPublish?.invoke()
       val error = publishErrors.removeFirstOrNull()
       if (error != null && !storedAnyway) throw error

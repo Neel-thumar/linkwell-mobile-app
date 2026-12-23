@@ -3,11 +3,11 @@
 
 Purpose: Talk to the Linkwell hub REST API (/api/v1).
 Connects to: [core note](../../../../../../../_CONTEXT.md), [accounts topic](../../../../../../../../_context/accounts-and-devices.md). Hub contract source: `/home/neel/commut/packages/contracts/src/index.ts`, `https://<hub>/llms.txt`, hub changes in `/home/neel/commut/mobile-bridge/HUB-UPDATES.md`.
-Verified: 2026-12-23
+Verified: 2026-12-24
 
 ## Files
 ### [HubApi.kt](./HubApi.kt)
-- Does: interfaces split by credential: `PublicApi` (no auth; `capabilities`), `AccountApi` (app token bearer or cookie + CSRF; `appLogin`, `appSessions`, `revokeAppSession`, `leaveChannel`, owner-only `removeMember`, `setMemberRole`, `disableChannel`: all need the account session, or the same routes with the device token when the hub has `channel-manage` and the token has the `channel:manage` scope: `deviceLeave`, `deviceRemoveMember`, `deviceSetRole`, `deviceDisable`, `deviceSetKeyId`; `setChannelKeyId`, `pairingCode(scopes)`; `ChannelDto.keyId`; capabilities `channelManage`, `keyId`, `tokenRefresh`), `DeviceApi` (device token; `changes` with `readsAfter`/`peersVersion`, `peers`, avatars, blobs create/complete/download/ack, `signOutDevice`), `FileTransfer` (signed-link PUT/GET), `CallApi` (voice-call set-up: start, accept, end, connected, signals long-poll; see [calls](../../../../../../../../_context/calls.md)). `changes(..., calls = true)` adds `calls=1` and reads `incomingCall`.
+- Does: interfaces split by credential: `PublicApi` (no auth; `capabilities`), `AccountApi` (app token bearer or cookie + CSRF; `appLogin`, `appSessions`, `revokeAppSession`, `leaveChannel`, owner-only `removeMember`, `setMemberRole`, `disableChannel`: all need the account session, or the same routes with the device token when the hub has `channel-manage` and the token has the `channel:manage` scope: `deviceLeave`, `deviceRemoveMember`, `deviceSetRole`, `deviceDisable`, `deviceSetKeyId`; `setChannelKeyId`, `pairingCode(scopes)`; `ChannelDto.keyId`; capabilities `channelManage`, `keyId`, `tokenRefresh`), `DeviceApi` (device token; `changes` with `readsAfter`/`peersVersion`, `peers`, avatars, blobs create/complete/download/ack, `signOutDevice`), `PushApi` (push token, status, test, mute; feature `push`; `mute` without an end is a PUT without a body), `FileTransfer` (signed-link PUT/GET), `CallApi` (voice-call set-up: start, accept, end, connected, signals long-poll; see [calls](../../../../../../../../_context/calls.md)). `changes(..., calls = true)` adds `calls=1` and reads `incomingCall`.
 - Used by: [ChatEngine](../chat/ChatEngine.kt) (DeviceApi), [AccountFlows](../account/AccountFlows.kt).
 ### [OkHttpHub.kt](./OkHttpHub.kt)
 - Does: implements all three for one server. Account auth (`account()`): app token as `Authorization: Bearer hubs_` (from the `appToken` lambda or the last `appLogin`), else cookie + CSRF from login/signup. `hasAccountSession`. Maps HTTP errors to `HubException`.
@@ -23,6 +23,7 @@ Verified: 2026-12-23
 - Does: typed failures (Unauthorized, Forbidden, NotFound, Conflict 409, Gone 410, BadRequest, RateLimited, Server, Network). UI maps them in `ui/common/Ui.kt friendlyError`.
 ### [HubCapabilities.kt](./HubCapabilities.kt)
 - Does: every hub limit, poll interval and feature in one place. Defaults = oldest supported hub; `from(CapabilitiesResponse)` overlays the hub's limits and `features`. Flags: `appSessions`, `changesFeed` (changes + changes-wait + wait > 0), `deviceSignOut`, `readEvents`, `presence`, `avatars`, `blobs`, `calls` (+ `stunServers`, `callRingSeconds`, `callSetupSeconds`, `callSignalMaxBytes`), `videoCalls` (`video-calls` and `calls`); limits incl. `avatarMaxBytes`, `blobMaxBytes`, `blobTtlDays`; `fromHub`.
+- Push: `push`, `pushCalls`, `pushNotify` (publish takes `notify`), `callPushedRingSeconds`; `callSetupMs` never cuts the ringing short.
 - Careful: new hub features must be gated on a flag here; production gets them only after the owner releases. See [sync topic](../../../../../../../../_context/sync.md#future-switches-where-to-change).
 
 ## Lessons

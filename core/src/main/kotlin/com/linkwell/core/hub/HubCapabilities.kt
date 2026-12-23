@@ -85,8 +85,11 @@ data class HubCapabilities(
   val push: Boolean get() = F_PUSH in features
   /** A call also rings a phone whose app is closed. */
   val pushCalls: Boolean get() = calls && F_PUSH_CALLS in features
-  /** Publish takes `notify: true` to push a JSON message (requested as R-13; the hub refuses the unknown field without this). */
+  /** Publish takes `notify: true` or `false`: is this JSON message worth a push (R-13). */
   val pushNotify: Boolean get() = F_PUSH_NOTIFY in features
+
+  /** How long my own call may take to be set up, ringing included: a phone woken by a push rings longer, and the hub ends the ringing. */
+  val callSetupMs: Long get() = maxOf(callSetupSeconds, maxOf(callRingSeconds, callPushedRingSeconds ?: 0) + 15) * 1000L
 
   companion object {
     val CURRENT = HubCapabilities()

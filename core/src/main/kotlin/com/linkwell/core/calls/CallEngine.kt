@@ -14,6 +14,9 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.currentCoroutineContext
@@ -94,7 +97,7 @@ fun interface PeerLinkFactory {
  * One voice call at a time. The hub only passes the set-up (offer, answer, ICE) over
  * HTTP long-polls; once both phones hear audio the polling stops and hang-up goes over
  * the audio connection. Everything for a call is handled one event at a time in one coroutine.
- * Needs the app open (no push): the caller can only ring a phone that is polling the hub.
+ * A ringing call can be reported twice, by the hub connection and by a push: everything goes by the call's id.
  */
 class CallEngine(
   private val api: CallApi,
@@ -154,6 +157,12 @@ class CallEngine(
   private var watchJob: Job? = null
   /** Calls already answered, declined or ended here: a late changes answer must not ring them again. */
   private val handled = ArrayDeque<String>()
+  /** The hub connection itself reported the ringing call, so its silence means that the ring stopped. */
+  private var seenOnHub = false
+
+  private val _missed = MutableSharedFlow<IncomingCallDto>(extraBufferCapacity = 8)
+  /** Calls that rang here and stopped without an answer. */
+  val missedCalls: SharedFlow<IncomingCallDto> = _missed.asSharedFlow()
 
   // ---- outgoing ----
 
@@ -199,27 +208,32 @@ class CallEngine(
 
   /**
    * Feed with the changes answer's `incomingCall` (null when none is ringing). [name]: what this phone calls the
-   * chat; without one the caller's own name is shown.
+   * chat; without one the caller's own name is shown. [pushed]: a push said so, not the hub connection. Such a call
+   * may be over already (pushes can be late), so it is checked at once.
    */
   @Synchronized
-  fun onIncoming(call: IncomingCallDto?, name: String? = null) {
+  fun onIncoming(call: IncomingCallDto?, name: String? = null, pushed: Boolean = false) {
     val s = _state.value
     if (call == null) {
       // The ring stopped (caller hung up, answered elsewhere, timed out).
-      if (s is CallState.Incoming) { watchJob?.cancel(); _state.value = CallState.Idle; missed(s.call) }
+      // A connection that has not mentioned this call yet knows nothing about it (it starts out silent).
+      if (s is CallState.Incoming && seenOnHub) { watchJob?.cancel(); _state.value = CallState.Idle; missed(s.call) }
       return
     }
-    if (s is CallState.Incoming && s.call.id == call.id) return
+    if (s is CallState.Incoming && s.call.id == call.id) { if (!pushed) seenOnHub = true; return }
     if (call.id in handled) return
     if (s !is CallState.Idle && s !is CallState.Ended) return
     remember(call.id)
+    seenOnHub = !pushed
     _state.value = CallState.Incoming(call, name ?: call.from.name)
     watchJob?.cancel()
     // The changes answer is not the only way to learn the ring stopped: ask the call itself now and then.
     watchJob = scope.launch {
       val giveUpAt = now() + (call.expiresInSeconds + 3) * 1000L
+      var first = pushed
       while (isActive && now() < giveUpAt) {
-        delay(2_000)
+        if (!first) delay(2_000)
+        first = false
         val still = try { api.call(call.id).status == "ringing" } catch (e: CancellationException) { throw e } catch (e: HubException.NotFound) { false } catch (e: Exception) { true }
         if (!still) break
       }
@@ -230,7 +244,18 @@ class CallEngine(
     }
   }
 
-  private fun missed(call: IncomingCallDto) = onFinished(call.channelId, CallLine(outgoing = false, video = call.video, result = CallResult.MISSED))
+  /** A push says that the call [id] no longer rings. It may even come before the push that reports the call. */
+  @Synchronized
+  fun onRingEnded(id: String) {
+    val s = _state.value
+    if (s is CallState.Incoming && s.call.id == id) { watchJob?.cancel(); _state.value = CallState.Idle; missed(s.call) }
+    if (id !in handled) remember(id)
+  }
+
+  private fun missed(call: IncomingCallDto) {
+    onFinished(call.channelId, CallLine(outgoing = false, video = call.video, result = CallResult.MISSED))
+    _missed.tryEmit(call)
+  }
 
   /** Answers the ringing call. */
   @Synchronized

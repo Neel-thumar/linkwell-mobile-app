@@ -16,6 +16,7 @@ import com.linkwell.core.hub.HubException
 import com.linkwell.core.hub.IncomingCallDto
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -40,7 +41,8 @@ private class FakeCallApi : CallApi {
 
   var lastVideo = false
   override suspend fun startCall(channelId: String, video: Boolean): CallDto { log += "start"; lastVideo = video; startError?.let { throw it }; return view() }
-  override suspend fun call(callId: String): CallDto = view("callee")
+  var looks = 0
+  override suspend fun call(callId: String): CallDto { looks++; return view("callee") }
   override suspend fun acceptCall(callId: String): CallDto { log += "accept"; status = "accepted"; return view("callee") }
   override suspend fun endCall(callId: String): CallDto { log += "end"; status = "ended"; return view() }
   override suspend fun callConnected(callId: String): CallDto { log += "connected"; return view() }
@@ -302,5 +304,64 @@ class CallEngineTest {
     val e = engine(FakeCallApi(), FakeLink())
     e.onIncoming(incoming, null)
     assertEquals("Bob", (e.state.value as CallState.Incoming).peerName)
+  }
+
+  // ---- calls reported by a push ----
+
+  @Test fun `the silent start of the hub connection does not end a pushed call`() = runTest {
+    val e = engine(FakeCallApi(), FakeLink())
+    e.onIncoming(incoming, "Mum", pushed = true)
+    e.onIncoming(null); runCurrent()
+    assertTrue(e.state.value is CallState.Incoming)
+    // Once the connection knows the call, its silence counts.
+    e.onIncoming(incoming, "Mum"); e.onIncoming(null)
+    assertEquals(CallState.Idle, e.state.value)
+  }
+
+  @Test fun `one call reported by push and hub rings once and is missed once`() = runTest {
+    val lines = mutableListOf<CallLine>()
+    val e = logged(FakeCallApi(), FakeLink(), lines); val seen = mutableListOf<CallState>()
+    backgroundScope.launch { e.state.collect { seen += it } }; runCurrent()
+    e.onIncoming(incoming, pushed = true); runCurrent(); e.onIncoming(incoming); e.onIncoming(incoming, pushed = true); runCurrent()
+    e.onRingEnded("c1"); runCurrent(); e.onIncoming(null); e.onIncoming(incoming, pushed = true); e.onIncoming(incoming); advanceTimeBy(60_000)
+    assertEquals(listOf(CallState.Idle, CallState.Incoming(incoming), CallState.Idle), seen)
+    assertEquals(listOf(CallLine(false, false, CallResult.MISSED)), lines)
+  }
+
+  @Test fun `a pushed call that is already over stops at once`() = runTest {
+    val api = FakeCallApi().apply { status = "ended"; reason = "missed" }; val e = engine(api, FakeLink())
+    val missed = mutableListOf<String>(); backgroundScope.launch { e.missedCalls.collect { missed += it.id } }; runCurrent()
+    e.onIncoming(incoming, pushed = true); runCurrent()
+    assertEquals(CallState.Idle, e.state.value); assertEquals(1, api.looks); assertEquals(listOf("c1"), missed)
+  }
+
+  @Test fun `an end that overtakes its call keeps the phone quiet`() = runTest {
+    val e = engine(FakeCallApi(), FakeLink())
+    e.onRingEnded("c1"); e.onIncoming(incoming, pushed = true)
+    assertEquals(CallState.Idle, e.state.value)
+  }
+
+  @Test fun `the end of another call changes nothing`() = runTest {
+    val e = engine(FakeCallApi(), FakeLink())
+    e.onIncoming(incoming, pushed = true); e.onRingEnded("other")
+    assertTrue(e.state.value is CallState.Incoming)
+    e.accept(); e.onRingEnded("c1"); runCurrent()
+    assertTrue("an answered call goes on", e.state.value is CallState.Connecting)
+  }
+
+  @Test fun `answering a pushed call that ended meanwhile says so`() = runTest {
+    val api = object : CallApi by FakeCallApi() { override suspend fun acceptCall(callId: String): CallDto = throw HubException.Conflict("ended") }
+    val e = CallEngine(api, { _, _, _ -> FakeLink() }, { emptyList() }, { 90_000 }, backgroundScope, { testScheduler.currentTime })
+    e.onIncoming(incoming, pushed = true); e.accept(); runCurrent()
+    assertEquals(CallState.Ended("ch1", "Bob", CallEnd.MISSED), e.state.value)
+  }
+
+  @Test fun `the caller waits as long as the hub lets a woken phone ring`() = runTest {
+    val api = FakeCallApi(); val e = engine(api, FakeLink())
+    e.start("ch1", "Bob"); runCurrent()
+    advanceTimeBy(44_000); runCurrent()
+    assertEquals(CallState.Outgoing("ch1", "Bob"), e.state.value)
+    api.status = "ended"; api.reason = "missed"; advanceTimeBy(1_000); runCurrent()
+    assertEquals(CallState.Ended("ch1", "Bob", CallEnd.MISSED), e.state.value)
   }
 }
