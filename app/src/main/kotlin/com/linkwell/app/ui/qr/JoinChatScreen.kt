@@ -17,6 +17,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavKey
 import com.linkwell.app.AppContainer
+import com.linkwell.app.ArrivalNote
+import com.linkwell.app.SOME_STAY_LOCKED
 import com.linkwell.app.SignInKey
 import com.linkwell.app.SignUpKey
 import com.linkwell.app.app
@@ -103,7 +105,11 @@ fun JoinChatScreen(link: QrLink.Join, open: (NavKey) -> Unit, back: () -> Unit, 
       val used = code
       // Forgotten here and not in onDone, which does not run when the app lock has taken this screen away meanwhile.
       fun forget() { container.pendingChatCode.compareAndSet(used, null) }
-      try { id = container.joinChat(used).chatId } catch (e: ApprovalNeededException) { forget(); throw e }
+      try {
+        val chat = container.joinChat(used)
+        id = chat.chatId
+        if (chat.stillLocked > 0) ArrivalNote.leave(id, SOME_STAY_LOCKED)
+      } catch (e: ApprovalNeededException) { forget(); throw e }
       forget()
     }
   }

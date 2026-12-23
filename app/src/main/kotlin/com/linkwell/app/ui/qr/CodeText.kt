@@ -31,9 +31,6 @@ internal fun joinedLine(count: Int, newest: String?): String = when {
 
 private fun people(n: Int) = if (n == 1) "1 person" else "$n people"
 
-/** "9:41" */
-internal fun countdown(seconds: Long): String = "%d:%02d".format(java.util.Locale.ROOT, seconds / 60, seconds % 60)
-
 /** The hub answers 400 to an invite that is used up, expired or wrong. */
 internal fun isUsed(e: Throwable) = e is HubException.BadRequest || e is HubException.NotFound || e is HubException.Gone
 

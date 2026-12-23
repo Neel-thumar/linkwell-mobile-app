@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -67,6 +66,8 @@ import com.linkwell.core.chat.Content
 import com.linkwell.core.chat.SendState
 import com.linkwell.core.control.Control
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 
@@ -78,6 +79,8 @@ class MessageEvents(
   val actions: (ChatMessage) -> Unit = {},
   /** Tap on a photo, voice message or file: open, play, download, try again. */
   val file: (ChatMessage, Attachment) -> Unit = { _, _ -> },
+  val uploads: StateFlow<Map<String, Float>> = MutableStateFlow(emptyMap()),
+  val cancelUpload: (ChatMessage) -> Unit = {},
   val reply: (ChatMessage) -> Unit = {},
   val quote: (Quote) -> Unit = {},
   val react: (ChatMessage, String) -> Unit = { _, _ -> },
@@ -128,7 +131,7 @@ fun MessageRow(
         Spacer(Modifier.width(6.dp))
       }
       Column(Modifier.weight(1f, fill = false), horizontalAlignment = if (m.mine) Alignment.End else Alignment.Start) {
-        MessageBubble(item, group, events, attachment, quote, statusOf(m, read), starred, highlight)
+        MessageBubble(item, group, events, attachment, quote, statusOf(m, read), starred, highlight, stopping = busy != null)
         if (reactions != null && !m.deleted) ReactionStrip(reactions.list) { r: ReactionCount -> events.react(m, r.emoji) }
         noteOf(m, busy, hint)?.let { (text, danger) -> BubbleNote(text, danger) }
       }
@@ -138,7 +141,7 @@ fun MessageRow(
 
 @Composable
 private fun MessageBubble(
-  item: ChatItem.Msg, group: Boolean, events: MessageEvents, attachment: Attachment?, quote: Quote?, status: MessageStatus?, starred: Boolean, highlight: String?,
+  item: ChatItem.Msg, group: Boolean, events: MessageEvents, attachment: Attachment?, quote: Quote?, status: MessageStatus?, starred: Boolean, highlight: String?, stopping: Boolean,
 ) {
   val m = item.m
   val file = attachment?.takeIf { !m.deleted }
@@ -153,7 +156,7 @@ private fun MessageBubble(
     m.mine, Modifier.longPress(holds) { events.actions(m) }, item.first, item.last, flush = file != null,
     onClick = if (holds) ({ events.tap(m) }) else null,
   ) {
-    if (file != null) FileBody(m, file, above, highlight, meta) { events.file(m, file) }
+    if (file != null) FileBody(m, file, rememberSending(m, events.uploads, stopping, events.cancelUpload), above, highlight, meta) { events.file(m, file) }
     else WordsBody(m, highlight, above, meta)
   }
 }
@@ -169,15 +172,15 @@ private fun WordsBody(m: ChatMessage, highlight: String?, above: (@Composable ()
 }
 
 @Composable
-private fun ColumnScope.FileBody(m: ChatMessage, a: Attachment, above: (@Composable () -> Unit)?, highlight: String?, meta: @Composable () -> Unit, onTap: () -> Unit) {
+private fun ColumnScope.FileBody(m: ChatMessage, a: Attachment, sending: Sending?, above: (@Composable () -> Unit)?, highlight: String?, meta: @Composable () -> Unit, onTap: () -> Unit) {
   val beside = Modifier.padding(horizontal = 9.dp)
   above?.let { Column(beside.padding(top = 5.dp)) { it() } }
   // One width for the file and the words under it.
   val wide = Modifier.width(if (a.isImage) photoWidth(a) else 264.dp)
   when {
-    a.isImage -> PhotoContent(a, if (m.mine) "Your photo" else "Photo from ${m.senderName}", m.queued, onTap)
-    a.isAudio -> Box(wide.padding(start = 6.dp, end = 9.dp, top = 4.dp)) { VoiceContent(a, m.mine, m.queued, onTap) }
-    else -> Box(wide) { FileContent(a, m.mine, m.queued, onTap) }
+    a.isImage -> PhotoContent(a, if (m.mine) "Your photo" else "Photo from ${m.senderName}", sending, onTap)
+    a.isAudio -> Box(wide.padding(start = 6.dp, end = 9.dp, top = 4.dp)) { VoiceContent(a, m.mine, sending, onTap) }
+    else -> Box(wide) { FileContent(a, m.mine, sending, onTap) }
   }
   val caption = m.body?.takeIf { it.isNotBlank() }
   if (caption != null) Box(wide.then(beside).padding(top = 6.dp, bottom = 3.dp)) { BubbleText(linked(caption, highlight, m.mine), m.mine, Modifier.fillMaxWidth(), meta = meta) }

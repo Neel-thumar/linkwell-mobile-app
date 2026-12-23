@@ -18,9 +18,7 @@ import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.linkwell.app.data.ThemeMode
-import com.linkwell.app.ui.calls.CallOverlay
 import com.linkwell.app.ui.intro.IntroGate
-import com.linkwell.app.ui.lock.LockGate
 import com.linkwell.app.ui.share.ChatShortcuts
 import com.linkwell.app.ui.theme.LinkWellTheme
 import com.linkwell.core.agent.AgentLinks
@@ -40,7 +38,7 @@ class MainActivity : ComponentActivity() {
       val dark = when (theme) { ThemeMode.SYSTEM -> isSystemInDarkTheme(); ThemeMode.LIGHT -> false; ThemeMode.DARK -> true }
       LinkWellTheme(darkTheme = dark) {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-          IntroGate { LockGate { AppNavigation(); CallOverlay() } }
+          IntroGate { AppContent() }
         }
       }
     }

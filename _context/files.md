@@ -2,10 +2,11 @@
 > Context note. Follows the Context Notes Protocol: read `AGENTS.md` in the project root before editing this file or the code it describes.
 
 Summary: Files travel end-to-end encrypted through the hub's temporary relay (feature `blobs`): the phone encrypts each file with its own key, uploads it straight to object storage by a signed link, and the chat message carries where it is and the key. The hub deletes the file once every recipient device has fetched it (or after `blobTtlDays`, 14). The phone keeps the decrypted copy.
-Verified: 2026-12-20
+Verified: 2026-12-23
 
 ## How it works
 1. Send ([ChatEngine.sendFile](../core/src/main/kotlin/com/linkwell/core/chat/ChatEngine.kt)): save the original via [MediaStore](../core/src/main/kotlin/com/linkwell/core/chat/Attachment.kt) → message SENDING + attachment UPLOADING → [FileCrypto.encrypt](../core/src/main/kotlin/com/linkwell/core/crypto/FileCrypto.kt) (AES-256-GCM, fresh key, iv+ct+tag) → `POST /channels/{id}/blobs {size}` → PUT bytes to `upload.url` with exactly `upload.headers` ([FileTransfer](../core/src/main/kotlin/com/linkwell/core/hub/HubApi.kt), no auth) → `POST /blobs/{id}/complete` → publish a `file` envelope (`f` = blobId, key, sha (of the ENCRYPTED bytes), mime, size, name, w, h, dur, thumb; `b` = caption). The upload happens outside the chat lock; only the publish holds it.
+   - `ChatEngine.uploads` tells how far it is; `cancelUpload` stops it before the message is announced and removes message and file. The hub sweeps an unfinished upload by itself; one that was finished but never announced goes at its expiry.
 2. Receive ([MessageApplier](../core/src/main/kotlin/com/linkwell/core/chat/MessageApplier.kt)): a `file` envelope becomes a MEDIA message + an Attachment in state REMOTE (thumb shown at once).
 3. Download (`downloadAttachment`): `GET /blobs/{id}` → GET the signed url → check sha256 → decrypt → save → READY (file key dropped) → `POST /blobs/{id}/ack`. 410/404 → EXPIRED ("ask them to resend"), 409 → still REMOTE, other errors → FAILED (tap retries).
 4. Auto-download: after a sync brings messages, `fetchPending` downloads photos and voice up to 16 MB when Settings "Download photos and voice automatically" is on ([AppContainer.autoFetch](../app/src/main/kotlin/com/linkwell/app/AppContainer.kt)); other files wait for a tap. On every start ForegroundSync runs `ChatEngine.recover` (DOWNLOADING→REMOTE, UPLOADING→FAILED, or still queued when it never left) and fetches pending files.

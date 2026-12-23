@@ -1,8 +1,5 @@
 package com.linkwell.app.ui.chat
 
-import android.content.ClipData
-import android.content.ClipDescription
-import android.os.PersistableBundle
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -25,7 +22,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.painter.Painter
-import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -33,12 +29,14 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavKey
+import com.linkwell.app.SOME_STAY_LOCKED
 import com.linkwell.app.ChatCodeKey
 import com.linkwell.app.Session
 import com.linkwell.app.app
 import com.linkwell.app.data.db.toModel
 import com.linkwell.app.sync.Connection
 import com.linkwell.app.ui.auth.rememberAccountGate
+import com.linkwell.app.ui.common.clipOf
 import com.linkwell.app.ui.common.rememberRunner
 import com.linkwell.app.ui.components.ButtonKind
 import com.linkwell.app.ui.components.ButtonStack
@@ -162,9 +160,7 @@ fun ChatPrivacyScreen(chatId: String, enterKey: Boolean, open: (NavKey) -> Unit,
     copy = {
       keys?.firstOrNull()?.let { key ->
         scope.launch {
-          val clip = ClipData.newPlainText("Chat key", key.encoded)
-          clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
-          clipboard.setClipEntry(ClipEntry(clip))
+          clipboard.setClipEntry(clipOf("Chat key", key.encoded, secret = true))
           snackbar.showSnackbar("Key copied. Clear your clipboard after use.")
         }
       }
@@ -178,7 +174,7 @@ fun ChatPrivacyScreen(chatId: String, enterKey: Boolean, open: (NavKey) -> Unit,
   ) { text ->
     val key = Enc1Key.parse(text) ?: return@InputDialog
     var left = 0
-    runner.run(tag = "save", onDone = { snackbar.showSnackbar(if (left > 0) "Key saved. Some older messages can't be opened on this phone." else "Key saved") }) { left = session.engine.changeKey(chatId, key) }
+    runner.run(tag = "save", onDone = { snackbar.showSnackbar(if (left > 0) "Key saved. $SOME_STAY_LOCKED" else "Key saved") }) { left = session.engine.changeKey(chatId, key) }
   }
   if (confirmNew) ConfirmDialog("Make a new chat key?", "Others can't open new messages until they scan the new code.", "Make new key", { confirmNew = false }) {
     runner.run(
@@ -202,7 +198,7 @@ internal fun ChatPrivacyContent(s: ChatPrivacyState, snackbar: SnackbarHostState
       s.match == KeyMatch.NewerElsewhere -> Notice(
         "Ask someone in this chat to open it, tap the name, then Show code.", title = "The code of this chat changed", icon = LwIcons.Warning, action = "Scan the new code", onAction = on.scan,
       )
-      s.someLocked -> Notice("Some older messages can't be opened on this phone.")
+      s.someLocked -> Notice(SOME_STAY_LOCKED)
     }
   } else {
     PageIntro("This phone can't open this chat yet", "Ask someone in this chat to open it, tap the name, then Show code. Scan that code here.")

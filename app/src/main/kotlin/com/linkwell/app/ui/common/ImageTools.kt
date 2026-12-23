@@ -48,7 +48,7 @@ object ImageSizes {
   const val FULL = 2400
 }
 
-/** Picture helpers for profile photos and (later) photo messages. Android-only, so not in core. */
+/** Picture helpers for profile photos and photo messages. Android-only, so not in core. */
 object ImageTools {
 
   /** Reads [uri] scaled so its longest side is at most [maxSide] (rotation from the file is applied). */

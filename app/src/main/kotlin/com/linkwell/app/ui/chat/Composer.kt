@@ -15,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.testTag
+import com.linkwell.app.ui.common.clock
 import com.linkwell.app.ui.components.ComposerArea
 import com.linkwell.app.ui.components.ComposerButton
 import com.linkwell.app.ui.components.ComposerContext
@@ -85,7 +86,7 @@ internal fun Composer(
 internal fun VoiceComposer(running: Boolean, elapsedMs: () -> Long, onDelete: () -> Unit, onSend: () -> Unit) {
   var ms by remember { mutableLongStateOf(elapsedMs()) }
   LaunchedEffect(running) { do { ms = elapsedMs(); delay(200) } while (running) }
-  RecordingBar(clock(ms), onDelete, onSend)
+  RecordingBar(clock(ms), running, onDelete, onSend)
 }
 
 @Composable

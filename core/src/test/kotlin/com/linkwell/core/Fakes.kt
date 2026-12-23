@@ -102,6 +102,7 @@ class FakeKeys : ChatKeys {
     map[chatId] = key
   }
   override suspend fun all() = map.toMap()
+  override suspend fun remove(chatId: String) { map.remove(chatId); older.remove(chatId); pending.remove(chatId) }
   val pending = mutableMapOf<String, String>()
   override suspend fun pendingKeyId(chatId: String) = pending[chatId]
   override suspend fun setPendingKeyId(chatId: String, keyId: String?) { if (keyId == null) pending.remove(chatId) else pending[chatId] = keyId }
@@ -142,10 +143,19 @@ class FakeHub {
   /** Runs while a message list is on its way back to the phone. */
   var onRead: (suspend () -> Unit)? = null
 
+  /** Runs in the middle of an upload, with its size and the way to report progress. */
+  var onUpload: (suspend (Int, (Long) -> Unit) -> Unit)? = null
+  /** Runs before a message is stored. */
+  var onPublish: (suspend () -> Unit)? = null
+
   val transfer = object : FileTransfer {
     override suspend fun upload(url: String, headers: Map<String, String>, bytes: ByteArray) {
       if (failUploads > 0) { failUploads--; throw HubException.Network(java.io.IOException("upload lost")) }
       objects[url] = bytes
+    }
+    override suspend fun upload(url: String, headers: Map<String, String>, bytes: ByteArray, onProgress: (Long) -> Unit) {
+      onUpload?.invoke(bytes.size, onProgress)
+      upload(url, headers, bytes)
     }
     override suspend fun download(url: String): ByteArray = objects[url] ?: throw HubException.NotFound("no object")
   }
@@ -181,6 +191,7 @@ class FakeHub {
       return MessageListResponse(page, nextCursor = if (older.size > limit) page.last().cursor else null, devices = devices)
     }
     override suspend fun publish(channelId: String, payload: JsonElement, replyTo: String?): MessageDto {
+      onPublish?.invoke()
       val error = publishErrors.removeFirstOrNull()
       if (error != null && !storedAnyway) throw error
       published++

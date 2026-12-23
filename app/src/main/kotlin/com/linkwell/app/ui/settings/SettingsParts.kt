@@ -1,8 +1,5 @@
 package com.linkwell.app.ui.settings
 
-import android.content.ClipData
-import android.content.ClipDescription
-import android.os.PersistableBundle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
@@ -14,7 +11,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
-import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.unit.dp
 import com.linkwell.app.ui.theme.Sizes
 import com.linkwell.app.ui.theme.Space
@@ -28,10 +24,3 @@ internal fun ResultLine(text: String, icon: Painter?, color: Color, modifier: Mo
     icon?.let { Icon(it, null, Modifier.padding(top = 1.dp).size(Sizes.iconSmall), tint = color) }
     Text(text, style = MaterialTheme.typography.bodyMedium, color = color, modifier = Modifier.weight(1f, fill = false))
   }
-
-/** For keys and codes: Android then hides the text in its clipboard preview. */
-internal fun sensitiveClip(label: String, value: String): ClipEntry {
-  val clip = ClipData.newPlainText(label, value)
-  clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
-  return ClipEntry(clip)
-}

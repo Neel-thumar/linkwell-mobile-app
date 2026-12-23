@@ -4,6 +4,10 @@ import android.content.Context
 import android.os.Build
 import androidx.room.withTransaction
 import com.linkwell.app.data.IdentityRepository
+import com.linkwell.app.data.Owner
+import com.linkwell.app.data.PhoneHasChatsException
+import com.linkwell.app.data.UnreadableSignIn
+import com.linkwell.app.data.known
 import com.linkwell.app.data.SecureChatKeys
 import com.linkwell.app.data.SecureStore
 import com.linkwell.app.data.db.AppDatabase
@@ -15,6 +19,8 @@ import com.linkwell.core.account.ChatCode
 import com.linkwell.core.account.ChatRole
 import com.linkwell.core.account.Identity
 import com.linkwell.core.account.InviteStore
+import com.linkwell.core.account.DifferentAccountException
+import com.linkwell.core.account.LeftoverStore
 import com.linkwell.core.chat.Chat
 import com.linkwell.core.chat.ChatEngine
 import com.linkwell.core.chat.ChatKeys
@@ -31,17 +37,22 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -61,6 +72,7 @@ class Session(
   onAccountSignedOut: () -> Unit,
   peerLinks: com.linkwell.core.calls.PeerLinkFactory,
   invites: InviteStore,
+  leftovers: LeftoverStore,
   online: () -> Boolean,
 ) {
   @Volatile var identity: Identity = identity
@@ -69,7 +81,7 @@ class Session(
     internal set
   val hub = OkHttpHub(identity.server, deviceToken = { this.identity.token }, appToken = { this.identity.appToken })
   val engine = ChatEngine(hub, store, keys, { Me(this.identity.deviceId, this.identity.username) }, { this.caps }, media, hub, autoFetch, online = online)
-  val flows = AccountFlows(hub, { this.identity }, keys, { this.caps }, onAccountSignedOut, invites)
+  val flows = AccountFlows(hub, { this.identity }, keys, { this.caps }, onAccountSignedOut, invites, leftovers = leftovers)
   /** Voice calls (hub feature `calls`); idle unless the user calls or a call rings. */
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
   val calls = com.linkwell.core.calls.CallEngine(
@@ -108,6 +120,9 @@ class AppContainer(context: Context) {
   /** Does the phone have a network? Runs with ForegroundSync. */
   val network = com.linkwell.app.data.NetworkMonitor(context)
   private val invites = com.linkwell.app.data.SecureInvites(secure)
+  /** Whose data is on this phone, readable without the key store. */
+  private val owner = com.linkwell.app.data.PhoneOwner(context.getSharedPreferences("owner", Context.MODE_PRIVATE))
+  private val leftovers = com.linkwell.app.data.SavedLeftovers(context.getSharedPreferences("leftovers", Context.MODE_PRIVATE))
   private val hubs = com.linkwell.app.data.HubMemory(context.getSharedPreferences("hubs", Context.MODE_PRIVATE))
   private val archive = com.linkwell.app.data.ChatArchive(db.chats())
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -140,8 +155,27 @@ class AppContainer(context: Context) {
 
   // Reading the identity (Keystore) and building the HTTP client (TLS) take tens of milliseconds: started
   // here on another thread while Android builds the first screen. Everything above must be ready by now.
-  private val restored = CompletableFuture.supplyAsync { identities.load()?.let { buildSession(it, lastKnown(it.server)) } }
-  private val _session by lazy { MutableStateFlow(restored.join()) }
+  private val restored: CompletableFuture<Pair<Session?, Owner?>> = CompletableFuture.supplyAsync {
+    // A sign-out that was cut off is finished first.
+    if (owner.erasing) runCatching { runBlocking { eraseStores() } }
+    val id = if (owner.erasing) null else identities.load()
+    if (id != null) owner.note(id)
+    // Still erasing (it failed): nobody's data any more; the next start or sign-in goes on with it.
+    val left = if (id != null || owner.erasing) null else runBlocking { owner.unreadable(identities.exists, db.chats().anyChat(), db.chats().myDeviceId()) }
+    if (left != null && identities.exists) lookAgain()
+    id?.let { buildSession(it, lastKnown(it.server)) } to left
+  }
+  private val _session: MutableStateFlow<Session?> by lazy { MutableStateFlow(restored.join().first) }
+  private val unread: MutableStateFlow<Owner?> by lazy { MutableStateFlow(restored.join().second) }
+  /**
+   * Not null while signed out ([session] null) although chats are here: the sign-in cannot be read right now.
+   * Show that page instead of the sign-in page. It ends by itself when the sign-in can be read again, with
+   * [signInAgain] (same account, everything stays), or with [signOut] (erases this phone).
+   */
+  val unreadableSignIn: StateFlow<UnreadableSignIn?> by lazy {
+    unread.map(::unreadable).stateIn(scope, SharingStarted.Eagerly, unreadable(unread.value))
+  }
+  private fun unreadable(o: Owner?) = o?.let { UnreadableSignIn(it.username, it.server, it.known) }
   /** The first read may wait for the end of loading. */
   val session: StateFlow<Session?> by lazy { _session.asStateFlow() }
 
@@ -159,14 +193,16 @@ class AppContainer(context: Context) {
 
   private fun buildSession(id: Identity, caps: HubCapabilities) =
     Session(id, caps, store, keys, media, ::autoFetch, onAccountSignedOut = { signedOutByHub.value = true }, peerLinks = peerLinks,
-      invites = invites, online = { network.online.value })
+      invites = invites, leftovers = leftovers, online = { network.online.value })
 
   /** Received photos and voice notes download at once (when allowed); other files wait for a tap. */
   private fun autoFetch(a: com.linkwell.core.chat.Attachment): Boolean =
     prefs.autoDownload.value && (a.isImage || a.isAudio) && a.size <= 16L * 1024 * 1024
 
-  suspend fun signIn(server: String, username: String, password: String) = start(server) { hub, caps ->
-    AccountFlows.signIn(hub, server, username.trim(), password, defaultDeviceName, caps)
+  /** While this phone holds chats of an [unreadableSignIn], this is [signInAgain]: never a new device on top of them. */
+  suspend fun signIn(server: String, username: String, password: String) {
+    if (unread.value != null) return signInAgain(password, username, server)
+    start(server) { hub, caps -> AccountFlows.signIn(hub, server, username.trim(), password, defaultDeviceName, caps) }
   }
 
   suspend fun signUp(server: String, invite: String, username: String, password: String) = start(server) { hub, caps ->
@@ -174,6 +210,7 @@ class AppContainer(context: Context) {
   }
 
   suspend fun pair(link: QrLink.Pair, fallbackServer: String) {
+    if (unread.value != null) throw PhoneHasChatsException() // before the code is used up
     val server = normalize(link.server ?: fallbackServer)
     val publicHub = OkHttpHub(server, deviceToken = { null })
     val caps = fetchCapabilities(publicHub, server) ?: lastKnown(server)
@@ -182,6 +219,7 @@ class AppContainer(context: Context) {
   }
 
   private suspend fun start(server: String, block: suspend (OkHttpHub, HubCapabilities) -> Identity) {
+    if (unread.value != null) throw PhoneHasChatsException()
     val s = normalize(server)
     val hub = OkHttpHub(s, deviceToken = { null })
     // Unknown (offline, odd error): old flow. A later refreshHub upgrades it to an app token.
@@ -192,10 +230,18 @@ class AppContainer(context: Context) {
   private suspend fun finish(id: Identity, caps: HubCapabilities) = withContext(Dispatchers.IO) {
     // Not while an earlier session is still being wiped.
     renewing.withLock {
-      identities.save(id)
-      signedOutByHub.value = false
-      _session.value = buildSession(id, caps)
+      if (owner.erasing) eraseStores()
+      open(id, caps)
     }
+  }
+
+  /** Call with [renewing]. */
+  private fun open(id: Identity, caps: HubCapabilities) {
+    identities.save(id)
+    owner.note(id)
+    signedOutByHub.value = false
+    _session.value = buildSession(id, caps)
+    unread.value = null
   }
 
   /**
@@ -213,6 +259,7 @@ class AppContainer(context: Context) {
 
   private suspend fun learned(s: Session, caps: HubCapabilities) {
     s.caps = caps
+    scope.launch { runCatching { s.flows.tidy() } }
     val before = s.identity
     try {
       s.flows.upgradeToAppToken()?.let { upgraded ->
@@ -238,8 +285,50 @@ class AppContainer(context: Context) {
    * New credentials for this phone after the hub signed it out. Same account only; the device id stays,
    * so nothing stored here changes. Throws [HubException.Unauthorized] (wrong password) or
    * DifferentAccountException; then everything is as before. See _context/redesign-core-api.md.
+   *
+   * Also the way out of an [unreadableSignIn], where [username] is needed if this phone does not know it, and
+   * [server] likewise (else the usual one is asked).
    */
-  suspend fun signInAgain(password: String, username: String? = null) = renew(password, username, newToken = true)
+  suspend fun signInAgain(password: String, username: String? = null, server: String? = null) =
+    if (session.value == null && unread.value != null) reclaim(password, username, server) else renew(password, username, newToken = true)
+
+  /** Signs the owner of the chats on this phone in again, without their old sign-in: the hub proves that the device is theirs. */
+  private suspend fun reclaim(password: String, username: String?, server: String?) = withContext(Dispatchers.IO) {
+    renewing.withLock {
+      val o = unread.value ?: return@withLock // it could be read after all
+      if (!o.known) throw PhoneHasChatsException()
+      val at = normalize(server ?: o.server ?: BuildConfig.DEFAULT_HUB_URL)
+      // Another server cannot have made these chats.
+      if (o.server != null && !normalize(o.server).equals(at, ignoreCase = true)) throw DifferentAccountException()
+      val name = username?.trim()?.ifEmpty { null } ?: requireNotNull(o.username) { "Enter your username" }
+      val old = Identity(at, o.deviceId, o.deviceName.ifEmpty { defaultDeviceName }, token = "", username = name, password = null)
+      val hub = OkHttpHub(at, deviceToken = { null })
+      val caps = capabilities(hub, at)
+      val fresh = AccountFlows.signInAgain(hub, old, null, password, caps, newToken = true) { token -> OkHttpHub(at, deviceToken = { token }) }
+      withContext(NonCancellable) {
+        try { open(fresh, caps) } catch (e: Exception) { runCatching { hub.logout() }; throw e }
+      }
+    }
+  }
+
+  /** Tries to read the stored sign-in once more. True when the phone is signed in now. */
+  suspend fun readSignInAgain(): Boolean = withContext(Dispatchers.IO) {
+    renewing.withLock {
+      if (_session.value == null && unread.value != null) identities.load()?.let { id ->
+        owner.note(id)
+        _session.value = buildSession(id, lastKnown(id.server))
+        unread.value = null
+      }
+      _session.value != null
+    }
+  }
+
+  private fun lookAgain(): Job = scope.launch {
+    for (seconds in listOf(2L, 5L, 10L, 20L, 30L, 60L)) {
+      delay(seconds * 1000)
+      if (unread.value == null || runCatching { readSignInAgain() }.getOrDefault(false)) return@launch
+    }
+  }
 
   /** Gives a phone that was added by QR access to its account, so it can start chats. Keeps everything. */
   suspend fun addPassword(password: String, username: String? = null) {
@@ -446,8 +535,16 @@ class AppContainer(context: Context) {
     openChatId.value = null
     pendingShare.value = null
     pendingOpenChat.value = null
+    eraseStores()
+    unread.value = null
+  }
+
+  /** Everything stored that belongs to the signed-in person. May run again after it was cut off. */
+  private suspend fun eraseStores() {
+    owner.startErasing()
     prefs.setMyAvatarVersion(null)
     avatars.clear()
+    leftovers.clear()
     secure.clear()
     keys.forget()
     db.clearAllTables()
@@ -456,6 +553,7 @@ class AppContainer(context: Context) {
     if (com.linkwell.app.data.WallpaperFiles.isPicture(prefs.defaultWallpaper.value)) prefs.setDefaultWallpaper(null)
     wallpapers.deleteAll()
     com.linkwell.app.ui.share.ChatShortcuts.clear(appContext)
+    owner.clear() // last: until then the next start goes on erasing
   }
 
   /** Deletes one chat's history on this phone only (the hub copy is untouched; it is not fetched again). */

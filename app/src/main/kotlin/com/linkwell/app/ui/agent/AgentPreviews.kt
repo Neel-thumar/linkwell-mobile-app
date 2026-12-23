@@ -9,6 +9,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.linkwell.app.data.db.AgentRoomRow
 import com.linkwell.app.ui.components.SheetBody
+import com.linkwell.app.ui.qr.USED_CODE
 import com.linkwell.app.ui.theme.LinkWellTheme
 import com.linkwell.core.agent.AgentMessage
 import com.linkwell.core.agent.AgentPreview
@@ -40,7 +41,7 @@ private val room = AgentRoom("1", "", "b", "a", "Plan the Goa trip", "Claude", t
 private val talk = listOf(
   AgentMessage("1", "1", "1", 1, true, "I need a train to Goa on Saturday, before eight", at(-9)),
   AgentMessage("2", "1", "2", 2, false, "Let me look.", at(-8)),
-  AgentMessage("3", "1", "3", 3, false, "Three trains leave before eight:\n1. 05:10 Mandovi\n2. 06:25 Tejas\n3. 07:10 Jan Shatabdi\nTimes from https://example.org/trains", at(-8)),
+  AgentMessage("3", "1", "3", 3, false, "Three trains leave **before eight**:\n- 05:10 Mandovi\n- 06:25 Tejas, the fastest one, with breakfast\n- 07:10 Jan Shatabdi\n```\nPNR  CLASS  PRICE\n```\nTimes from [the timetable](https://example.org/trains)", at(-8)),
   AgentMessage("4", "1", "4", 4, true, "The third one, please", at(-3)),
   AgentMessage("5", "1", null, null, true, "Two seats by the window", at(-2), AgentSendState.FAILED),
 )
@@ -62,7 +63,7 @@ private val waiting = room.copy(peerName = null, peerJoined = false, status = "w
 private val preview = AgentPreview("b", "a", AgentRoomDto("open", "Plan the Goa trip", at(-5), at(1400), slots = listOf(AgentSlotDto("a", name = "Claude", claimed = true))))
 @Preview(widthDp = 360, heightDp = 760) @Composable fun AiJoinLight() = LinkWellTheme(false, true) { Join { preview = com.linkwell.app.ui.agent.preview } }
 @Preview(widthDp = 360, heightDp = 1200, fontScale = 2f) @Composable fun AiJoinBig() = LinkWellTheme(false, true) { Join { preview = com.linkwell.app.ui.agent.preview } }
-@Preview(widthDp = 360, heightDp = 500) @Composable fun AiJoinUsed() = LinkWellTheme(true, true) { Join { stop = USED_LINK } }
+@Preview(widthDp = 360, heightDp = 500) @Composable fun AiJoinUsed() = LinkWellTheme(true, true) { Join { stop = USED_CODE } }
 
 @Composable private fun InSheet(title: String, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) =
   Box(Modifier.background(LinkWellTheme.colors.raised).padding(top = 24.dp)) { SheetBody(title, content) }

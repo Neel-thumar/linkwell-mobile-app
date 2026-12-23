@@ -39,8 +39,10 @@ import com.linkwell.app.ui.theme.Space
 /** Where a photo, voice message or file is on its way. */
 sealed interface Transfer {
   data object Ready : Transfer
-  /** [progress] null when unknown. [cancel] null when it cannot be stopped. */
+  /** [progress] 0..1, null when unknown. */
   data class Moving(val progress: Float? = null, val sending: Boolean = false) : Transfer
+  /** Will be sent later: nothing moves, but it can be taken back. */
+  data object Waiting : Transfer
   /** On the server; [size] as text ("2.4 MB"). */
   data class ToDownload(val size: String) : Transfer
   data object Failed : Transfer
@@ -61,6 +63,7 @@ fun MediaFrame(
     when (transfer) {
       Transfer.Ready -> Unit
       is Transfer.Moving -> ProgressDisc(transfer.progress, onCancel)
+      Transfer.Waiting -> if (onCancel != null) ProgressDisc(0f, onCancel)
       is Transfer.ToDownload -> MediaTag(LwIcons.Download, transfer.size)
       Transfer.Failed -> MediaTag(LwIcons.Refresh, "Try again")
       Transfer.Expired -> MediaTag(LwIcons.Block, "No longer available")
@@ -79,12 +82,12 @@ fun MediaTag(icon: Painter, text: String, modifier: Modifier = Modifier) = Row(
 
 @Composable
 private fun ProgressDisc(progress: Float?, onCancel: (() -> Unit)?) = Box(
-  Modifier.size(Space.target).clip(Corners.round).background(CallColors.scrim).then(if (onCancel != null) Modifier.clickable(onClickLabel = "Cancel", onClick = onCancel) else Modifier),
+  Modifier.size(Space.target).clip(Corners.round).background(CallColors.scrim).then(if (onCancel != null) Modifier.clickable(role = Role.Button, onClick = onCancel) else Modifier),
   contentAlignment = Alignment.Center,
 ) {
   if (progress != null) CircularProgressIndicator({ progress }, Modifier.size(36.dp), color = Color.White, trackColor = Color.White.copy(alpha = 0.3f), strokeWidth = 3.dp)
   else Spinner(36.dp, Color.White)
-  if (onCancel != null) Icon(LwIcons.Close, "Cancel", Modifier.size(18.dp), tint = Color.White)
+  if (onCancel != null) Icon(LwIcons.Close, "Stop sending", Modifier.size(18.dp), tint = Color.White)
 }
 
 /** Colours inside a bubble. */
@@ -97,15 +100,16 @@ private fun inset(mine: Boolean): Inset = LinkWellTheme.colors.let { if (mine) I
 @Composable
 private fun TransferButton(transfer: Transfer, ready: Painter, readyLabel: String, tone: Inset, onClick: () -> Unit, onCancel: (() -> Unit)?) {
   val moving = transfer as? Transfer.Moving
-  val tap = if (moving != null) onCancel else if (transfer == Transfer.Expired) null else onClick
+  val tap = if (moving != null || (transfer == Transfer.Waiting && onCancel != null)) onCancel else if (transfer == Transfer.Expired) null else onClick
   Box(Modifier.size(44.dp).clip(Corners.round).background(tone.ink).then(if (tap != null) Modifier.clickable(role = Role.Button, onClick = tap) else Modifier), contentAlignment = Alignment.Center) {
     val on = tone.fill
     when (transfer) {
       Transfer.Ready -> Icon(ready, readyLabel, Modifier.size(Sizes.icon), tint = on)
       is Transfer.Moving -> {
         transfer.progress?.let { CircularProgressIndicator({ it }, Modifier.size(34.dp), color = on, trackColor = on.copy(alpha = 0.3f), strokeWidth = 2.5.dp) } ?: Spinner(34.dp, on)
-        if (onCancel != null) Icon(LwIcons.Close, "Cancel", Modifier.size(Sizes.iconTiny), tint = on)
+        if (onCancel != null) Icon(LwIcons.Close, "Stop sending", Modifier.size(Sizes.iconTiny), tint = on)
       }
+      Transfer.Waiting -> if (onCancel != null) Icon(LwIcons.Close, "Stop sending", Modifier.size(Sizes.icon), tint = on) else Icon(ready, readyLabel, Modifier.size(Sizes.icon), tint = on)
       is Transfer.ToDownload -> Icon(LwIcons.Download, "Download", Modifier.size(Sizes.icon), tint = on)
       Transfer.Failed -> Icon(LwIcons.Refresh, "Try again", Modifier.size(Sizes.icon), tint = on)
       Transfer.Expired -> Icon(LwIcons.Block, "No longer available", Modifier.size(Sizes.icon), tint = on)
@@ -113,7 +117,10 @@ private fun TransferButton(transfer: Transfer, ready: Painter, readyLabel: Strin
   }
 }
 
-/** A voice message in a bubble. [progress] 0..1 of what was heard; [time] is the length, or the position while playing. */
+/**
+ * A voice message in a bubble. [progress] 0..1 of what was heard; [time] is the length, or the position while playing.
+ * My own can be heard while it is sent, so [onCancel] then has a button of its own at the end.
+ */
 @Composable
 fun VoiceBar(mine: Boolean, transfer: Transfer, playing: Boolean, progress: Float, time: String, onTap: () -> Unit, modifier: Modifier = Modifier, onCancel: (() -> Unit)? = null) {
   val tone = inset(mine)
@@ -123,6 +130,7 @@ fun VoiceBar(mine: Boolean, transfer: Transfer, playing: Boolean, progress: Floa
       LinearProgressIndicator({ progress.coerceIn(0f, 1f) }, Modifier.fillMaxWidth().height(6.dp).clip(Corners.round), color = tone.ink, trackColor = tone.fill, drawStopIndicator = {})
       Text(if (transfer == Transfer.Expired) "No longer available" else time, style = MaterialTheme.typography.labelMedium, color = tone.soft)
     }
+    if (transfer == Transfer.Ready && onCancel != null) LwIconButton(LwIcons.Close, "Stop sending", onCancel, tint = tone.soft)
   }
 }
 

@@ -43,6 +43,7 @@ import com.linkwell.app.ui.common.AppScope
 import com.linkwell.app.ui.common.ImageSizes
 import com.linkwell.app.ui.common.ImageTools
 import com.linkwell.app.ui.common.plural
+import com.linkwell.app.ui.common.sizeText
 import com.linkwell.app.ui.components.FileTile
 import com.linkwell.app.ui.components.LwButton
 import com.linkwell.app.ui.components.LwField
@@ -94,7 +95,7 @@ internal class SendPreviewModel(private val app: LinkWellApp, private val sessio
     if (!content.photos) viewModelScope.launch {
       runCatching { withContext(Dispatchers.IO) { FileActions.describe(app, content.uris.first()) } }
         .onSuccess { (name, size) ->
-          file = PickedFile(name, listOfNotNull(fileKind(name), size?.let { FileActions.sizeText(app, it) }).joinToString(" · "))
+          file = PickedFile(name, listOfNotNull(fileKind(name), size?.let { sizeText(app, it) }).joinToString(" · "))
           if (size != null && size > limit) error = tooBig(limit / (1024 * 1024))
         }.onFailure { error = CANT_READ_FILE }
     }

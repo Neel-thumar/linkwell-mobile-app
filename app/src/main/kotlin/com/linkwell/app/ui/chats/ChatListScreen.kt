@@ -44,7 +44,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -166,7 +165,7 @@ fun ChatListScreen(open: (NavKey) -> Unit, archived: Boolean = false, back: () -
     if (starting) NewChatSheet(
       NewChatActions(
         showCode = showCode, scan = scan, group = { withAccount { open(NewGroupKey) } }, aiAgent = { open(AgentRoomsKey) },
-        computer = { withAccount { open(ComputerSetupKey) } },
+        computer = { withAccount { open(ComputerSetupKey()) } },
       ),
     ) { starting = false }
   }
@@ -371,10 +370,7 @@ private fun LockMark(modifier: Modifier) {
 internal fun FaceAvatar(chatId: String, title: String, kind: com.linkwell.app.ui.components.AvatarKind, faces: State<Map<String, Face>>, size: Dp = Sizes.avatarRow, online: Boolean = true) {
   val face by remember(chatId, faces) { derivedStateOf { faces.value[chatId] } }
   val dot = online && face?.online == true
-  // A photo already in memory is there in the first frame, without a flash of letters.
-  val ready = if (LocalInspectionMode.current) null else face?.let { f -> f.deviceId?.let { d -> f.photoVersion?.let { v -> LocalContext.current.app.container.avatars.peek(d, v) } } }
-  if (ready != null) Avatar(title, size, kind = kind, photo = ready, online = dot)
-  else PeerAvatar(face?.deviceId, face?.photoVersion, title, size, kind = kind, online = dot)
+  PeerAvatar(face?.deviceId, face?.photoVersion, title, size, kind = kind, online = dot)
 }
 
 @Composable

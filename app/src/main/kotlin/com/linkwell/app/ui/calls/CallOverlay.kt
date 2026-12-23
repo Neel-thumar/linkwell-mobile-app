@@ -49,6 +49,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.linkwell.app.app
+import com.linkwell.app.ui.common.clock
 import com.linkwell.app.ui.components.ButtonKind
 import com.linkwell.app.ui.components.ButtonStack
 import com.linkwell.app.ui.components.CallButton
@@ -324,13 +325,7 @@ private fun VideoView(track: VideoTrack, egl: EglBase.Context, mirror: Boolean, 
 private fun runningTime(sinceMs: Long): String {
   var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
   LaunchedEffect(sinceMs) { while (true) { now = System.currentTimeMillis(); delay(1_000) } }
-  return callTime((now - sinceMs) / 1000)
-}
-
-/** "0:07", "12:40", "1:02:09". */
-internal fun callTime(seconds: Long): String {
-  val s = seconds.coerceAtLeast(0)
-  return if (s < 3600) "%d:%02d".format(s / 60, s % 60) else "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60)
+  return clock(now - sinceMs)
 }
 
 /** Calls that reached nobody, so writing is the next best thing. */

@@ -58,4 +58,10 @@ class FriendlyErrorTest {
     assertEquals("tomorrow at 12:05", dayAndTime(iso(noon.plusDays(1))))
     assertEquals("", shortTime(null)); assertEquals("", clockTime("nonsense")); assertEquals("", dayAndTime("nonsense"))
   }
+
+  @Test fun `a full phone and a missing computer have their own words`() {
+    assertEquals("None of your computers is in this chat.", friendlyError(com.linkwell.core.account.NoComputerException()))
+    assertTrue("another sign-in" in friendlyError(com.linkwell.app.data.PhoneHasChatsException()))
+    assertTrue("ten minutes" in com.linkwell.app.ui.settings.codeProblem(com.linkwell.core.hub.HubException.BadRequest("x")))
+  }
 }

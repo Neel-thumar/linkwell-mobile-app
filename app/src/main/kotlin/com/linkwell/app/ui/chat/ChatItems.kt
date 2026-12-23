@@ -84,11 +84,16 @@ fun dayLabel(day: LocalDate, today: LocalDate): String = when {
   else -> day.format(dateFormat("d MMM yyyy"))
 }
 
+// The same three sentences in bubbles, quotes and the chat list.
+internal const val DELETED_WORDS = "This message was deleted"
+internal const val LOCKED_WORDS = "This phone can't open this message yet"
+internal const val TOO_NEW_WORDS = "Update LinkWell to see this message"
+
 /** A message in a few words, for quotes, the reply strip and the actions sheet. */
 fun messageWords(m: ChatMessage, a: Attachment? = null): String = when {
-  m.deleted -> "This message was deleted"
-  m.content == Content.LOCKED -> "This phone can't open this message yet"
-  m.content == Content.TOO_NEW -> "Update LinkWell to see this message"
+  m.deleted -> DELETED_WORDS
+  m.content == Content.LOCKED -> LOCKED_WORDS
+  m.content == Content.TOO_NEW -> TOO_NEW_WORDS
   !m.body.isNullOrBlank() -> m.body!!
   a != null -> a.preview
   m.content == Content.MEDIA -> "Photo or file"

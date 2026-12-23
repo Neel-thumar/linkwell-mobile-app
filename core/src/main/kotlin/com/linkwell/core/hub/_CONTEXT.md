@@ -14,6 +14,7 @@ Verified: 2026-12-23
 - How: calls use `enqueue` inside `suspendCancellableCoroutine`, so cancelling a coroutine aborts the HTTP call (needed for the 25 s changes long-poll).
 - Careful: file bytes use a separate client (`transferHttp`, 10 min call timeout, no cookies) and send the signed headers except Content-Length/Host. assignDevice PUT is sent with no body (hub 400s on empty JSON). Read timeout 70 s because the hosted hub can take about a minute to wake. A 401 on a CSRF call clears the cookie session so `AccountFlows` logs in again (old hubs only). `appLogin` clears cookies. `logout` throws on failure (callers wrap it).
 - `postOnce` marks bodies one-shot for requests that must not happen twice (publish, create device/chat/invite/token, start call, call signal): OkHttp otherwise repeats them by itself on a dead kept connection.
+- `upload(..., onProgress)` writes 32 KB pieces and flushes each, so the count follows the network. `credentials(deviceId)`, `assignments(channelId)`: existing hub routes, account session.
 - One base client is shared (lazy, TLS set up once), with a dispatcher per hub object; JSON is decoded on Dispatchers.Default. `networkChanged()` drops old connections. `AccountApi.devices/enableDevice/disableDevice`.
 - Careful: `Network.requestSent` decides whether a message may be sent again by itself. It is false only when no request byte was written; when unsure it must stay true.
 ### [HubDtos.kt](./HubDtos.kt)

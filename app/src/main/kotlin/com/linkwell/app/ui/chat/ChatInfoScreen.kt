@@ -26,6 +26,7 @@ import androidx.navigation3.runtime.NavKey
 import com.linkwell.app.ChatCodeKey
 import com.linkwell.app.ChatExit
 import com.linkwell.app.ChatPrivacyKey
+import com.linkwell.app.ComputerSetupKey
 import com.linkwell.app.MediaFilesKey
 import com.linkwell.app.StarredKey
 import com.linkwell.app.WallpaperKey
@@ -38,6 +39,7 @@ import com.linkwell.app.ui.common.AppScope
 import com.linkwell.app.ui.common.plural
 import com.linkwell.app.ui.common.presenceText
 import com.linkwell.app.ui.common.rememberRunner
+import com.linkwell.app.ui.components.Avatar
 import com.linkwell.app.ui.components.AvatarKind
 import com.linkwell.app.ui.components.ButtonKind
 import com.linkwell.app.ui.components.ConfirmDialog
@@ -100,6 +102,7 @@ internal data class ChatInfoState(
   val gone: Boolean = false,
   val canRenameGroup: Boolean = false,
   val canShowCode: Boolean = false,
+  val hasComputer: Boolean = false,
   val starred: Int = 0,
   val ownWallpaper: Boolean = false,
   val people: List<InfoPerson>? = null,
@@ -120,7 +123,7 @@ internal class ChatInfoEvents(
   val back: () -> Unit = {}, val rename: () -> Unit = {}, val showCode: () -> Unit = {}, val media: () -> Unit = {}, val starred: () -> Unit = {},
   val wallpaper: () -> Unit = {}, val privacy: () -> Unit = {}, val reloadPeople: () -> Unit = {}, val setReadOnly: (InfoPerson, Boolean) -> Unit = { _, _ -> },
   val remove: (InfoPerson) -> Unit = {}, val pin: (Boolean) -> Unit = {}, val archive: (Boolean) -> Unit = {}, val save: () -> Unit = {},
-  val clear: () -> Unit = {}, val exit: () -> Unit = {},
+  val computer: () -> Unit = {}, val clear: () -> Unit = {}, val exit: () -> Unit = {},
 )
 
 private sealed interface Ask {
@@ -178,6 +181,10 @@ fun ChatInfoScreen(chatId: String, open: (NavKey) -> Unit, back: () -> Unit, clo
     exit = withContext(Dispatchers.IO) { runCatching { container.chatExit(chatId) }.getOrNull() }
     exitAsked = true
   }
+  var hasComputer by remember(chatId) { mutableStateOf(false) }
+  LaunchedEffect(chatId, group, gone, connected) {
+    if (group && gone == false && connected) chat?.let { c -> withContext(Dispatchers.IO) { runCatching { session.flows.computerOf(c) } }.onSuccess { hasComputer = it != null } }
+  }
   var codeChanged by remember(chatId) { mutableStateOf(false) }
   LaunchedEffect(chatId, chat?.encrypted, keyVersion, connected) {
     if (chat?.encrypted == true && session.caps.keyId) codeChanged = withContext(Dispatchers.IO) {
@@ -205,6 +212,7 @@ fun ChatInfoScreen(chatId: String, open: (NavKey) -> Unit, back: () -> Unit, clo
     deviceId = face?.deviceId, photo = face?.avatarVersion, waiting = waiting, gone = c.gone,
     canRenameGroup = !c.direct && c.format.supportsProtocol && !c.gone && !c.readOnly && !locked,
     // A read-only member may not invite, and a code without the chat's key would open nothing.
+    hasComputer = hasComputer && !c.gone && !locked,
     canShowCode = !c.gone && !c.readOnly && !locked,
     starred = starred.size, ownWallpaper = prefs?.wallpaper != null, people = people, peopleFailed = membersFailed, iAmOwner = people?.any { it.me && it.owner } == true,
     privacy = when { !c.encrypted -> ChatPrivacy.Open; !hasKey -> ChatPrivacy.Locked; codeChanged -> ChatPrivacy.CodeChanged; else -> ChatPrivacy.Private },
@@ -212,7 +220,7 @@ fun ChatInfoScreen(chatId: String, open: (NavKey) -> Unit, back: () -> Unit, clo
     busy = listOf("exit", "clear", "name").firstOrNull { runner.isBusy(it) } ?: people?.firstOrNull { runner.isBusy(it.accountId) }?.accountId,
   )
   ChatInfoContent(state, snackbar, ChatInfoEvents(
-    back = back, rename = { ask = if (state.canRenameGroup) Ask.WhichName else Ask.MyName }, showCode = { withAccount { open(ChatCodeKey(chatId)) } },
+    back = back, rename = { ask = if (state.canRenameGroup) Ask.WhichName else Ask.MyName }, showCode = { withAccount { open(ChatCodeKey(chatId)) } }, computer = { open(ComputerSetupKey(chatId)) },
     media = { open(MediaFilesKey(chatId)) }, starred = { open(StarredKey(chatId)) }, wallpaper = { open(WallpaperKey(chatId)) }, privacy = { open(ChatPrivacyKey(chatId)) },
     reloadPeople = { membersVersion++ },
     setReadOnly = { p, on -> manage(p.accountId, { membersVersion++ }) { session.flows.setReadOnly(chatId, p.accountId, on) } },
@@ -229,10 +237,7 @@ fun ChatInfoScreen(chatId: String, open: (NavKey) -> Unit, back: () -> Unit, clo
       SheetRow("For everyone", LwIcons.Group, detail = "Everyone in the group sees the new name") { ask = Ask.GroupName }
       SheetRow("Only for me", LwIcons.Person, detail = "Only you see it, on this phone") { ask = Ask.MyName }
     }
-    Ask.MyName -> InputDialog(
-      "Rename for me", "Name", "Save", close, body = "Only you see this name, on this phone. Leave it empty to go back to \"${state.realName ?: state.title}\".",
-      initial = prefs?.customName.orEmpty(), allowEmpty = true,
-    ) { name -> AppScope.launch { dao.updatePrefs(chatId) { it.copy(customName = name.ifEmpty { null }) } } }
+    Ask.MyName -> RenameForMeDialog(chatId, prefs?.customName, c.title.takeIf { !waiting }, close)
     Ask.GroupName -> InputDialog("Rename the group", "Group name", "Save", close, body = "Everyone in the group sees the new name.", initial = c.sharedName ?: c.title) { name ->
       runner.run(tag = "name") { session.engine.renameGroup(chatId, name) }
     }
@@ -262,6 +267,16 @@ fun ChatInfoScreen(chatId: String, open: (NavKey) -> Unit, back: () -> Unit, clo
   }
 }
 
+/** My own name for a chat, from the chat list and from Chat info. [original]: what it is called without mine, null while that is only my own name. */
+@Composable
+internal fun RenameForMeDialog(chatId: String, mine: String?, original: String?, onDismiss: () -> Unit) {
+  val dao = LocalContext.current.app.container.db.chats()
+  InputDialog(
+    "Rename for me", "Name", "Save", onDismiss, allowEmpty = true, initial = mine.orEmpty(),
+    body = "Only you see this name, on this phone." + original?.let { " Leave it empty to use “$it” again." }.orEmpty(),
+  ) { name -> AppScope.launch { dao.updatePrefs(chatId) { it.copy(customName = name.ifEmpty { null }) } } }
+}
+
 /** The people of a group, me first. Photos and presence come from the phones they use. */
 internal fun peopleOf(members: List<MemberDto>, myName: String, peers: List<Peer>): List<InfoPerson> = members.map { m ->
   val theirs = peers.filter { it.name == m.username }
@@ -272,20 +287,24 @@ internal fun peopleOf(members: List<MemberDto>, myName: String, peers: List<Peer
 internal data class Question(val title: String, val body: String, val confirm: String)
 
 /** What [com.linkwell.app.AppContainer.clearHistory] does, in words. */
-internal fun clearWords(messages: Int) = Question(
-  "Delete all messages in this chat?",
+internal fun clearWords(messages: Int, title: String? = null) = Question(
+  "Delete all messages in ${title ?: "this chat"}?",
   (if (messages == 1) "The message is" else "All $messages messages are") + " deleted from this phone, with photos and files. Others keep theirs. You can't undo this.",
   "Delete messages",
 )
 
-/** The words of a way out. They must say exactly what the code above does: only leaving keeps the messages on this phone. */
-internal fun exitWords(exit: ChatExit, title: String, group: Boolean, messages: Int): Question = when (exit) {
+/** The words of a way out. They must say exactly what the code above does: only leaving keeps the messages on this phone. [messages] null: not counted. */
+internal fun exitWords(exit: ChatExit, title: String, group: Boolean, messages: Int?): Question = when (exit) {
   ChatExit.LEAVE -> Question(if (group) "Leave $title?" else "Leave the chat with $title?", "You won't get new messages. Old ones stay on this phone.", "Leave")
   ChatExit.DELETE_FOR_EVERYONE -> Question("Delete this chat for everyone?", "Nobody can write here again. It disappears from this phone. Others keep the messages they have.", "Delete for everyone")
   ChatExit.REMOVE_FROM_PHONE -> Question(
     "Remove $title from this phone?",
-    when (messages) { 0 -> "The chat disappears from your list."; 1 -> "Its message is deleted from this phone, with photos and files. You can't undo this."
-      else -> "Its $messages messages are deleted from this phone, with photos and files. You can't undo this." },
+    when (messages) {
+      null -> "Its messages and photos are deleted from this phone. Others keep theirs. You can't undo this."
+      0 -> "The chat disappears from your list."
+      1 -> "Its message is deleted from this phone, with photos and files. You can't undo this."
+      else -> "Its $messages messages are deleted from this phone, with photos and files. You can't undo this."
+    },
     "Remove",
   )
 }
@@ -294,7 +313,8 @@ internal fun exitWords(exit: ChatExit, title: String, group: Boolean, messages: 
 internal fun ChatInfoContent(s: ChatInfoState, snackbar: SnackbarHostState, on: ChatInfoEvents) = LwScreen(title = if (s.group) "Group info" else "Chat info", back = on.back, snackbar = snackbar) {
   val c = LinkWellTheme.colors
   Column(Modifier.fillMaxWidth().padding(horizontal = Space.gutter).padding(top = Space.s), horizontalAlignment = Alignment.CenterHorizontally) {
-    PeerAvatar(s.deviceId, s.photo, s.title, Sizes.avatarHero, kind = s.kind, online = s.online)
+    if (s.waiting) Avatar(s.title, Sizes.avatarHero, icon = LwIcons.QrCode)
+    else PeerAvatar(s.deviceId, s.photo, s.title, Sizes.avatarHero, kind = s.kind, online = s.online)
     Text(s.title, style = MaterialTheme.typography.headlineSmall, color = c.ink, textAlign = TextAlign.Center, modifier = Modifier.padding(top = Space.m).semantics { heading() })
     val lines = listOfNotNull(
       s.realName?.let { "Others see \"$it\"" },
@@ -308,6 +328,7 @@ internal fun ChatInfoContent(s: ChatInfoState, snackbar: SnackbarHostState, on: 
     "Show code", LwIcons.QrCode, opens = true, onClick = on.showCode,
     detail = when { s.group -> "Anyone who scans it can join, for 7 days"; s.waiting -> "Your friend scans it to start this chat"; else -> "If ${s.title} can't open this chat, they scan this. Show it to nobody else." },
   )
+  if (s.hasComputer) SettingItem("Set up the computer again", LwIcons.Computer, detail = "Makes a new code for its script", opens = true, onClick = on.computer)
   SettingItem("Photos and files", LwIcons.Photos, opens = true, onClick = on.media)
   SettingItem("Starred messages", LwIcons.Star, value = if (s.starred > 0) "${s.starred}" else "None yet", opens = true, onClick = on.starred)
   SettingItem("Wallpaper", LwIcons.Palette, value = if (s.ownWallpaper) "Only for this chat" else "Same as your other chats", opens = true, onClick = on.wallpaper)

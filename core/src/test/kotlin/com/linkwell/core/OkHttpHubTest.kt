@@ -56,6 +56,16 @@ class OkHttpHubTest {
     assertEquals("true", r.url.queryParameter("peek"))
   }
 
+  @Test fun `an upload reports its progress and arrives whole`() = runTest {
+    server.enqueue(MockResponse.Builder().code(200).build())
+    val bytes = ByteArray(200_000) { it.toByte() }; val seen = java.util.Collections.synchronizedList(mutableListOf<Long>())
+    hub.upload(server.url("/store/b1").toString(), mapOf("Content-Length" to "200000", "x-sum" to "1"), bytes) { seen += it }
+    val r = server.takeRequest()
+    assertEquals("PUT", r.method); assertEquals("200000", r.headers["Content-Length"]); assertEquals("1", r.headers["x-sum"]); assertNull(r.headers["Authorization"]); assertNull(r.headers["Content-Type"])
+    assertTrue(bytes.contentEquals(r.body!!.toByteArray()))
+    assertEquals(seen.sorted(), seen.toList()); assertEquals(200_000L, seen.last()); assertTrue(seen.size > 3)
+  }
+
   @Test fun `errors map to types`() = runTest {
     server.enqueue(json(429, """{"error":{"code":"rate_limited","message":"slow down","requestId":"r"}}""", "Retry-After" to "7"))
     try { hub.session(); fail() } catch (e: HubException.RateLimited) { assertEquals(7, e.retryAfterSeconds) }

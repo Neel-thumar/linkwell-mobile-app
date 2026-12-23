@@ -2,20 +2,20 @@
 > Context note. Follows the Context Notes Protocol: read `AGENTS.md` in the project root before editing this file or the code it describes.
 
 Purpose: Compose screens and the LinkWell design system. Each screen folder is one screen; shared pieces live in `theme` and `components`.
-Connects to: [app package](../_CONTEXT.md), [design topic](../../../../../../../../_context/design-system.md), [local chat features](../../../../../../../../_context/local-chat-features.md), [redesign screens](../../../../../../../../_context/redesign-screens.md) (layout and owner of every file here).
-Verified: 2026-12-23 (foundation, navigation and stubs; the entries of screens still describe the old screens until their builder replaces them)
+Connects to: [app package](../_CONTEXT.md), [design topic](../../../../../../../../_context/design-system.md), [local chat features](../../../../../../../../_context/local-chat-features.md), [redesign screens](../../../../../../../../_context/redesign-screens.md) (what each screen shows).
+Verified: 2026-12-23
 
 ## Files
 ### [theme/](./theme/_CONTEXT.md)
 - Does: colour roles, type, sizes, motion.
 ### [components/](./components/_CONTEXT.md)
-- Does: the shared parts of all screens, with a deprecated `Legacy.kt` for old names.
+- Does: the shared parts of all screens.
 ### [preview/](./preview/ComponentPreviews.kt)
-- Does: `ComponentPreviews` (every component, light beside dark, and 200% text), `SamplePreviews` (home and a chat put together, media), `BrandPreviews` (mark against launcher icon). Drawn without a phone, see [design system](../../../../../../../../_context/design-system.md#check-before-calling-a-screen-done).
+- Does: `ComponentPreviews` (every component, light beside dark, and 200% text), `BrandPreviews` (mark against launcher icon). Drawn without a phone, see [design system](../../../../../../../../_context/design-system.md#check-before-calling-a-screen-done).
 ### [intro/](./intro/_CONTEXT.md)
 - Does: launch animation (`IntroGate` wraps the app in MainActivity).
 ### [auth/](./auth/StartScreen.kt)
-- Does: getting in. `StartScreen` ("I'm new" / "I already use LinkWell"), `SignUpScreen` (1. link, 2. name and password), `SignInScreen` (scan from my other phone first, password second, server address behind Advanced), `SignInAgain.kt` (`SignInAgainGate`, over the app after the hub signed this phone out), `AccountGate.kt` (`rememberAccountGate`: asks for the password once on a phone added by QR, then runs the tapped action), `AuthForms.kt` (ViewModels, link reading, which error belongs to which field; tested), `PasswordForm.kt` (shared by the last two; tested), `AuthPreviews.kt`.
+- Does: getting in. `StartScreen` ("I'm new" / "I already use LinkWell"), `SignUpScreen` (1. link, 2. name and password), `SignInScreen` (scan from my other phone first, password second, server address behind Advanced), `SignInAgain.kt` (`SignInAgainGate`, over the app after the hub signed this phone out), `AccountGate.kt` (`rememberAccountGate`: asks for the password once on a phone added by QR, then runs the tapped action), `UnreadableSignIn.kt` (stands in for the start page while the stored sign-in cannot be read; leads to `SignOutScreen`), `AuthForms.kt` (ViewModels, link reading, which error belongs to which field; tested), `PasswordForm.kt` (shared by the three that ask for the password; tested), `AuthPreviews.kt`.
 - How: success needs no navigation: a new `container.session` switches the stack ([Navigation](../Navigation.kt)). A chat code scanned before stays in `container.pendingChatCode`; its question returns after signing in. Sign-up reads the server from the link; when an earlier try broke off and the hub now says "taken" or "link used", it signs in with the same name and password, because the account was probably made.
 - Careful: passwords and sign-up links live in ViewModels or `remember`, never `rememberSaveable`. `SignInAgainGate` must never call `container.signOut`: that erases the messages. The hub answers 400 for every sign-up mistake; `signUpProblems` looks at its English words to find the field (never shows them). A scanned friend's code never changes the server the password goes to.
 ### [agent/](./agent/AgentRoomsScreen.kt)
@@ -44,6 +44,7 @@ Verified: 2026-12-23 (foundation, navigation and stubs; the entries of screens s
   - [ConversationModel](./chat/ConversationModel.kt): ViewModel per chat. [ChatWindow](../data/db/ChatWindow.kt) → `Rows` (newest first, off the main thread), arriving (first unread, catch-up sync, mark read), `goTo` jumps, in-chat search over the whole stored chat, voice recording, reactions shown before the hub confirms, unlocking.
   - [MessageList](./chat/MessageList.kt): `MessageList` (stateless) and `Conversation` (first place, jumps, following, load older). [MessageBubble](./chat/MessageBubble.kt): one row, swipe to reply, long press. [ChatItems](./chat/ChatItems.kt): day, unread and message rows, `messageWords`, `quoteOf`; pure.
   - [ChatDraft](./chat/ChatDraft.kt): text, reply and edit of one chat, per process (`Drafts`), text saved to `chat_prefs.draft`. [Composer](./chat/Composer.kt), [MessageActions](./chat/MessageActions.kt) (`messageCan`), [UnlockSheet](./chat/UnlockSheet.kt), [ChatMenu](./chat/ChatMenu.kt) (at most six items).
+  - Uploads: `rememberSending` in [MediaContent](./chat/MediaContent.kt) follows one file of `engine.uploads`, so a percent redraws one bubble. `VoiceRecorder.finish` gives a file, read off the main thread when sent.
   - [SendPreviewScreen](./chat/SendPreviewScreen.kt): picked photos or a file before sending; its caption is the chat's draft. [MediaContent](./chat/MediaContent.kt), [MediaPlayback](./chat/MediaPlayback.kt) (`VoicePlayer`, `VoiceRecorder`), [FileActions](./chat/FileActions.kt): see [files](../../../../../../../../_context/files.md).
   - [ChatPreviews](./chat/ChatPreviews.kt): render these after any change here.
 - Used by: `Navigation.kt`; [common/Presence.kt](./common/Presence.kt) and `ChatItems.kt` also by home and Chat info.
@@ -58,9 +59,9 @@ Verified: 2026-12-23 (foundation, navigation and stubs; the entries of screens s
 ### [chat/ControlCards.kt](./chat/ControlCards.kt), [chat/ControlBar.kt](./chat/ControlBar.kt)
 - Does: `ControlRow` draws a computer's messages as cards (reply with Copy/Show more/Load more, confirm with countdown, menu, form, job with progress/Stop/View log) and what this phone sent as chips. `CommandBar` (buttons above the composer from the computer's `hello`, suggestions while typing `/`), `CommandSheet` ("All actions"), pure and tested: `collapseJobCards`, `answeredCards`, `parseSlash`, `suggestions`.
 - Used by: [ChatScreen](./chat/ChatScreen.kt), which does the phone-lock check (`runCommand`, `cap.gated`); the bar only passes the `Cap` on. Spec: [device control](../../../../../../../../_context/device-control-protocol.md).
-- Careful: names come from the computer, may repeat: no list keys from them. Cards replace `sunken` with `theirsInset` for their content, because in the dark `sunken` is almost the card's colour and buttons vanish.
+- Careful: names come from the computer, may repeat: no list keys from them.
 ### [settings/YouScreen.kt](./settings/YouScreen.kt)
-- Does: photo, username, 11 rows to every settings page; Sign out last. Small pages beside it: `LookScreen`, `PrivacyScreen`, `AdvancedScreen`, `HelpScreen` (answers must be true for the app as built: no alerts while closed), `AddPhoneScreen` (leads to `PhoneCodeScreen`). Previews of the folder: `SettingsPreviews.kt`; shared bits: `SettingsParts.kt` (`ResultLine`, `sensitiveClip`).
+- Does: photo, username, 11 rows to every settings page; Sign out last. Small pages beside it: `LookScreen`, `PrivacyScreen`, `AdvancedScreen`, `HelpScreen` (answers must be true for the app as built: no alerts while closed), `AddPhoneScreen` (leads to `PhoneCodeScreen`). Previews of the folder: `SettingsPreviews.kt`; shared bits: `SettingsParts.kt` (`ResultLine`).
 ### [settings/PhonesScreen.kt](./settings/PhonesScreen.kt)
 - Does: all phones and computers of the account (`PhoneList.kt`: `myPhones`, tested) and signing one out: first `disableDevice` (stops getting and sending), then `revokeAppSession` for every sign-in with that name.
 - Careful: the hub does not link a sign-in to a device; the name is the only match, so a phone with the same name may be asked for its password too, and sign-ins without a device get their own line. `signOutText` says what stops; keep it in step with "Lost phone" in the core notes.
@@ -71,18 +72,22 @@ Verified: 2026-12-23 (foundation, navigation and stubs; the entries of screens s
 ### [settings/StorageScreen.kt](./settings/StorageScreen.kt)
 - Does: auto-download, space used, save all chats, chats by size with a menu (Chat info, delete messages from this phone).
 ### [settings/UpdateScreen.kt](./settings/UpdateScreen.kt)
-- Does: version, check, what's new (`common/Markdown.kt`), download, permission, install, through [UpdateManager](../update/UpdateManager.kt) (all checks live there). `updateProblem` shows only the manager's own sentences, because `Failed.message` can hold exception text.
+- Does: version, check, what's new (`common/Markdown.kt`), download, permission, install, through [UpdateManager](../update/UpdateManager.kt) (all checks live there). `Failed.message` is always a plain sentence and is shown as it is.
 ### [settings/ComputerSetupScreen.kt](./settings/ComputerSetupScreen.kt)
-- Does: name, then numbered steps with server, one-time code (10 minutes, counted down), chat key and this phone's id; notices when the computer says hello.
-- Careful: code and key live in the ViewModel only, copied as sensitive. An old code cannot be renewed: "Start again" makes a new chat and leaves the old one.
+- Does: name, then numbered steps with server, one-time code (counted down to `setup.expiresAt`), chat key and this phone's id; notices when the computer says hello after the code was made. With a `chatId` (Chat info, "Set up the computer again") it first asks, because a new code switches the computer on again.
+- Careful: code and key live in the ViewModel only, copied as sensitive. "Make a new code" keeps chat and key; the hub allows three unused codes (`codeProblem`).
 ### [lock/AppLock.kt](./lock/AppLock.kt)
 - Does: `AppLock` (locked at start and after `lockAfter` in background, via ProcessLifecycleOwner) and `LockGate` (asks by itself once per locking; platform `BiometricPrompt` with biometrics or screen lock; Android 8 uses the keyguard confirm screen). `confirmWithDeviceLock(context, title, subtitle, onResult)`: the same prompt for risky actions (dangerous computer commands): true when confirmed or when the phone has no lock to ask; false if cancelled or the prompt cannot start.
-- How: the app under the lock leaves composition (its dialogs would draw above the lock), a `SaveableStateHolder` keeps its place.
+- How: the app under the lock leaves composition (its dialogs would draw above the lock), a `SaveableStateHolder` keeps its saved state and `AppContent` in [Navigation](../Navigation.kt) keeps the view models. Plain `remember` is lost: an open dialog or sheet closes.
 - Careful: never trap the person. Phone without a secure lock → unlock; prompt cannot start, or ends with trouble that is not a cancel or timeout (`needsScreenLockCheck`, tested) → keyguard screen; that cannot start either → unlock. No androidx.biometric dependency on purpose.
 ### [share/](./share/ChatShortcuts.kt)
 - Does: `ChatShortcuts` (top 4 chats as dynamic, long-lived shortcuts: launcher long-press and direct share; ids `chat:<id>`; waiting chats are left out by [HomeModel](./chats/HomeModel.kt)), [SharePickerScreen](./share/SharePickerScreen.kt) (pick a chat for shared or forwarded text; it is saved as the draft before the chat opens, never sent unseen; only chats I can write in; "Another app" when forwarding).
 ### [common/Ui.kt](./common/Ui.kt)
-- Does: `AppScope`, `friendlyError` (never shows exception text, looks inside wrappers; tested), `Runner`/`rememberRunner` (one job at a time; `tag` + `isBusy(tag)` for pages with several buttons, `onError` to show a failure in place), `WorkModel` (ViewModel base for input and work that must survive rotation but not reach saved state), `rememberPaste`, `Connection.line` (sync state → `ConnectionLine`), time formatting (`shortTime`, `clockTime`, `dayAndTime`).
+- Does: `AppScope`, `friendlyError` (never shows exception text, looks inside wrappers; tested), `Runner`/`rememberRunner` (one job at a time; `tag` + `isBusy(tag)` for pages with several buttons, `onError` to show a failure in place), `WorkModel` (ViewModel base for input and work that must survive rotation but not reach saved state), `rememberPaste`, `Connection.line` (sync state → `ConnectionLine`); `plural`, `sizeText`, `clipOf`.
+### [common/Times.kt](./common/Times.kt)
+- Does: every way to write a time or a length of time, with one cache of formatters.
+### [common/Markdown.kt](./common/Markdown.kt)
+- Does: `MarkdownText`: headings, bullets, code, bold, links to tap (only http and https). Used by the update page and AI chats. Tested.
 - Careful: a Runner's `onDone` is skipped once the screen is left; what must happen in any case goes in `block`.
 
 ## Decisions
@@ -94,13 +99,13 @@ Verified: 2026-12-23 (foundation, navigation and stubs; the entries of screens s
 - 2026-12-23 A phone code holds at most 2300 bytes (`fitPhoneCode`): keys of the newest chats first, and the page says how many were left out. More could not be scanned, and above 2953 bytes the QR library fails.
 
 ## Lessons
+- 2026-12-23 `rememberViewModelStoreNavEntryDecorator()` without an argument clears every screen's ViewModel when `NavDisplay` leaves composition, which the app lock does. Hence the store above the lock.
+- 2026-12-23 Two entries of the same chat on screen during a screen change leave `openChatId` empty (the old one leaves after the new one entered). `Navigator.chat` therefore keeps the chat that is in front.
 - 2026-12-23 Day headers need unique keys: phones with different clocks can bring the same day twice, and equal LazyColumn keys crash.
 
 ## Open items
 - The redesign has only been rendered as previews, never run on a device.
-- AI chats: the hub keeps a message whose answer got lost, sync stores it as a second row, and `retry` then breaks on the unique `serverId` and stays "Not sent" (read in the code, not tried). Fix in core [AgentRooms](../../../../../../../../core/src/main/kotlin/com/linkwell/core/agent/AgentRooms.kt) `sync`/`publish`.
 - Signing another phone out was read in the hub's source, never tried against a hub.
-- No way to get a new one-time code for an existing computer chat; core would need one.
 - Ideas not built: typing indicators (need WebSocket), multi-select, widget, two-pane layout, video playback.
 - In-chat search covers every message stored on this phone, not older ones still on the hub (`500+` when there are more hits).
-- Conversation: file upload shows a spinner only, no progress or cancel (core has neither). Voice recording held after leaving still says "Recording" (`RecordingBar` has one label). Forward takes text only.
+- Conversation: forward takes text only.

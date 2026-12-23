@@ -60,7 +60,7 @@ private val some = SharedItems(
 
 private val stars = listOf(
   StarredRow("1", "a", "Ravi", "Ravi · Goa trip", "The train is at 7. Platform 4, coach B2. Please be there twenty minutes before, the gate closes early on Saturdays.", "Mon"),
-  StarredRow("2", "b", "You", "You · Priya Shah", "Photo: the address", "12 Dec"), StarredRow("3", "b", "Priya Shah", "Priya Shah", "Door code 4417", "3 Nov"),
+  StarredRow("2", "b", "You", "You · Priya Shah", "Photo · the address", "12 Dec"), StarredRow("3", "b", "Priya Shah", "Priya Shah", "Door code 4417", "3 Nov"),
 )
 @Preview(widthDp = 360, heightDp = 600) @Composable internal fun StarredLight() = LinkWellTheme(false, true) { StarredContent(stars, bar, {}, {}, {}) }
 @Preview(widthDp = 360, heightDp = 900, fontScale = 2f) @Composable internal fun StarredBigDark() = LinkWellTheme(true, true) { StarredContent(stars, bar, {}, {}, {}) }

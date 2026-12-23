@@ -60,4 +60,3 @@ val MonoStyle = TextStyle(fontFamily = AtkinsonMono, fontSize = 14.sp, lineHeigh
 /** True from 150% text size: put side-by-side things under each other. */
 val isLargeText: Boolean @Composable @ReadOnlyComposable get() = LocalDensity.current.fontScale >= 1.5f
 
-@Deprecated("Replaced by Atkinson", ReplaceWith("Atkinson")) val Inter = Atkinson

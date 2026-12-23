@@ -26,9 +26,10 @@ internal const val WRONG_PASSWORD = "That username or password isn't right."
  * The password of the account this phone already belongs to (sign in again, password once). Kept in `remember` only: a password
  * must not reach saved state.
  */
-internal class PasswordForm(identity: Identity?) {
-  /** Whose chats are on this phone. Null when unknown: a phone added from a web link stores its own name instead. */
-  val owner: String? = identity?.username?.takeIf { it.isNotBlank() && it != identity.deviceName }
+internal class PasswordForm(/** Whose chats are on this phone. Null when unknown. */ val owner: String?) {
+  /** A phone added from a web link stores its own name as the username: that is nobody's. */
+  constructor(identity: Identity?) : this(identity?.username?.takeIf { it.isNotBlank() && it != identity.deviceName })
+
   /** Asked for only when we don't know it, or the stored one may be the reason for a refusal. */
   var askName by mutableStateOf(owner == null)
     private set
@@ -42,6 +43,9 @@ internal class PasswordForm(identity: Identity?) {
   val ready: Boolean get() = password.isNotEmpty() && (!askName || username.isNotBlank())
   /** What to give to the container: null = the stored name. */
   val otherName: String? get() = username.trim().takeIf { askName && it.isNotEmpty() && it != owner }
+
+  /** The same where nothing is stored: whenever the field was shown, what is in it. */
+  val nameToSend: String? get() = username.trim().takeIf { askName && it.isNotEmpty() }
 
   fun typeName(v: String) { username = v; problem = null }
   fun typePassword(v: String) { password = v; problem = null }

@@ -46,7 +46,7 @@ internal fun starredRow(hit: SearchHit, oneChat: Boolean, media: String?): Starr
   val who = if (hit.mine) "You" else hit.senderName
   return StarredRow(
     hit.localId, hit.chatId, hit.senderName, if (oneChat || who == hit.chatTitle) who else "$who · ${hit.chatTitle}",
-    listOfNotNull(media, hit.body.takeIf { it.isNotBlank() }).joinToString(": ").ifEmpty { "Message" }, shortTime(hit.createdAt),
+    listOfNotNull(media, hit.body.takeIf { it.isNotBlank() }).joinToString(" · ").ifEmpty { "Message" }, shortTime(hit.createdAt),
   )
 }
 

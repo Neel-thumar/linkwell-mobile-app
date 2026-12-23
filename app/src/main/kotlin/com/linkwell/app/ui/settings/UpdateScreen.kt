@@ -1,7 +1,6 @@
 package com.linkwell.app.ui.settings
 
 import android.content.Intent
-import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -31,6 +30,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.linkwell.app.app
 import com.linkwell.app.ui.common.MarkdownText
 import com.linkwell.app.ui.common.shortTime
+import com.linkwell.app.ui.common.sizeText
 import com.linkwell.app.ui.components.*
 import com.linkwell.app.ui.theme.*
 import com.linkwell.app.update.UpdateState
@@ -54,7 +54,7 @@ fun UpdateScreen(back: () -> Unit) {
     if (runCatching { context.startActivity(intent()) }.isFailure) say("Your phone couldn't open that page. You can also get the update from the release page.")
   }
   UpdateContent(
-    updates.currentVersion, state, canInstall, { Formatter.formatShortFileSize(context, it) }, snackbar,
+    updates.currentVersion, state, canInstall, { sizeText(context, it) }, snackbar,
     onCheck = { updates.checkNow() }, onDownload = updates::download,
     onPage = { r -> if (runCatching { uri.openUri(r.pageUrl) }.isFailure) say("This phone has no browser to open the page.") },
     onAllow = { start(updates::permissionIntent) },
@@ -65,15 +65,6 @@ fun UpdateScreen(back: () -> Unit) {
     back = back,
   )
 }
-
-/** UpdateManager's own sentences pass; anything else is an exception's text and gets plain words. */
-internal fun updateProblem(message: String): String =
-  if (PROBLEMS.any { message.startsWith(it) }) message else "The download didn't finish. Check your internet and try again."
-
-private val PROBLEMS = listOf(
-  "Couldn't check for updates.", "The download was damaged.", "The downloaded file is not a valid app.", "This is the development build:",
-  "The download is not LinkWell.", "The download is not newer", "The download is not signed by LinkWell.",
-)
 
 @Composable
 internal fun UpdateContent(
@@ -100,7 +91,7 @@ internal fun UpdateContent(
       Explain("The letters are Atkinson Hyperlegible Next by the Braille Institute, made to be easy to read (SIL Open Font License).", Modifier.padding(horizontal = Space.gutter, vertical = Space.l))
     }
     is UpdateState.Failed -> {
-      Notice(updateProblem(state.message), icon = LwIcons.Error, kind = NoticeKind.Danger)
+      Notice(state.message, icon = LwIcons.Error, kind = NoticeKind.Danger)
       state.release?.let { WhatsNew(it, sizeText) }
     }
     is UpdateState.Available -> WhatsNew(state.release, sizeText)

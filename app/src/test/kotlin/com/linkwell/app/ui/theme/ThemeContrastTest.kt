@@ -20,6 +20,9 @@ class ThemeContrastTest {
       text("ink on $n", c.ink, s); text("inkSoft on $n", c.inkSoft, s); text("accent on $n", c.accent, s); text("danger on $n", c.danger, s)
       edge("lineStrong on $n", c.lineStrong, s); text("online on $n", c.online, s) // also the word "Online"
     }
+    // No rule asks for this one; below about 1.3 a quiet button is not seen as a button.
+    for ((n, s) in surfaces + mapOf("theirs" to c.theirs)) add(Triple("control stands off $n", c.control to s, 1.3f))
+    text("ink on control", c.ink, c.control)
     text("onAccent", c.onAccent, c.accent); text("onAccentSoft", c.onAccentSoft, c.accentSoft)
     text("onMine", c.onMine, c.mine); text("onMineSoft", c.onMineSoft, c.mine)
     text("onMine inset", c.onMine, c.mineInset); text("onMineSoft inset", c.onMineSoft, c.mineInset)

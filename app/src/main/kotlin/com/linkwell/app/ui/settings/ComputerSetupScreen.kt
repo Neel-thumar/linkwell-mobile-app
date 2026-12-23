@@ -20,62 +20,74 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.linkwell.app.AppContainer
 import com.linkwell.app.Session
 import com.linkwell.app.app
 import com.linkwell.app.ui.auth.rememberAccountGate
 import com.linkwell.app.ui.common.AppScope
+import com.linkwell.app.ui.common.WorkModel
+import com.linkwell.app.ui.common.clipOf
+import com.linkwell.app.ui.common.clock
 import com.linkwell.app.ui.common.friendlyError
 import com.linkwell.app.ui.common.rememberRunner
 import com.linkwell.app.ui.components.*
+import com.linkwell.app.ui.components.NoticeKind
 import com.linkwell.app.ui.theme.*
 import com.linkwell.core.account.AccountFlows.ScriptSetup
+import com.linkwell.core.hub.HubException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** The one-time code lives this long on the server. */
-private const val CODE_LIFE_MS = 10 * 60_000L
-
-/** Holds the secrets of one setup, in memory only: after Android ends the app the page starts at the name again. */
-internal class ComputerSetup : ViewModel() {
+/** Holds the secrets of one setup, in memory only: after Android ends the app the page starts from the beginning. */
+internal class ComputerSetup : WorkModel() {
   var setup by mutableStateOf<ScriptSetup?>(null)
     private set
-  var codeEndsAt by mutableLongStateOf(0L)
-    private set
-  var working by mutableStateOf(false)
+  /** The newest message there was before the first code: only a list of actions after it says that the computer is connected. */
+  var from by mutableLongStateOf(0)
     private set
   var error by mutableStateOf<String?>(null)
     private set
 
-  fun create(session: Session, name: String) {
-    if (working) return
-    working = true
+  fun create(session: Session, name: String) = make(after = { session.engine.refreshChats() }) { session.flows.createScriptChat(name) }
+
+  /** Another code for the computer of [chatId]; chat and key stay. */
+  fun renew(container: AppContainer, session: Session, chatId: String) = make {
+    if (setup == null) from = container.db.chats().newest(chatId)?.cursor ?: 0
+    val chat = container.store.chat(chatId) ?: run { session.engine.refreshChats(); container.store.chat(chatId) } ?: throw HubException.NotFound("chat")
+    session.flows.newScriptCode(chat)
+  }
+
+  private fun make(after: suspend () -> Unit = {}, block: suspend () -> ScriptSetup) {
+    if (busy) return
     error = null
-    // Counted from before the request, so the page never promises more time than there is.
-    val asked = System.currentTimeMillis()
-    AppScope.launch {
-      val made = runCatching { session.flows.createScriptChat(name) }
-      withContext(Dispatchers.Main) {
-        working = false
-        made.onSuccess { setup = it; codeEndsAt = asked + CODE_LIFE_MS }.onFailure { error = friendlyError(it) }
-      }
-      if (made.isSuccess) runCatching { session.engine.refreshChats() }
+    val made = arrayOfNulls<ScriptSetup>(1)
+    work(failed = { error = codeProblem(it) }, done = { setup = made[0] }) {
+      made[0] = block()
+      AppScope.launch { runCatching { after() } }
     }
   }
 
-  fun startAgain() { setup = null; error = null }
-
-  override fun onCleared() { setup = null }
+  override fun onCleared() { super.onCleared(); setup = null }
 }
 
-/** "Connect a computer": a name, then the four things its script needs. */
+/** The hub allows three unused codes at a time. */
+internal fun codeProblem(e: Throwable): String =
+  if (e is HubException.BadRequest) "There are already three unused codes. Wait ten minutes, then make a new one." else friendlyError(e)
+
+/** "Connect a computer": a name, then the four things its script needs. [chatId]: the same for the computer of this chat, again. */
 @Composable
-fun ComputerSetupScreen(back: () -> Unit, openChat: (chatId: String) -> Unit) {
+fun ComputerSetupScreen(chatId: String?, back: () -> Unit, openChat: (chatId: String) -> Unit) {
   val container = LocalContext.current.app.container
   val session = container.session.collectAsStateWithLifecycle().value ?: return
   val model = viewModel { ComputerSetup() }
@@ -87,21 +99,34 @@ fun ComputerSetupScreen(back: () -> Unit, openChat: (chatId: String) -> Unit) {
   var name by rememberSaveable { mutableStateOf("My computer") }
   val setup = model.setup
   if (setup == null) {
-    ComputerNameContent(name, { name = it }, model.working, model.error, snackbar, onNext = { withAccount { model.create(session, name) } }, back = back)
+    if (chatId == null) ComputerNameContent(name, { name = it }, model.busy, model.error, snackbar, onNext = { withAccount { model.create(session, name) } }, back = back)
+    else ComputerAgainContent(model.busy, model.error, snackbar, onNext = { withAccount { model.renew(container, session, chatId) } }, back = back)
     return
   }
-  var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-  LaunchedEffect(model.codeEndsAt) { while (now < model.codeEndsAt) { delay(1000); now = System.currentTimeMillis() } }
+  var now by remember(setup) { mutableLongStateOf(System.currentTimeMillis()) }
+  LaunchedEffect(setup) { while (now < setup.expiresAt) { delay(1000); now = System.currentTimeMillis() } }
   // The computer's first message is its list of actions.
-  val hello by remember(setup.chatId) { container.db.chats().latestHello(setup.chatId) }.collectAsStateWithLifecycle(null)
+  val connected by remember(setup.chatId, model.from) {
+    container.db.chats().messagesFrom(setup.chatId, model.from + 1).map { list -> list.any { !it.mine && it.raw?.startsWith("{\"k\":\"hello\"") == true } }.distinctUntilChanged()
+  }.collectAsStateWithLifecycle(false)
   ComputerStepsContent(
-    setup, codeLeftMs = model.codeEndsAt - now, connected = hello != null, opening = runner.busy, snackbar = snackbar,
-    onCopy = { label, value -> scope.launch { clipboard.setClipEntry(sensitiveClip(label, value)); snackbar.showSnackbar("$label copied") } },
+    setup, codeLeftMs = setup.expiresAt - now, connected = connected, opening = runner.busy, making = model.busy, problem = model.error, snackbar = snackbar,
+    onCopy = { label, value -> scope.launch { clipboard.setClipEntry(clipOf(label, value, secret = true)); snackbar.showSnackbar("$label copied") } },
     onOpen = {
       runner.run(onDone = { openChat(setup.chatId) }) { if (container.store.chat(setup.chatId) == null) session.engine.refreshChats() }
     },
-    onStartAgain = model::startAgain, back = back,
+    onNewCode = { withAccount { model.renew(container, session, setup.chatId) } }, back = back,
   )
+}
+
+/** Before a new code for a known computer: making it switches the computer on again, so not without a tap. */
+@Composable
+internal fun ComputerAgainContent(busy: Boolean, error: String?, snackbar: SnackbarHostState? = null, onNext: () -> Unit, back: () -> Unit) = LwScreen(
+  title = "Set up the computer again", back = back, snackbar = snackbar,
+  bottom = { SlowNote(busy); LwButton("Make a new code", onNext, Modifier.fillMaxWidth(), busy = busy) },
+) {
+  PageIntro("Connect it to the same chat", "You get a new one-time code for the script on your computer. The chat, its messages and its key stay the same.")
+  error?.let { Notice(it, icon = LwIcons.Error, kind = NoticeKind.Danger) }
 }
 
 @Composable
@@ -116,13 +141,10 @@ internal fun ComputerNameContent(name: String, onName: (String) -> Unit, busy: B
   )
 }
 
-/** "9:41" */
-internal fun countdown(ms: Long): String = (ms.coerceAtLeast(0) / 1000).let { "%d:%02d".format(java.util.Locale.ROOT, it / 60, it % 60) }
-
 @Composable
 internal fun ComputerStepsContent(
-  setup: ScriptSetup, codeLeftMs: Long, connected: Boolean, opening: Boolean, snackbar: SnackbarHostState? = null,
-  onCopy: (label: String, value: String) -> Unit, onOpen: () -> Unit, onStartAgain: () -> Unit, back: () -> Unit,
+  setup: ScriptSetup, codeLeftMs: Long, connected: Boolean, opening: Boolean, making: Boolean = false, problem: String? = null, snackbar: SnackbarHostState? = null,
+  onCopy: (label: String, value: String) -> Unit, onOpen: () -> Unit, onNewCode: () -> Unit, back: () -> Unit,
 ) = LwScreen(
   title = "Connect ${setup.title}", back = back, snackbar = snackbar,
   bottom = { LwButton("Open chat", onOpen, Modifier.fillMaxWidth(), if (connected) ButtonKind.Primary else ButtonKind.Secondary, LwIcons.ChatBubble, busy = opening) },
@@ -137,13 +159,17 @@ internal fun ComputerStepsContent(
         "One-time code",
         when {
           connected -> "Used. You don't need it anymore."
-          expired -> "This code is too old. If your computer isn't connected yet, start again. You can delete this chat in Chat info."
-          else -> "Works once, for ${countdown(codeLeftMs)} more. Some scripts call it a pairing code."
+          expired -> "This code is too old. If your computer isn't connected yet, make a new one. The rest stays the same."
+          else -> "Works once. Time left: ${clock(codeLeftMs)}. Some scripts call it a pairing code."
         },
       ) {
         when {
           connected -> Unit
-          expired -> LwButton("Start again", onStartAgain, kind = ButtonKind.Secondary, icon = LwIcons.Refresh)
+          expired -> Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
+            LwButton("Make a new code", onNewCode, kind = ButtonKind.Secondary, icon = LwIcons.Refresh, busy = making)
+            SlowNote(making)
+            problem?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = LinkWellTheme.colors.danger, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+          }
           else -> Value(setup.pairingCode, big = true) { onCopy("One-time code", setup.pairingCode) }
         }
       },

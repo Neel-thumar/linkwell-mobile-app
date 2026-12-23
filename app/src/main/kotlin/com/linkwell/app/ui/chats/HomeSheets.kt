@@ -12,13 +12,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import com.linkwell.app.ChatExit
 import com.linkwell.app.app
 import com.linkwell.app.data.db.ChatPrefsEntity
 import com.linkwell.app.data.db.updatePrefs
+import com.linkwell.app.ui.chat.RenameForMeDialog
+import com.linkwell.app.ui.chat.exitWords
 import com.linkwell.app.ui.common.AppScope
 import com.linkwell.app.ui.common.Runner
 import com.linkwell.app.ui.components.ConfirmDialog
-import com.linkwell.app.ui.components.InputDialog
 import com.linkwell.app.ui.components.LwIcons
 import com.linkwell.app.ui.components.LwSheet
 import com.linkwell.app.ui.components.SheetRow
@@ -71,15 +73,9 @@ internal fun ChatRowSheet(line: ChatLine, snackbar: SnackbarHostState, screen: C
   fun change(what: (ChatPrefsEntity) -> ChatPrefsEntity) { AppScope.launch { dao.updatePrefs(line.id, what) } }
 
   when {
-    renaming -> InputDialog(
-      "Rename for me", "Name", "Save", onDismiss, allowEmpty = true, initial = line.customName.orEmpty(),
-      body = "Only you see this name, on this phone." + (line.originalName?.let { " Leave it empty to use “$it” again." } ?: ""),
-    ) { name -> change { it.copy(customName = name.ifEmpty { null }) } }
+    renaming -> RenameForMeDialog(line.id, line.customName, line.originalName, onDismiss)
 
-    removing -> ConfirmDialog(
-      "Remove ${line.title} from this phone?", "Its messages and photos are deleted from this phone. Others keep theirs. You can't undo this.",
-      "Remove from this phone", onDismiss,
-    ) { runner.run { container.deleteChatLocally(line.id) } }
+    removing -> exitWords(ChatExit.REMOVE_FROM_PHONE, line.title, line.group, null).let { w -> ConfirmDialog(w.title, w.body, w.confirm, onDismiss) { runner.run { container.deleteChatLocally(line.id) } } }
 
     else -> LwSheet(onDismiss, title = line.title) {
       ChatRowActions(

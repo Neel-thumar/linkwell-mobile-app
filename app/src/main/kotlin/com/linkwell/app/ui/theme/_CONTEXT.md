@@ -15,5 +15,3 @@ Verified: 2026-12-23
 - Does: `Space`, `Sizes`, `Corners`, `Elevation`, `Motion`, `LocalReducedMotion`.
 ### [Theme.kt](./Theme.kt)
 - Does: `LinkWellTheme` (maps the roles to Material 3, provides reduced motion), `SystemBarIcons`.
-### [Legacy.kt](./Legacy.kt)
-- Does: deprecated `Iris`, `BrandGradient`, `HeroGradient`, `SenderColors` in the new colours, until no screen uses them.

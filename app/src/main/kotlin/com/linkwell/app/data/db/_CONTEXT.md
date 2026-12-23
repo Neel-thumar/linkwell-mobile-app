@@ -9,6 +9,7 @@ Verified: 2026-12-23
 ### [Database.kt](./Database.kt)
 - Does: entities `chats` (+ v2 `sharedName`, `nameCursor`), `messages` (unique `serverId`), `reactions`, `pending_ops`, `device_names`, v2 `chat_prefs` (customName, pinnedAt, archived, draft) and `starred`; `ChatDao`: `chatRows()` (list with last message, unread, prefs; pinned first), `messagesFlow`, `searchText` (LIKE, `!` escape), `starred`, `usage`, `updatePrefs`, `allMessages` (export). v4 `attachments` (file per message, see [files](../../../../../../../../../_context/files.md)); v5 adds `chat_prefs.wallpaper`, `markedUnread`. `chatRows` also gives `lastMime`/`lastFileName`, `markedUnread`. `AppDatabase` version 5 with AutoMigrations 1→2→3→4→5 (each tested by installing over the previous build on the owner's phone).
 - Careful: schema change = bump version + Migration (AutoMigration works only for added tables/columns with defaults); schemas export to `app/schemas/` (commit them). Unsent messages (cursor null) sort last. Never put this phone's settings in `chats`: the engine rewrites chat rows from earlier copies.
+- Careful: change prefs only with `updatePrefs`: it reads and writes in one transaction (`changePrefs`), so a draft save and a pin at the same moment both stay. `upsertPrefs` with a copy read earlier loses one of them.
 ### [RoomChatStore.kt](./RoomChatStore.kt)
 - Does: core `ChatStore` on Room, plus entity/model mappers (`toModel`, `toEntity`).
 - How: `batch` is a Room transaction. Message state text `QUEUED` = SENDING + `queued` (no schema change).

@@ -17,6 +17,16 @@ import kotlinx.serialization.json.JsonElement
 
 @Serializable data class IssueCredentialResponse(val token: String)
 
+/** A token of a device (never the token itself). */
+@Serializable data class CredentialDto(val id: String, val deviceId: String = "")
+
+@Serializable data class CredentialListResponse(val credentials: List<CredentialDto> = emptyList())
+
+/** Which device is in which chat. */
+@Serializable data class AssignmentDto(val deviceId: String, val channelId: String)
+
+@Serializable data class AssignmentListResponse(val assignments: List<AssignmentDto> = emptyList())
+
 @Serializable
 data class ChannelDto(
   val id: String,

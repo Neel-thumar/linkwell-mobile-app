@@ -42,7 +42,9 @@ import com.linkwell.app.MediaKey
 import com.linkwell.app.app
 import com.linkwell.app.data.db.toModel
 import com.linkwell.app.ui.common.ImageSizes
+import com.linkwell.app.ui.common.clock
 import com.linkwell.app.ui.common.rememberCachedImage
+import com.linkwell.app.ui.common.sizeText
 import com.linkwell.app.ui.components.EmptyState
 import com.linkwell.app.ui.components.FilterToggle
 import com.linkwell.app.ui.components.LwIconButton
@@ -151,7 +153,7 @@ private fun FileRow(a: Attachment, playing: Boolean, onClick: () -> Unit, onShar
 
 /** "PDF · 2.4 MB", "0:14 · 58 kB". */
 internal fun fileDetail(context: Context, a: Attachment): String =
-  listOfNotNull(if (a.isAudio) clock(a.durationMs) else fileKind(a.name), FileActions.sizeText(context, a.size)).joinToString(" · ")
+  listOfNotNull(if (a.isAudio) clock(a.durationMs) else fileKind(a.name), sizeText(context, a.size)).joinToString(" · ")
 
 /** The ending of a file name as people know it ("PDF"); null when there is none that reads like one. */
 internal fun fileKind(name: String): String? = name.substringAfterLast('.', "").takeIf { e -> e.length in 1..5 && e.all { it.isLetterOrDigit() } }?.uppercase()

@@ -3,15 +3,6 @@ package com.linkwell.app.ui.common
 import com.linkwell.core.chat.Peer
 import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
-import java.util.concurrent.ConcurrentHashMap
-
-private val formatters = ConcurrentHashMap<Pair<String, Locale>, DateTimeFormatter>()
-
-/** The formatter for [pattern] in the phone's language; building one is slow, so each is made once. */
-internal fun dateFormat(pattern: String): DateTimeFormatter =
-  formatters.getOrPut(pattern to Locale.getDefault()) { DateTimeFormatter.ofPattern(pattern) }
 
 /** "Last seen today at 14:05", "Last seen yesterday at 09:30", "Last seen 12 Dec". Null when never seen. */
 fun lastSeenText(iso: String?, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String? {

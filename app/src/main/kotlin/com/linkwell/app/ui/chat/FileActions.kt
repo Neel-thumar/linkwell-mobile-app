@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
-import android.text.format.Formatter
 import android.util.Base64
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
@@ -121,5 +120,4 @@ object FileActions {
     }
   }
 
-  fun sizeText(context: Context, bytes: Long): String = Formatter.formatShortFileSize(context, bytes)
 }

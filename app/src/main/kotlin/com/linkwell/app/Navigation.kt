@@ -13,10 +13,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.ViewModelStoreProvider
+import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreProvider
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavBackStack
@@ -29,6 +32,9 @@ import com.linkwell.app.data.db.updatePrefs
 import com.linkwell.app.ui.agent.AgentJoinScreen
 import com.linkwell.app.ui.agent.AgentRoomScreen
 import com.linkwell.app.ui.agent.AgentRoomsScreen
+import com.linkwell.app.ui.auth.UnreadableSignInScreen
+import com.linkwell.app.ui.calls.CallOverlay
+import com.linkwell.app.ui.lock.LockGate
 import com.linkwell.app.ui.settings.ComputerSetupScreen
 import com.linkwell.app.ui.auth.SignInAgainGate
 import com.linkwell.app.ui.auth.SignInScreen
@@ -59,6 +65,7 @@ import com.linkwell.app.ui.settings.StorageScreen
 import com.linkwell.app.ui.settings.UpdateScreen
 import com.linkwell.app.ui.settings.YouScreen
 import com.linkwell.app.ui.share.SharePickerScreen
+import com.linkwell.app.ui.share.joinDraft
 import com.linkwell.app.ui.theme.Motion
 
 /** The moves a screen can make. Screens get only the ones they need, as lambdas. */
@@ -71,40 +78,61 @@ private class Navigator(private val stack: NavBackStack<NavKey>) {
   fun replace(key: NavKey) { if (stack.size > 1) stack.removeAt(stack.lastIndex); open(key) }
   fun home() { while (stack.size > 1) stack.removeAt(stack.lastIndex) }
   /** A chat, straight above the home screen. */
-  fun chat(chatId: String) { home(); open(ChatKey(chatId)) }
+  fun chat(chatId: String) {
+    // Already in front: its screen stays. A second one of the same chat would open while the first leaves, and the leaving one
+    // would tell the container that the chat is closed.
+    if ((stack.lastOrNull() as? ChatKey)?.chatId == chatId) { while (stack.size > 2) stack.removeAt(1); return }
+    home(); open(ChatKey(chatId))
+  }
+}
+
+/**
+ * Everything behind the app lock. A new back stack per signed-in identity, and one for signed out; signing in again keeps the
+ * identity, so the stack stays.
+ */
+@Composable
+fun AppContent() {
+  val session by LocalContext.current.app.container.session.collectAsStateWithLifecycle()
+  val id = session?.identity?.deviceId
+  key(id) {
+    // Above the lock: the lock takes the screens away, and the default store of NavDisplay would end every view model with them
+    // (a voice recording, a half-filled sign-up, the one-time code for a computer).
+    val models = rememberViewModelStoreProvider()
+    LockGate {
+      val unreadable by LocalContext.current.app.container.unreadableSignIn.collectAsStateWithLifecycle()
+      val lost = unreadable
+      // Waiting codes, links and shared text stay in the container and are answered once the sign-in is back.
+      if (id == null && lost != null) UnreadableSignInScreen(lost) else AppNavigation(id, models)
+      CallOverlay()
+    }
+  }
 }
 
 @Composable
-fun AppNavigation() {
-  val container = LocalContext.current.app.container
-  val session by container.session.collectAsStateWithLifecycle()
-  val signedOutByHub by container.signedOutByHub.collectAsStateWithLifecycle()
-  val id = session?.identity?.deviceId
-  // A new back stack per signed-in identity, and one for signed out. Signing in again keeps the identity, so the stack stays.
-  key(id) {
-    val stack = rememberNavBackStack(if (id == null) StartKey else ChatsKey)
-    val go = remember(stack) { Navigator(stack) }
-    FromOutside(stack, go, signedIn = id != null)
-    LaunchedEffect(stack) {
-      snapshotFlow { stack.filterIsInstance<HasTicket>().map { it.ticket }.toSet() }.collect { Handoff.keepOnly(it) }
-    }
-    val forward = screenChange(forward = true)
-    val backward = screenChange(forward = false)
-    NavDisplay(
-      backStack = stack,
-      onBack = go::back,
-      entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator(), rememberViewModelStoreNavEntryDecorator()),
-      transitionSpec = { forward },
-      popTransitionSpec = { backward },
-      predictivePopTransitionSpec = { backward },
-      entryProvider = entryProvider {
-        connectEntries(go)
-        agentEntries(go)
-        if (id == null) signedOutEntries(go) else { homeEntries(go); chatEntries(go); youEntries(go) }
-      },
-    )
-    if (id != null && signedOutByHub) SignInAgainGate(useAnotherAccount = { go.open(SignOutKey) }, hidden = stack.lastOrNull() == SignOutKey)
+private fun AppNavigation(id: String?, models: ViewModelStoreProvider) {
+  val signedOutByHub by LocalContext.current.app.container.signedOutByHub.collectAsStateWithLifecycle()
+  val stack = rememberNavBackStack(if (id == null) StartKey else ChatsKey)
+  val go = remember(stack) { Navigator(stack) }
+  FromOutside(stack, go, signedIn = id != null)
+  LaunchedEffect(stack) {
+    snapshotFlow { stack.filterIsInstance<HasTicket>().map { it.ticket }.toSet() }.collect { Handoff.keepOnly(it) }
   }
+  val forward = screenChange(forward = true)
+  val backward = screenChange(forward = false)
+  NavDisplay(
+    backStack = stack,
+    onBack = go::back,
+    entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator(), rememberViewModelStoreNavEntryDecorator(models)),
+    transitionSpec = { forward },
+    popTransitionSpec = { backward },
+    predictivePopTransitionSpec = { backward },
+    entryProvider = entryProvider {
+      connectEntries(go)
+      agentEntries(go)
+      if (id == null) signedOutEntries(go) else { homeEntries(go); chatEntries(go); youEntries(go) }
+    },
+  )
+  if (id != null && signedOutByHub) SignInAgainGate(useAnotherAccount = { go.open(SignOutKey) }, hidden = stack.lastOrNull() == SignOutKey)
 }
 
 /** Things that arrive from outside the screens: scanned or tapped links, shared text, launcher shortcuts. */
@@ -126,7 +154,7 @@ private fun FromOutside(stack: NavBackStack<NavKey>, go: Navigator, signedIn: Bo
     container.pendingShare.value = null
     container.pendingOpenChat.value = null
     if (chatId != null && container.store.chat(chatId) != null) {
-      if (text != null) container.db.chats().updatePrefs(chatId) { it.copy(draft = text) }
+      if (text != null) container.db.chats().updatePrefs(chatId) { it.copy(draft = joinDraft(it.draft, text)) }
       go.chat(chatId)
     } else if (text != null) {
       go.open(shareKey(text, forward = false))
@@ -137,7 +165,7 @@ private fun FromOutside(stack: NavBackStack<NavKey>, go: Navigator, signedIn: Bo
 private fun EntryProviderScope<NavKey>.signedOutEntries(go: Navigator) {
   entry<StartKey> { StartScreen(open = go::open) }
   entry<SignUpKey> { SignUpScreen(open = go::open, back = go::back) }
-  entry<SignInKey> { SignInScreen(open = go::open, back = go::back) }
+  entry<SignInKey> { SignInScreen(back = go::back) }
 }
 
 /** Signed in or out: the question about a scanned chat code. */
@@ -146,7 +174,7 @@ private fun EntryProviderScope<NavKey>.connectEntries(go: Navigator) {
     val container = LocalContext.current.app.container
     val link by container.pendingChatCode.collectAsStateWithLifecycle()
     // The code is forgotten when the person says no, or has joined; it stays while they set up an account.
-    val code = remember { link }
+    val code = latest(link)
     if (code == null) Gone(go) else JoinChatScreen(
       code, open = go::open,
       back = { container.pendingChatCode.value = null; go.back() },
@@ -187,14 +215,14 @@ private fun EntryProviderScope<NavKey>.youEntries(go: Navigator) {
   entry<AddPhoneKey> { AddPhoneScreen(open = go::open, back = go::back) }
   entry<PhonesKey> { PhonesScreen(open = go::open, back = go::back) }
   entry<LookKey> { LookScreen(open = go::open, back = go::back) }
-  entry<PrivacyKey> { PrivacyScreen(open = go::open, back = go::back) }
+  entry<PrivacyKey> { PrivacyScreen(back = go::back) }
   entry<StorageKey> { StorageScreen(open = go::open, back = go::back) }
   entry<AdvancedKey> { AdvancedScreen(open = go::open, back = go::back) }
   entry<HelpKey> { k -> HelpScreen(k.topic, back = go::back) }
   entry<UpdateKey> { UpdateScreen(back = go::back) }
   // Signing out empties the session, which switches to the signed-out stack by itself.
   entry<SignOutKey> { SignOutScreen(open = go::open, back = go::back) }
-  entry<ComputerSetupKey> { ComputerSetupScreen(back = go::back, openChat = go::chat) }
+  entry<ComputerSetupKey> { k -> ComputerSetupScreen(k.chatId, back = go::back, openChat = go::chat) }
 }
 
 /** AI chats: the same screens signed in and signed out. */
@@ -204,12 +232,20 @@ private fun EntryProviderScope<NavKey>.agentEntries(go: Navigator) {
   entry<AgentJoinKey> {
     val container = LocalContext.current.app.container
     val link by container.pendingAgentLink.collectAsStateWithLifecycle()
-    val one = remember { link }
+    val one = latest(link)
     if (one == null) Gone(go) else AgentJoinScreen(
       one, back = { container.pendingAgentLink.value = null; go.back() },
       joined = { roomKey -> container.pendingAgentLink.value = null; go.replace(AgentRoomKey(roomKey)) },
     )
   }
+}
+
+/** The last link that was there: another one tapped meanwhile replaces it, but answering (which empties the container) does not blank the page. */
+@Composable
+private fun <T : Any> latest(link: T?): T? {
+  val last = remember { mutableStateOf(link) }
+  if (link != null) last.value = link
+  return last.value
 }
 
 /** The content of this screen was only in memory and Android ended the app since: step back instead of showing an empty page. */

@@ -71,6 +71,7 @@ import com.linkwell.app.ui.theme.LinkWellTheme
 import com.linkwell.app.ui.theme.Motion
 import com.linkwell.app.ui.theme.Sizes
 import com.linkwell.app.ui.theme.Space
+import com.linkwell.app.ui.theme.isLargeText
 import kotlin.math.ceil
 
 // Parts of a conversation, shared by chats, AI chats and computer cards. They hold no chat logic.
@@ -83,19 +84,19 @@ fun bubbleGap(first: Boolean) = if (first) 10.dp else 2.dp
 /**
  * One bubble: marigold and to the right when [mine], plain and to the left otherwise. [first]/[last] = place in a run
  * of one sender. Place it in a full-width Row aligned to its side. Padding inside is for text; media can go edge to
- * edge with [flush].
+ * edge with [flush]. The labels tell a screen reader what a tap and a long press do.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun Bubble(
   mine: Boolean, modifier: Modifier = Modifier, first: Boolean = true, last: Boolean = true, flush: Boolean = false,
-  onClick: (() -> Unit)? = null, onLongClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit,
+  onClick: (() -> Unit)? = null, onLongClick: (() -> Unit)? = null, clickLabel: String? = null, longClickLabel: String? = null, content: @Composable ColumnScope.() -> Unit,
 ) {
   val c = LinkWellTheme.colors
   val shape = Corners.bubble(mine, first, last)
   val haptics = LocalHapticFeedback.current
   val taps = if (onClick != null || onLongClick != null) Modifier.combinedClickable(
-    onClick = onClick ?: {}, onLongClickLabel = "Reply, react and more",
+    onClick = onClick ?: {}, onClickLabel = clickLabel, onLongClickLabel = longClickLabel,
     onLongClick = onLongClick?.let { { haptics.performHapticFeedback(HapticFeedbackType.LongPress); it() } },
   ) else Modifier
   Column(
@@ -347,19 +348,25 @@ fun ComposerPanel(text: String, modifier: Modifier = Modifier, icon: Painter = L
   }
 }
 
-/** The composer while a voice message is recorded: bin, time, send. [time]: "0:07". */
+/** The composer while a voice message is recorded, or waits after the recording had to stop ([running] false): bin, time, send. [time]: "0:07". */
 @Composable
-fun RecordingBar(time: String, onDelete: () -> Unit, onSend: () -> Unit, modifier: Modifier = Modifier) {
+fun RecordingBar(time: String, running: Boolean, onDelete: () -> Unit, onSend: () -> Unit, modifier: Modifier = Modifier) {
   val c = LinkWellTheme.colors
+  val words = if (running) "Recording" else "Not sent yet"
+  @Composable fun Time() = Text(time, style = MaterialTheme.typography.bodyLarge, color = c.ink, modifier = Modifier.clearAndSetSemantics {})
   ComposerArea(modifier) {
     ComposerButton(LwIcons.Delete, "Delete recording", onDelete)
     Row(
-      Modifier.weight(1f).heightIn(min = Space.target).shadow(Elevation.floating, Corners.card).clip(Corners.card).background(c.raised).padding(horizontal = Space.l),
+      Modifier.weight(1f).heightIn(min = Space.target).shadow(Elevation.floating, Corners.card).clip(Corners.card).background(c.raised).padding(horizontal = Space.l, vertical = Space.xs),
       verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-      Box(Modifier.size(10.dp).background(c.danger, Corners.round))
-      Text("Recording", style = MaterialTheme.typography.bodyLarge, color = c.ink, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-      Text(time, style = MaterialTheme.typography.bodyLarge, color = c.ink, modifier = Modifier.clearAndSetSemantics {})
+      if (running) Box(Modifier.size(10.dp).background(c.danger, Corners.round))
+      // Under each other at large text, so neither is cut.
+      Column(Modifier.weight(1f)) {
+        Text(words, style = MaterialTheme.typography.bodyLarge, color = c.ink)
+        if (isLargeText) Time()
+      }
+      if (!isLargeText) Time()
     }
     ComposerButton(LwIcons.Send, "Send voice message", onSend, primary = true)
   }

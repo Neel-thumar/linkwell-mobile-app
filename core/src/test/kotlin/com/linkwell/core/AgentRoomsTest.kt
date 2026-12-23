@@ -107,7 +107,13 @@ private class FakeAgentStore : AgentStore {
   override suspend fun deleteRoom(key: String) { rooms.remove(key); messages.values.removeAll { it.roomKey == key } }
   override suspend fun messageByServerId(roomKey: String, serverId: String) = messages.values.firstOrNull { it.roomKey == roomKey && it.serverId == serverId }
   override suspend fun messageByLocalId(localId: String) = messages[localId]
-  override suspend fun upsertMessage(message: AgentMessage) { messages[message.localId] = message }
+  override suspend fun upsertMessage(message: AgentMessage) {
+    // Like the unique index in the app's database: a second row with the same hub id is refused.
+    check(message.serverId == null || messages.values.none { it.localId != message.localId && it.roomKey == message.roomKey && it.serverId == message.serverId }) { "UNIQUE constraint failed" }
+    messages[message.localId] = message
+  }
+  override suspend fun unsentMessages(roomKey: String) = of(roomKey).filter { it.mine && it.serverId == null }.sortedBy { it.sentAt }
+  override suspend fun deleteMessage(localId: String) { messages.remove(localId) }
   fun of(key: String) = messages.values.filter { it.roomKey == key }
 }
 
@@ -161,6 +167,67 @@ class AgentRoomsTest {
     assertEquals(1, hub.messages.size) // the hub stored it once (same Idempotency-Key)
     rooms2.sync(key)
     assertEquals(1, store.of(key).size)
+  }
+
+  /** The hub stores every message, but the answers of the first [lost] sends never arrive. */
+  private fun losing(lost: Int = 1) = object : AgentApi by hub {
+    var left = lost
+    override suspend fun send(hub: String, token: String, text: String, idempotencyKey: String): AgentSendResponse {
+      val r = this@AgentRoomsTest.hub.send(hub, token, text, idempotencyKey)
+      if (left > 0) { left--; throw HubException.Network(java.io.IOException("lost answer")) }
+      return r
+    }
+  }
+
+  @Test fun `a message whose answer was lost becomes sent when sync brings it`() = runTest {
+    val key = rooms.join(link, null)
+    val r = AgentRooms(losing(), store, tokens)
+    runCatching { r.send(key, "hi") }
+    val local = store.of(key).single()
+    r.sync(key)
+    assertEquals(listOf(local.localId to AgentSendState.SENT), store.of(key).map { it.localId to it.state })
+    assertNull(r.retry(local.localId)) // nothing left to retry
+  }
+
+  @Test fun `retry works when an earlier version already stored a second copy`() = runTest {
+    val key = rooms.join(link, null)
+    val r = AgentRooms(losing(), store, tokens)
+    runCatching { r.send(key, "hi") }
+    val local = store.of(key).single()
+    store.upsertMessage(AgentMessage("m1", key, "m1", 1, true, "hi", "2026-12-19T12:00:00Z"))
+    r.retry(local.localId)
+    assertEquals(listOf(local.localId to AgentSendState.SENT), store.of(key).map { it.localId to it.state })
+  }
+
+  @Test fun `two unsent messages with the same words end up as two on the hub`() = runTest {
+    val key = rooms.join(link, null)
+    var arrives = false
+    val api = object : AgentApi by hub {
+      var on = true
+      override suspend fun send(hub: String, token: String, text: String, idempotencyKey: String): AgentSendResponse {
+        if (on && !arrives) { arrives = true; throw HubException.Network(java.io.IOException("never left")) }
+        val r = this@AgentRoomsTest.hub.send(hub, token, text, idempotencyKey)
+        if (on) { on = false; throw HubException.Network(java.io.IOException("lost answer")) }
+        return r
+      }
+    }
+    val r = AgentRooms(api, store, tokens)
+    runCatching { r.send(key, "ok") }; runCatching { r.send(key, "ok") } // only the second one arrived
+    r.sync(key) // nobody can tell which: one becomes sent
+    assertEquals(1, store.of(key).count { it.state == AgentSendState.FAILED })
+    repeat(2) { store.of(key).firstOrNull { it.state == AgentSendState.FAILED }?.let { r.retry(it.localId) } }
+    assertEquals(2, hub.messages.size)
+    assertEquals(setOf("m1", "m2"), store.of(key).map { it.serverId }.toSet())
+    assertTrue(store.of(key).all { it.state == AgentSendState.SENT })
+  }
+
+  @Test fun `a send cut off by a kill can be retried`() = runTest {
+    val key = rooms.join(link, null)
+    store.upsertMessage(AgentMessage("agentmsg-1", key, null, null, true, "hi", "2026-12-19T12:00:00Z", AgentSendState.SENDING))
+    rooms.recover(key)
+    assertEquals(AgentSendState.FAILED, store.of(key).single().state)
+    rooms.retry("agentmsg-1")
+    assertEquals(AgentSendState.SENT, store.of(key).single().state)
   }
 
   @Test fun `start makes a room and gives an agent invite to paste`() = runTest {

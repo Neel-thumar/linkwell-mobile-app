@@ -121,10 +121,6 @@ internal fun PhonesContent(
       SettingSection {
         SettingItem("Add another phone", LwIcons.Add, opens = true, onClick = onAdd)
       }
-      Explain(
-        "A code made for a new phone also gets a line here, even if nobody used it. You can sign it out.",
-        Modifier.padding(horizontal = Space.gutter, vertical = Space.s),
-      )
     }
   }
 }

@@ -31,6 +31,7 @@ import com.linkwell.app.ui.components.NoticeKind
 import com.linkwell.app.ui.components.PageIntro
 import com.linkwell.app.ui.components.SlowNote
 import com.linkwell.app.ui.components.WorkingPane
+import com.linkwell.app.ui.qr.USED_CODE
 import com.linkwell.app.ui.theme.LinkWellTheme
 import com.linkwell.app.ui.theme.Sizes
 import com.linkwell.app.ui.theme.Space
@@ -51,7 +52,7 @@ internal class AgentJoinForm(name: String) : WorkModel() {
 
   private fun failed(e: Throwable, whilePreviewing: Boolean) {
     // 400: the text looks like a link but is not one the hub knows.
-    if (e is HubException.NotFound || e is HubException.BadRequest) { stop = USED_LINK; tryAgain = false }
+    if (e is HubException.NotFound || e is HubException.BadRequest) { stop = USED_CODE; tryAgain = false }
     else if (whilePreviewing) { stop = friendlyError(e); tryAgain = true }
     else problem = friendlyError(e)
   }
@@ -81,7 +82,8 @@ internal class AgentJoinForm(name: String) : WorkModel() {
 @Composable
 fun AgentJoinScreen(link: AgentLink, back: () -> Unit, joined: (String) -> Unit) {
   val container = LocalContext.current.app.container
-  val form = viewModel { AgentJoinForm(container.session.value?.identity?.username.orEmpty()) }
+  // One form per link: another one may be tapped while this page is open.
+  val form = viewModel(key = "join" + link.hashCode()) { AgentJoinForm(container.session.value?.identity?.username.orEmpty()) }
   LaunchedEffect(form) { if (form.stop == null) form.look(container, link) }
   form.joined?.let { key -> LaunchedEffect(key) { joined(key) } }
   AgentJoinContent(form, link.hub.takeIf { it != container.agentHub() }?.substringAfter("://"), back, { form.look(container, link) }) { form.join(container, link) }

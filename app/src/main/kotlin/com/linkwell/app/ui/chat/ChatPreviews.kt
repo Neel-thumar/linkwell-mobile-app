@@ -13,10 +13,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import com.linkwell.app.data.db.ChatPage
 import com.linkwell.app.data.db.UnreadStart
+import com.linkwell.app.ui.components.AvatarKind
 import com.linkwell.app.ui.components.FindBar
 import com.linkwell.app.ui.components.LwIconButton
 import com.linkwell.app.ui.components.LwIcons
 import com.linkwell.app.ui.components.ReactionCount
+import com.linkwell.app.ui.components.RecordingBar
 import com.linkwell.app.ui.components.SheetBody
 import com.linkwell.app.ui.theme.LinkWellTheme
 import com.linkwell.core.chat.AttState
@@ -27,6 +29,7 @@ import com.linkwell.core.chat.SendState
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
+import kotlinx.coroutines.flow.MutableStateFlow
 
 // The real conversation pieces with made-up messages.
 
@@ -53,12 +56,14 @@ private val talk = listOf(
 private val media = listOf(
   theirs("m1", "09:12", "The view from our room", Content.MEDIA), theirs("m2", "09:13", null, Content.MEDIA), theirs("m3", "09:14", null, Content.MEDIA),
   mine("m4", "09:20", "Tickets for Saturday", Content.MEDIA), mine("m5", "09:21", null, Content.MEDIA, SendState.SENDING), mine("m6", "09:30", null, Content.MEDIA, SendState.FAILED),
+  mine("m7", "09:31", null, Content.MEDIA, SendState.SENDING), mine("m8", "09:31", null, Content.MEDIA, SendState.SENDING), mine("m9", "09:32", null, Content.MEDIA, SendState.SENDING, queued = true),
 )
 private val files = listOf(
   file("7", "audio/mp4", "Voice message.m4a", AttState.READY, ms = 14_000),
   file("m1", "image/jpeg", "a.jpg", AttState.READY, w = 1600, h = 1200), file("m2", "image/jpeg", "b.jpg", AttState.REMOTE, 2_400_000, 900, 1600),
   file("m3", "application/vnd.openxmlformats", "A very long file name about the train times.docx", AttState.EXPIRED), file("m4", "application/pdf", "Tickets Saturday.pdf", AttState.READY),
   file("m5", "audio/mp4", "Voice message.m4a", AttState.UPLOADING, ms = 7_000), file("m6", "image/jpeg", "c.jpg", AttState.FAILED, w = 1200, h = 1200),
+  file("m7", "image/jpeg", "d.jpg", AttState.UPLOADING, w = 1600, h = 1000), file("m8", "application/pdf", "Map.pdf", AttState.UPLOADING), file("m9", "application/pdf", "Later.pdf", AttState.UPLOADING),
 ).associateBy { it.messageLocalId }
 private val others = listOf(
   theirs("g1", "09:10", "Who brings the food?", name = "Ravi"), theirs("g2", "09:11", "Me and Zoya", name = "Aunt Meena"), theirs("g3", "09:11", "I make the rice", name = "Aunt Meena", reply = "g1"),
@@ -70,18 +75,18 @@ private val priya = ChatHead("Priya Shah", "Online", online = true)
 
 @Composable
 private fun Screen(
-  messages: List<ChatMessage>, head: ChatHead = priya, look: ListLook = ListLook(), unread: UnreadStart? = null, empty: EmptyChat? = null, find: Boolean = false, bottom: @Composable () -> Unit = { Write() },
+  messages: List<ChatMessage>, head: ChatHead = priya, look: ListLook = ListLook(), unread: UnreadStart? = null, empty: EmptyChat? = null, find: Boolean = false, calls: Boolean = !look.group, bottom: @Composable () -> Unit = { Write() },
 ) = ChatFrame(
   null, remember { SnackbarHostState() },
   top = {
     if (find) FindBar("saturday", {}, "2 of 7", {}, {}, {})
     else ChatHeader(head, {}, {}) {
-      if (!look.group) { LwIconButton(LwIcons.Videocam, "Video call", {}); LwIconButton(LwIcons.Call, "Voice call", {}) }
+      if (calls) { LwIconButton(LwIcons.Videocam, "Video call", {}); LwIconButton(LwIcons.Call, "Voice call", {}) }
       LwIconButton(LwIcons.More, "More", {})
     }
   },
   bottom = bottom,
-) { MessageList(rowsOf(ChatPage(messages, files, messages.associateBy { it.localId }), unread, day), look, MessageEvents(), rememberLazyListState(), empty = empty) }
+) { MessageList(rowsOf(ChatPage(messages, files, messages.associateBy { it.localId }), unread, day), look, MessageEvents(uploads = MutableStateFlow(mapOf("m7" to 0.6f, "m8" to 0.4f))), rememberLazyListState(), empty = empty) }
 
 @Composable
 private fun Write(text: String = "", reply: ReplyTo? = null, edit: EditOf? = null) = Composer(text, {}, reply, edit, files = true, enterSends = false, focus = null, {}, {}, {}, {}, {}, {})
@@ -91,32 +96,33 @@ private val answer = ReplyTo("6", "6", "Priya Shah", "Sorry, was driving. 7 is f
 
 @Composable private fun Talk() = Screen(talk, look = full, unread = UnreadStart("6", 2)) { Write(reply = answer) }
 @Composable private fun Media() = Screen(media)
-@Composable private fun Group() = Screen(others, ChatHead("Goa trip", "2 online · Aunt Meena, Ravi, Zoya, You"), ListLook(group = true, canReply = true, flash = "g2")) { Write("On my way, should I pick someone up on the") }
+@Composable private fun Group() = Screen(others, ChatHead("Goa trip", "2 online · Aunt Meena, Ravi, Zoya, You", kind = AvatarKind.Group), ListLook(group = true, canReply = true, flash = "g2")) { Write("On my way, should I pick someone up on the") }
 
 @Preview(widthDp = 360, heightDp = 860) @Composable fun ConversationLight() = LinkWellTheme(false, true) { Talk() }
 @Preview(widthDp = 360, heightDp = 860) @Composable fun ConversationDark() = LinkWellTheme(true, true) { Talk() }
 @Preview(widthDp = 360, heightDp = 860, fontScale = 2f) @Composable fun ConversationBig() = LinkWellTheme(false, true) { Talk() }
-@Preview(widthDp = 360, heightDp = 1150) @Composable fun MediaLight() = LinkWellTheme(false, true) { Media() }
-@Preview(widthDp = 360, heightDp = 1150) @Composable fun MediaDark() = LinkWellTheme(true, true) { Media() }
-@Preview(widthDp = 360, heightDp = 1150, fontScale = 2f) @Composable fun MediaBig() = LinkWellTheme(false, true) { Media() }
+@Preview(widthDp = 360, heightDp = 1500) @Composable fun MediaLight() = LinkWellTheme(false, true) { Media() }
+@Preview(widthDp = 360, heightDp = 1500) @Composable fun MediaDark() = LinkWellTheme(true, true) { Media() }
+@Preview(widthDp = 360, heightDp = 1500, fontScale = 2f) @Composable fun MediaBig() = LinkWellTheme(false, true) { Media() }
 @Preview(widthDp = 360, heightDp = 760) @Composable fun GroupLight() = LinkWellTheme(false, true) { Group() }
 @Preview(widthDp = 360, heightDp = 760, fontScale = 2f) @Composable fun GroupBig() = LinkWellTheme(true, true) { Group() }
 
 @Preview(widthDp = 720, heightDp = 640) @Composable
 fun EmptyAndLocked() = Row {
   LinkWellTheme(false, true) { Box(Modifier.weight(1f)) { Screen(emptyList(), empty = EmptyChat("Private: only people in this chat can read it.", "Say hi 👋", private = true)) } }
-  LinkWellTheme(true, true) { Box(Modifier.weight(1f)) { Screen(others.filter { it.content == Content.LOCKED }, ChatHead("Goa trip", "Locked on this phone"), ListLook(group = true)) { NoComposer(NoWriting.Locked, false) {} } } }
+  LinkWellTheme(true, true) { Box(Modifier.weight(1f)) { Screen(others.filter { it.content == Content.LOCKED }, ChatHead("Goa trip", "Locked on this phone", kind = AvatarKind.Group), ListLook(group = true)) { NoComposer(NoWriting.Locked, false) {} } } }
 }
 
 @Preview(widthDp = 720, heightDp = 640) @Composable
 fun WaitingAndHint() = Row {
-  LinkWellTheme(false, true) { Box(Modifier.weight(1f)) { Screen(emptyList(), ChatHead("New chat", "Waiting for your friend"), empty = EmptyChat("Nobody is here yet. Your friend has to scan the code.", "Show the code")) } }
-  LinkWellTheme(true, true) { Box(Modifier.weight(1f)) { Screen(listOf(mine("h", "09:00", "Hi 👋")), look = ListLook(otherName = "Priya")) { NoComposer(NoWriting.ReadOnly, false) {} } } }
+  LinkWellTheme(false, true) { Box(Modifier.weight(1f)) { Screen(emptyList(), ChatHead("New chat", "Waiting for your friend", waiting = true), calls = false, empty = EmptyChat("Nobody is here yet. Your friend has to scan the code.", "Show the code")) } }
+  LinkWellTheme(true, true) { Box(Modifier.weight(1f)) { Screen(listOf(mine("h", "09:00", "Hi 👋")), look = ListLook(otherName = "Priya"), calls = false) { NoComposer(NoWriting.ReadOnly, false) {} } } }
 }
 
 @Composable private fun Composers() = Column {
   Write(); Write("See you there"); Write(edit = EditOf("4", "I booked two seats", "I booked three seats")); Write(edit = EditOf("4", "I booked two seats", "I booked three seats", saving = true))
   VoiceComposer(false, { 7_000 }, {}, {})
+  RecordingBar("0:07", running = true, {}, {})
   NoComposer(NoWriting.Locked, true) {}; NoComposer(NoWriting.Gone, false) {}
 }
 @Preview(widthDp = 720) @Composable fun ComposersBoth() = Row { for (d in listOf(false, true)) LinkWellTheme(d, true) { Box(Modifier.weight(1f)) { Composers() } } }

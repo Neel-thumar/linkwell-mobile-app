@@ -120,6 +120,10 @@ class OkHttpHub(
 
   override suspend fun disableDevice(deviceId: String) = callUnit(post("devices/$deviceId/disable", null).account())
 
+  override suspend fun credentials(deviceId: String): List<CredentialDto> = call<CredentialListResponse>(get("credentials?deviceId=$deviceId").account()).credentials
+
+  override suspend fun assignments(channelId: String): List<AssignmentDto> = call<AssignmentListResponse>(get("assignments?channelId=$channelId").account()).assignments
+
   override suspend fun issueDeviceToken(deviceId: String, ttlDays: Int, label: String): String {
     val body = buildJsonObject {
       put("deviceId", deviceId)
@@ -241,8 +245,10 @@ class OkHttpHub(
 
   // The signed links point at the object store, not the hub: no cookies, no bearer, and the headers
   // must be exactly the ones the hub signed (Content-Length is part of the signature).
-  override suspend fun upload(url: String, headers: Map<String, String>, bytes: ByteArray) {
-    val b = Request.Builder().url(url).put(bytes.toRequestBody(null))
+  override suspend fun upload(url: String, headers: Map<String, String>, bytes: ByteArray) = upload(url, headers, bytes) {}
+
+  override suspend fun upload(url: String, headers: Map<String, String>, bytes: ByteArray, onProgress: (Long) -> Unit) {
+    val b = Request.Builder().url(url).put(Counted(bytes, onProgress))
     headers.forEach { (k, v) -> if (!k.equals("content-length", ignoreCase = true) && !k.equals("host", ignoreCase = true)) b.header(k, v) }
     executeBytes(b, plain = transferHttp)
   }
@@ -280,6 +286,23 @@ class OkHttpHub(
    */
   private fun postOnce(path: String, body: JsonElement?) =
     Request.Builder().url(api.resolve(path)!!).post(OneShot(body?.toString()?.toRequestBody(JSON) ?: EMPTY))
+
+  /** Written in small pieces, so that somebody can watch. */
+  private class Counted(private val bytes: ByteArray, private val onProgress: (Long) -> Unit) : RequestBody() {
+    override fun contentType() = null
+    override fun contentLength() = bytes.size.toLong()
+    override fun writeTo(sink: BufferedSink) {
+      var done = 0
+      while (done < bytes.size) {
+        val n = minOf(PIECE, bytes.size - done)
+        sink.write(bytes, done, n)
+        sink.flush() // out of the buffer: otherwise the count would run ahead of the network
+        done += n
+        onProgress(done.toLong())
+      }
+    }
+    private companion object { const val PIECE = 32 * 1024 }
+  }
 
   private class OneShot(private val body: RequestBody) : RequestBody() {
     override fun contentType() = body.contentType()

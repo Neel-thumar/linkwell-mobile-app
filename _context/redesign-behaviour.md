@@ -213,55 +213,56 @@ Copy rules: one idea per sentence, about 12 words; say what happened, then what 
 - **Expert load:** advanced things are one labelled step away, never deleted, never on the ordinary path.
 
 ## 9. Acceptance checks
+State 2026-12-23. `[x]` met by the code (read, and unit-tested or rendered where possible). `[~]` built, but only a phone or a running server can prove it. `[ ]` not met. Nothing was run on a phone.
 
 **All screens**
-- [ ] No user-visible "hub", "device", "token", "script", "room", "pairing" outside Advanced and computer setup; "key" only there and in Privacy › Advanced.
-- [ ] Every `Runner` action shows progress; a tap while busy is visibly disabled, not ignored.
-- [ ] No raw exception text reaches a snackbar; `friendlyError` ends in the generic string.
-- [ ] QR content is never copyable, shareable or logged.
-- [ ] Usable at 200% font size; every icon button has a content description.
+- [x] No user-visible "hub", "device", "token", "script", "room", "pairing" outside Advanced and computer setup; "key" only there and in Privacy › Advanced. **Met; "Type a chat key" also stands in the Unlock sheet, marked Advanced, as 4.9 asks.**
+- [x] Every `Runner` action shows progress; a tap while busy is visibly disabled, not ignored. **Met.**
+- [x] No raw exception text reaches a snackbar; `friendlyError` ends in the generic string. **Met, FriendlyErrorTest.**
+- [x] QR content is never copyable, shareable or logged. **Met; only the computer setup copies its values, marked sensitive.**
+- [~] Usable at 200% font size; every icon button has a content description. **Needs a device: rendered at 200%; TalkBack and the real font setting not tried.**
 
 **First open and sign-in**
-- [ ] One welcome screen, two main choices; server address only under Advanced.
-- [ ] Password sign-in warns about locked chats before submitting.
-- [ ] A chat code scanned signed out leads to its join question after sign-in, and is never written to disk.
+- [x] One welcome screen, two main choices; server address only under Advanced. **Met.**
+- [x] Password sign-in warns about locked chats before submitting. **Met.**
+- [~] A chat code scanned signed out leads to its join question after sign-in, and is never written to disk. **Needs a device: the code stays in memory and its question opens on the new stack; it is gone if Android ends the app before.**
 
 **Home**
-- [ ] Top bar holds title, search and my photo only; New sheet has 3 rows plus "Connect something else".
-- [ ] AI chats and Archived rows appear only when not empty; filters only from 10 chats.
-- [ ] Never two waiting chats made by Show my code; a waiting row never shows my own name or "say hi".
-- [ ] A draft shows even in a chat without messages (today `ChatListScreen.kt:428` hides it).
-- [ ] The five connection states of 4.10 are distinct, and none covers the list.
+- [x] Top bar holds title, search and my photo only; New sheet has 3 rows plus "Connect something else". **Met.**
+- [x] AI chats and Archived rows appear only when not empty; filters only from 10 chats. **Met.**
+- [x] Never two waiting chats made by Show my code; a waiting row never shows my own name or "say hi". **Met (`unusedWaitingChat`).**
+- [x] A draft shows even in a chat without messages (today `ChatListScreen.kt:428` hides it). **Met.**
+- [~] The five connection states of 4.10 are distinct, and none covers the list. **Needs a device: words and timing are in code; a sleeping server and flight mode not tried.**
 
 **Code screens**
-- [ ] Person code opens the chat within about 10 s of a join with the app connected; polling stops when the screen is hidden.
-- [ ] Group code shows the joined count. Phone code shows a countdown and can be renewed.
+- [~] Person code opens the chat within about 10 s of a join with the app connected; polling stops when the screen is hidden. **Needs a device: two phones.**
+- [~] Group code shows the joined count. Phone code shows a countdown and can be renewed. **Needs a device: code and renewal built, the count needs a second phone.**
 
 **Chat**
-- [ ] ⋮ is a dropdown at its button with at most 6 items; owners never see Leave.
-- [ ] A locked chat has an Unlock button; after a valid scan old messages open without leaving the chat.
-- [ ] Picked photos never send without a Send tap.
-- [ ] Message delete always asks for scope; "only for me" can be undone.
-- [ ] Opens at the first unread message with a divider.
-- [ ] Offline text says "Will send when connected"; no message shows the clock after an app restart.
-- [ ] Call and attach buttons follow `HubCapabilities`.
+- [x] ⋮ is a dropdown at its button with at most 6 items; owners never see Leave. **Met.**
+- [~] A locked chat has an Unlock button; after a valid scan old messages open without leaving the chat. **Needs a device: all three ways are wired; needs real codes.**
+- [x] Picked photos never send without a Send tap. **Met.**
+- [x] Message delete always asks for scope; "only for me" can be undone. **Met; Undo shows about 4 s instead of 5 s (see decisions in redesign screens).**
+- [~] Opens at the first unread message with a divider. **Needs a device: scroll place and jumps.**
+- [~] Offline text says "Will send when connected"; no message shows the clock after an app restart. **Needs a device: kill the app while sending. A queued message keeps its clock on purpose, because it is still sent.**
+- [x] Call and attach buttons follow `HubCapabilities`. **Met; call buttons are also hidden while a chat waits for its friend.**
 
 **Chat info**
-- [ ] Has a "Show code" row in every chat I may invite to, two-person chats included (4.9 depends on it).
-- [ ] Privacy row is a plain sentence; key tools are behind Advanced and complete (show, copy, enter, change).
-- [ ] After a key change the code screen for members opens.
-- [ ] Exactly one of Leave / Delete for everyone / Remove from this phone, matching my role.
+- [x] Has a "Show code" row in every chat I may invite to, two-person chats included (4.9 depends on it). **Met.**
+- [x] Privacy row is a plain sentence; key tools are behind Advanced and complete (show, copy, enter, change). **Met.**
+- [~] After a key change the code screen for members opens. **Needs a device: against a server.**
+- [x] Exactly one of Leave / Delete for everyone / Remove from this phone, matching my role. **Met, ChatInfoTest; offline and unknown it shows none and says why.**
 
 **You**
-- [ ] At most 12 rows on the first level; Sign out is last and leads to a page with counts and safer options.
-- [ ] "My phones" does not claim another phone stops getting messages. Until that is possible: "This stops the phone from starting chats or adding people. It can still read messages."
-- [ ] On a QR-added phone, actions needing the account ask for the password instead of failing.
+- [x] At most 12 rows on the first level; Sign out is last and leads to a page with counts and safer options. **Met, 11 rows.**
+- [x] "My phones" does not claim another phone stops getting messages. Until that is possible: "This stops the phone from starting chats or adding people. It can still read messages." **Met in another way: signing a phone out now really stops it (`disableDevice`), so the page says that. Never tried against a server.**
+- [~] On a QR-added phone, actions needing the account ask for the password instead of failing. **Needs a device: a phone added by code.**
 
-**Calls** [ ] An unreachable person offers "Send a message". [ ] Refused camera still allows voice.
+**Calls** [~] An unreachable person offers "Send a message". [~] Refused camera still allows voice. **Both built; need a device.**
 
 **AI chats and computer**
-- [ ] The not-private line and end time are visible without a menu; remove is possible without long-press.
-- [ ] Computer setup is numbered steps with the 10-minute limit visible; everything the tester used (actions, forms, lock check, key) still works.
+- [x] The not-private line and end time are visible without a menu; remove is possible without long-press. **Met.**
+- [~] Computer setup is numbered steps with the 10-minute limit visible; everything the tester used (actions, forms, lock check, key) still works. **Needs a device: steps and time limit are met; cards, forms and lock check need a script.**
 
 ## Careful
 - Scanning a chat code as an existing member is safe: the hub answers `already_member` and does not use the code up.

@@ -37,6 +37,10 @@ interface AccountApi {
   suspend fun enableDevice(deviceId: String): DeviceDto
   /** Switches a device off: its tokens stop working at once. 404 when it is not this account's. */
   suspend fun disableDevice(deviceId: String)
+  /** Tokens ever given to a device of this account. None: nobody has used its pairing code yet. */
+  suspend fun credentials(deviceId: String): List<CredentialDto>
+  /** Which of this account's devices are in a chat. */
+  suspend fun assignments(channelId: String): List<AssignmentDto>
   suspend fun issueDeviceToken(deviceId: String, ttlDays: Int, label: String): String
   suspend fun channels(): List<ChannelDto>
   suspend fun createChannel(type: String, name: String, retentionCount: Int, maxPayloadBytes: Int): ChannelDto
@@ -115,5 +119,7 @@ interface CallApi {
 /** Moves encrypted bytes straight to and from the hub's object storage through signed links (no auth header). */
 interface FileTransfer {
   suspend fun upload(url: String, headers: Map<String, String>, bytes: ByteArray)
+  /** [onProgress] gets the bytes handed to the network so far; on any thread, often. */
+  suspend fun upload(url: String, headers: Map<String, String>, bytes: ByteArray, onProgress: (Long) -> Unit) = upload(url, headers, bytes)
   suspend fun download(url: String): ByteArray
 }

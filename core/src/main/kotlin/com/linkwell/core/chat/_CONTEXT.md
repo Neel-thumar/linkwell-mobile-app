@@ -25,6 +25,7 @@ Verified: 2026-12-23
 - Careful: groups are titled `sharedName ?: channel name`; refreshChats must keep `sharedName`. Write chat rows from a fresh `store.chat()` read after applying messages (applying can change the chat).
 - Sending: `send`/`sendFile`/`retry` run in the engine's own scope, so leaving a screen does not cancel them. Request surely not sent (`HubException.Network.requestSent` false) → `queued`; unclear → FAILED. `flushQueued` sends the queue in order per chat; `recover` settles what a kill left. `retry` and every `after=` sync first look for the stored copy of an unclear message (`matchUnsent`).
 - Also: `deleteWithUndo`/`undoDelete`, `addKey` (old code never replaces the key the hub calls current), `unusedWaitingChat`, `watchJoins`, `addCallLine`, `close` (sign-out). What the UI may rely on: [redesign core API](../../../../../../../../_context/redesign-core-api.md).
+- Files: `uploads` (progress by local id), `cancelUpload` (under the chat lock, so it either comes before the message is announced or answers false).
 - Used by: app [ForegroundSync](../../../../../../../../app/src/main/kotlin/com/linkwell/app/sync/ForegroundSync.kt) and screens.
 - Careful: ops are applied locally right after publish and again when synced (idempotent).
 

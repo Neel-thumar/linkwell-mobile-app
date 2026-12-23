@@ -10,6 +10,9 @@ import com.linkwell.core.crypto.Enc1Key
 import com.linkwell.core.crypto.FileCrypto
 import com.linkwell.core.hub.ChannelDto
 import com.linkwell.core.hub.HubCapabilities
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -115,5 +118,57 @@ class FilesTest {
     assertTrue(bob.store.visible("c1").single().deleted)
     assertTrue(bob.media.files.isEmpty())
     assertNull(bob.store.attachments[got.localId])
+  }
+
+  // ---- progress and cancel ----
+
+  @Test fun `an upload shows its progress`() = runTest {
+    val alice = Phone("dA", "alice"); alice.engine.refreshChats(); alice.engine.sync("c1")
+    val seen = mutableListOf<Float>()
+    hub.onUpload = { size, tell ->
+      for (part in listOf(4, 2, 1)) { tell((size / part).toLong()); seen += alice.engine.uploads.value.values.single() }
+    }
+    val sent = alice.engine.sendFile("c1", photo, meta)
+    assertEquals(SendState.SENT, sent.state)
+    assertEquals(listOf(.25f, .5f, 1f), seen.map { Math.round(it * 20) / 20f }); assertTrue(alice.engine.uploads.value.isEmpty())
+  }
+
+  @Test fun `cancelling an upload leaves nothing on either phone`() = runTest {
+    val alice = Phone("dA", "alice"); val bob = Phone("dB", "bob")
+    listOf(alice, bob).forEach { it.engine.refreshChats(); it.engine.sync("c1") }
+    val started = CompletableDeferred<Unit>()
+    hub.onUpload = { _, _ -> started.complete(Unit); awaitCancellation() }
+    val sending = async { alice.engine.sendFile("c1", photo, meta) }
+    started.await()
+    assertTrue(alice.engine.cancelUpload(alice.store.visible("c1").single().localId))
+    sending.await() // no error to show
+    assertTrue(alice.store.messages.isEmpty()); assertTrue(alice.store.attachments.isEmpty()); assertTrue(alice.media.files.isEmpty())
+    assertTrue(alice.engine.uploads.value.isEmpty()); assertTrue(hub.messages.isEmpty())
+    hub.onUpload = null
+    assertEquals(SendState.SENT, alice.engine.sendFile("c1", photo, meta).state) // the chat is not blocked
+    bob.engine.sync("c1"); assertEquals(1, bob.store.visible("c1").size)
+  }
+
+  @Test fun `a message that is being announced can no longer be cancelled`() = runTest {
+    val alice = Phone("dA", "alice"); alice.engine.refreshChats(); alice.engine.sync("c1")
+    val started = CompletableDeferred<Unit>(); val go = CompletableDeferred<Unit>()
+    hub.onPublish = { started.complete(Unit); go.await() }
+    val sending = async { alice.engine.sendFile("c1", photo, meta) }
+    started.await()
+    val cancelled = async { alice.engine.cancelUpload(alice.store.visible("c1").single().localId) }
+    go.complete(Unit)
+    assertFalse(cancelled.await()); assertEquals(SendState.SENT, sending.await().state)
+    assertEquals(1, alice.media.files.size); assertFalse(alice.engine.cancelUpload(alice.store.visible("c1").single().localId))
+  }
+
+  @Test fun `a file waiting for the connection can be cancelled`() = runTest {
+    var online = false
+    val store = FakeStore(); val media = FakeMedia()
+    val engine = ChatEngine(hub.device("dA"), store, FakeKeys().apply { map["c1"] = key }, { Me("dA", "alice") }, { caps }, media, hub.transfer, online = { online })
+    engine.refreshChats()
+    val waiting = engine.sendFile("c1", photo, meta)
+    assertTrue(waiting.queued); assertTrue(engine.cancelUpload(waiting.localId))
+    online = true; engine.flushQueued()
+    assertTrue(store.messages.isEmpty()); assertTrue(media.files.isEmpty()); assertTrue(hub.messages.isEmpty())
   }
 }

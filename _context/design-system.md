@@ -16,7 +16,7 @@ Why these: marigold and green are near-opposites, so mine and theirs separate wi
 ## Tokens ([theme](../app/src/main/kotlin/com/linkwell/app/ui/theme/_CONTEXT.md))
 | Need | Use |
 |---|---|
-| Colour | `LinkWellTheme.colors`: `paper` page · `raised` sheet, menu, dialog · `sunken` search, secondary button, notice · `chatBackground` · `ink` / `inkSoft` text · `line` hairline · `lineStrong` visible edge · `accent` · `accentSoft` · `mine*` / `theirs*` bubbles · `danger*` · `online` · `inverse*` snackbar · `person(key)` |
+| Colour | `LinkWellTheme.colors`: `paper` page · `raised` sheet, menu, dialog · `sunken` search, notice, code block · `control` secondary button · `chatBackground` · `ink` / `inkSoft` text · `line` hairline · `lineStrong` visible edge · `accent` · `accentSoft` · `mine*` / `theirs*` bubbles · `danger*` · `online` · `inverse*` snackbar · `person(key)` |
 | Text | `MaterialTheme.typography`; each slot's job is written in [Type.kt](../app/src/main/kotlin/com/linkwell/app/ui/theme/Type.kt). Nothing under 12 sp. Keys and codes: `MonoStyle` |
 | Distance, size | `Space` (gutter 20, target 48), `Sizes` |
 | Corners | `Corners`: controls 14, bubbles and notices 18, sheets and dialogs 26. Round only for people, counts, send and call buttons |
@@ -38,11 +38,11 @@ Typeface: Atkinson Hyperlegible Next and Mono (OFL, licence in `res/raw/atkinson
 | Questions | `ConfirmDialog` (title is the question with the name, body says what is lost and for whom, button is the verb), `DeleteMessageDialog`, `ChoiceDialog`, `InputDialog` |
 | Telling | `EmptyState`, `Notice`, `ConnectionLine(sync state .line)`, `SlowNote(busy)`, `WorkingPane`, `SkeletonRows`, `NumberedSteps`, `offerUndo` |
 | Codes | `CodeFrame { QrCode(..) }`: always white |
-| Chat | `Bubble` + `BubbleText(above = quote or name) { BubbleMeta }`, `BubbleNote`, `BubbleQuote`, `ReactionStrip`, `ReactionPicker`, `DayDivider`, `UnreadDivider`, `ChatNote`, `JumpToLatest`; `ComposerArea` with `ComposerButton`, `ComposerField`, `ComposerContext`; `ComposerPanel` instead of a composer; `RecordingBar` |
-| Media | `MediaFrame`, `FileTile`, `VoiceBar` with a `Transfer` state; `Removable` in the send preview |
+| Chat | `Bubble` + `BubbleText(above = quote or name) { BubbleMeta }`, `BubbleNote`, `BubbleQuote`, `ReactionStrip`, `ReactionPicker`, `DayDivider`, `UnreadDivider`, `ChatNote`, `JumpToLatest`; `ComposerArea` with `ComposerButton`, `ComposerField`, `ComposerContext`; `ComposerPanel` instead of a composer; `RecordingBar(running =)`; `MarkdownText(ink, soft, inset)` for laid-out text in a bubble |
+| Media | `MediaFrame`, `FileTile`, `VoiceBar` with a `Transfer` state and `onCancel` while sending; `Removable` in the send preview |
 | Calls | `CallHeader`, `CallControls`, `CallButton`, colours `CallColors` in both themes |
 
-[ComponentPreviews](../app/src/main/kotlin/com/linkwell/app/ui/preview/ComponentPreviews.kt) shows all of them; [SamplePreviews](../app/src/main/kotlin/com/linkwell/app/ui/preview/SamplePreviews.kt) puts home and a chat together. Copy from there.
+[ComponentPreviews](../app/src/main/kotlin/com/linkwell/app/ui/preview/ComponentPreviews.kt) shows all of them; every screen has its own `*Previews.kt`.
 
 ## Rules
 - Menus (owner's taste, 2026-12-20): ⋮ is a dropdown under its button; long-press is a plain list; no tile grids. The composer floats over the wallpaper.
@@ -54,16 +54,16 @@ Typeface: Atkinson Hyperlegible Next and Mono (OFL, licence in `res/raw/atkinson
 
 ## Check before calling a screen done
 - Render light, dark and `fontScale = 2f` at 360 dp and look at it: `android --no-metrics preview render :app --fqn=<file>Kt.<name> -o <folder>`. Heights over about 2340 px are cut and squash the last row.
-- Contrast is a unit test: [ThemeContrastTest](../app/src/test/kotlin/com/linkwell/app/ui/theme/ThemeContrastTest.kt) (text 4.5:1, edges 3:1, both themes). A new role or pairing needs a line there.
+- Contrast is a unit test: [ThemeContrastTest](../app/src/test/kotlin/com/linkwell/app/ui/theme/ThemeContrastTest.kt) (text 4.5:1, edges 3:1, `control` 1.3:1 against every surface, both themes). A new role or pairing needs a line there.
 
 ## Careful
 - `onMineSoft` is for `mine` only; on paper use `inkSoft`.
 - The mark's geometry lives twice: `linkRings` in [People.kt](../app/src/main/kotlin/com/linkwell/app/ui/components/People.kt) and `res/drawable/ic_launcher_foreground.xml` / `_monochrome.xml` (scaled 0.88). `BrandPreviewsKt.Marks` shows both.
 - Leaf lives twice: `Brand.Leaf` and `brand_leaf` in `res/values/colors.xml` (splash).
 - Text outside a Surface has no colour and renders black in dark mode.
-- [Legacy.kt](../app/src/main/kotlin/com/linkwell/app/ui/components/Legacy.kt) and theme/Legacy.kt keep old names compiling. Delete an entry when its last use goes.
 
 ## Decisions
+- 2026-12-23 Secondary buttons have their own colour `control` (replaces 2026-12-23 filled with `sunken`), because on the chat background and on dark incoming bubbles `sunken` could not be seen.
 - 2026-12-23 Marigold and leaf, colour belongs to people, flat paper (replaces 2026-12-18 Iris violet gradient, glow and gradient avatars), because the gradient covered interface and people alike and looked like many other apps.
 - 2026-12-23 Atkinson Hyperlegible Next (replaces 2026-12-18 Inter), for readability and distinct key characters.
 - 2026-12-23 Composer: attach left, camera inside the field, mic on the right which becomes send (replaces 2026-12-20 mic inside, camera outside), so the button under the thumb always sends something.

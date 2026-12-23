@@ -14,6 +14,9 @@ Verified: 2026-12-23
 - Does: `IdentityRepository` (load/save `Identity`: server, deviceId, deviceName, token, username, appToken, password), `SecureChatKeys` (core `ChatKeys`, entries `chatkey:<chatId>` = newest key, `chatkeyold:<chatId>` = older keys joined by commas, so past messages stay readable after a key change).
 - `SecureChatKeys` keeps keys in memory (`forget` on sign-out), `version` counts key changes, `saveOlder` adds a key for reading only. `SecureInvites` (core `InviteStore`): the last chat code per chat.
 - Careful: saving an identity with an app token writes `password` as null, which deletes a stored password.
+### [PhoneOwner.kt](./PhoneOwner.kt)
+- Does: `PhoneOwner` (plain prefs `owner`: server, device id and name, username of whoever's data is here; also the "erasing" mark of a sign-out), `UnreadableSignIn`, `PhoneHasChatsException`, `SavedLeftovers` (core `LeftoverStore`, prefs `leftovers`). No secrets in either. Used by [AppContainer](../AppContainer.kt); tested in [PhoneOwnerTest](../../../../../../test/kotlin/com/linkwell/app/data/PhoneOwnerTest.kt).
+- Careful: the mark is written before the first thing is erased and removed last, so a cut-off sign-out is finished at the next start instead of looking like an unreadable sign-in.
 ### [AvatarCache.kt](./AvatarCache.kt)
 - Does: profile photos by `<deviceId>-<avatarVersion>` in the cache dir + memory LRU; fetched via the session's DeviceApi. Used by `PeerAvatar`.
 ### [AppMediaStore.kt](./AppMediaStore.kt)

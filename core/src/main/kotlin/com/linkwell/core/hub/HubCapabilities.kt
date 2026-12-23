@@ -28,6 +28,8 @@ data class HubCapabilities(
   val liveUpdates: Boolean = false,
   /** Days a device token lives (hub max 365). */
   val deviceTokenDays: Int = 365,
+  /** Minutes a pairing code works. */
+  val pairingCodeMinutes: Int = 10,
   /** Days an invite QR stays valid (hub max 90). */
   val inviteDays: Int = 7,
   /** Profile photo limit (hub `avatarMaxBytes`). */
@@ -104,6 +106,7 @@ data class HubCapabilities(
         deviceTokenDays = l.deviceTokenMaxDays ?: base.deviceTokenDays,
         avatarMaxBytes = l.avatarMaxBytes ?: base.avatarMaxBytes,
         blobMaxBytes = l.blobMaxBytes ?: base.blobMaxBytes,
+        pairingCodeMinutes = l.pairingCodeMinutes?.takeIf { it > 0 } ?: base.pairingCodeMinutes,
         blobTtlDays = l.blobTtlDays ?: base.blobTtlDays,
         stunServers = r.calls?.stunServers ?: base.stunServers,
         callRingSeconds = r.calls?.ringSeconds ?: base.callRingSeconds,

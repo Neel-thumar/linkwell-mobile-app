@@ -53,3 +53,8 @@ private fun SignUpForm.second() { typeLink("https://example.org/signup#hubi_x");
 @Preview(widthDp = 360) @Composable fun PasswordOnceLight() = LinkWellTheme(false, true) { Once(PasswordForm(me)) }
 @Preview(widthDp = 360) @Composable fun PasswordOnceBusy() = LinkWellTheme(true, true) { Once(PasswordForm(me).apply { typePassword("secret") }, busy = true) }
 @Preview(widthDp = 360, fontScale = 2f) @Composable fun PasswordOnceBig() = LinkWellTheme(false, true) { Once(PasswordForm(me)) }
+
+@Composable private fun Unreadable(name: String?, canSignIn: Boolean, still: Boolean = false) = UnreadableContent(PasswordForm(name), canSignIn, still, trying = false, signingIn = false, onTry = {}, onSignIn = {}, onOther = {})
+@Preview(widthDp = 360, heightDp = 760) @Composable fun UnreadableLight() = LinkWellTheme(false, true) { Unreadable("neel", true) }
+@Preview(widthDp = 360, heightDp = 640) @Composable fun UnreadableWaitDark() = LinkWellTheme(true, true) { Unreadable(null, false, still = true) }
+@Preview(widthDp = 360, heightDp = 1400, fontScale = 2f) @Composable fun UnreadableBig() = LinkWellTheme(false, true) { Unreadable(null, true) }

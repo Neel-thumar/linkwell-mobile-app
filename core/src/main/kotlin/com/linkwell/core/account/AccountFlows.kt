@@ -42,6 +42,38 @@ interface InviteStore {
   suspend fun put(chatId: String, invite: SavedInvite?)
 }
 
+/** Something made on the hub that is of no use unless the flow that made it is finished. */
+data class Leftover(val id: String, val kind: Kind, /** Phone time; until then somebody may still use it. */ val until: Long = 0) {
+  enum class Kind {
+    /** A device made for a phone: useless when nobody redeemed its code in time. */
+    PHONE,
+    /** A device made for a script whose chat could not be finished. */
+    COMPUTER,
+    /** A chat that was not finished. */
+    CHAT,
+  }
+}
+
+/** Remembers [Leftover]s across a kill. Holds no secrets. */
+interface LeftoverStore {
+  suspend fun all(): List<Leftover>
+  suspend fun put(leftover: Leftover)
+  suspend fun remove(id: String)
+}
+
+private class MemoryLeftovers : LeftoverStore {
+  private val map = java.util.concurrent.ConcurrentHashMap<String, Leftover>()
+  override suspend fun all() = map.values.toList()
+  override suspend fun put(leftover: Leftover) { map[leftover.id] = leftover }
+  override suspend fun remove(id: String) { map.remove(id) }
+}
+
+/** The code another phone scans to join this account. [qr] holds secrets: draw it, never log or share it. [expiresAt] in this phone's time. */
+data class PhoneCode(val qr: String, val expiresAt: Long, val deviceId: String)
+
+/** The chat has no computer of this account, so there is nothing to set up again. */
+class NoComputerException : Exception("This chat has no computer of yours.")
+
 private class MemoryInvites : InviteStore {
   private val map = java.util.concurrent.ConcurrentHashMap<String, SavedInvite>()
   override suspend fun get(chatId: String) = map[chatId]
@@ -67,6 +99,7 @@ class AccountFlows(
   private val onAccountSignedOut: () -> Unit = {},
   private val invites: InviteStore = MemoryInvites(),
   private val now: () -> Long = System::currentTimeMillis,
+  private val leftovers: LeftoverStore = MemoryLeftovers(),
 ) {
   private val sessionLock = Mutex()
 
@@ -95,40 +128,151 @@ class AccountFlows(
   suspend fun createChat(name: String, direct: Boolean): String {
     val id = identity() ?: throw HubException.Unauthorized("Not signed in")
     val channelName = if (direct) Chat.directName(id.username) else name.trim()
-    return withSession { api ->
-      val c = caps()
-      val ch = api.createChannel(ChannelFormat.TYPE_JSON, channelName, c.maxRetention, c.maxPayloadBytes)
-      // Save the key before turning encryption on, so a crash cannot leave a chat nobody can read.
-      val key = Enc1Key.generate()
-      keys.save(ch.id, key)
-      api.setChannelEncrypted(ch.id, true)
-      if (c.keyId) runCatching { api.setChannelKeyId(ch.id, key.keyId) }
+    return making.withLock { orNothing { withSession { newChat(it, id, channelName) } } }
+  }
+
+  /** [computer]: a device to put into the chat before this phone. Call with [making]. */
+  private suspend fun newChat(api: AccountApi, id: Identity, name: String, computer: String? = null): String {
+    val c = caps()
+    val ch = api.createChannel(ChannelFormat.TYPE_JSON, name, c.maxRetention, c.maxPayloadBytes)
+    val unfinished = Leftover(ch.id, Leftover.Kind.CHAT)
+    leftovers.put(unfinished)
+    // Save the key before turning encryption on, so a crash cannot leave a chat nobody can read.
+    val key = Enc1Key.generate()
+    keys.save(ch.id, key)
+    api.setChannelEncrypted(ch.id, true)
+    if (c.keyId) runCatching { api.setChannelKeyId(ch.id, key.keyId) }
+    computer?.let { api.assignDevice(it, ch.id) }
+    // Last, and no longer a leftover from here: once this phone has the chat, a kill must never cost it.
+    leftovers.remove(ch.id)
+    try {
       api.assignDevice(id.deviceId, ch.id)
-      ch.id
+    } catch (e: Exception) {
+      withContext(NonCancellable) { leftovers.put(unfinished) }
+      throw e
+    }
+    return ch.id
+  }
+
+  // ---- what is left when something is not finished ----
+
+  /** Held while something is made, so that [tidy] does not take it for a leftover. */
+  private val making = Mutex()
+
+  /** Runs [block]; when it fails, takes back what it had made on the hub (now, or with the next [tidy]). */
+  private suspend fun <T> orNothing(block: suspend () -> T): T {
+    val before = leftovers.all().mapTo(HashSet()) { it.id }
+    return try {
+      block()
+    } catch (e: Exception) {
+      withContext(NonCancellable) { runCatching { cleanUp(failed = leftovers.all().mapTo(HashSet()) { it.id } - before) } }
+      throw e
     }
   }
 
-  /** Everything a person types into a script to connect it to a new chat. Contains secrets: show it, never log or share it as text. */
+  /**
+   * Switches off what was made on the hub and never used: devices whose code ran out before anyone scanned
+   * it, and chats that could not be finished. Usually asks the hub nothing. Call now and then; throws
+   * [HubException] when the hub cannot be asked (the rest waits for the next time).
+   */
+  suspend fun tidy() {
+    if (identity()?.canManage != true || !making.tryLock()) return
+    try { cleanUp() } finally { making.unlock() }
+  }
+
+  /** [replaced]: also phone codes that still work. [failed]: chats that go even if this phone was put into them a moment ago. */
+  private suspend fun cleanUp(replaced: Boolean = false, failed: Set<String> = emptySet()) {
+    for (x in leftovers.all()) {
+      try {
+        when (x.kind) {
+          Leftover.Kind.PHONE -> {
+            // A time far ahead: the phone's clock was changed.
+            if (!replaced && now() < x.until && x.until - now() < 2 * codeLife()) continue
+            withSession { if (it.credentials(x.id).isEmpty()) it.disableDevice(x.id) }
+          }
+          Leftover.Kind.COMPUTER -> withSession { it.disableDevice(x.id) }
+          Leftover.Kind.CHAT -> if (x.id in failed || hub.session().channels.none { it.id == x.id }) {
+            withSession { it.disableChannel(x.id) }
+            keys.remove(x.id)
+          }
+        }
+      } catch (e: HubException) {
+        // Gone or refused for good. Anything else may work the next time.
+        if (e !is HubException.NotFound && e !is HubException.Conflict && e !is HubException.BadRequest) throw e
+      }
+      leftovers.remove(x.id)
+    }
+  }
+
+  private fun codeLife() = caps().pairingCodeMinutes * 60_000L
+
+  // ---- computers ----
+
+  /**
+   * Everything a person types into a script to connect it to its chat. Contains secrets: show it, never log or share it as text.
+   * [pairingCode] works once, until [expiresAt] (this phone's time); then [newScriptCode] makes another.
+   */
   data class ScriptSetup(
     val chatId: String, val title: String, val server: String, val pairingCode: String, val key: String, val phoneDeviceId: String,
+    val expiresAt: Long = 0,
   )
 
   /**
    * A new encrypted chat for a script on a computer: also makes the script's own device (read and send only,
    * never chat management), assigns it to the chat and gives a one-time pairing code (10 minutes).
+   * When it fails halfway, what it had made is switched off again.
    */
   suspend fun createScriptChat(name: String): ScriptSetup {
     val id = identity() ?: throw HubException.Unauthorized("Not signed in")
     val title = name.trim().ifEmpty { "My computer" }
-    val chatId = createChat(title, direct = false)
-    val code = withSession { api ->
-      val device = api.createDevice("$title script".take(60))
-      api.assignDevice(device.id, chatId)
-      // Scopes in the pairing code exist only on hubs with `channel-manage`; older hubs give the default read+send scopes.
-      api.pairingCode(device.id, if (caps().channelManage) SCRIPT_SCOPES else null).code
+    return making.withLock {
+      orNothing {
+        withSession { api ->
+          // The chat comes last: until then there is nothing anyone could see.
+          val device = api.createDevice(scriptName(title))
+          leftovers.put(Leftover(device.id, Leftover.Kind.COMPUTER))
+          val (code, until) = scriptCode(api, device.id)
+          val chatId = newChat(api, id, title, computer = device.id)
+          val key = requireNotNull(keys.key(chatId)) { "The chat key is missing" }
+          leftovers.remove(device.id)
+          ScriptSetup(chatId, title, id.server, code, key.encoded, id.deviceId, until)
+        }
+      }
     }
-    val key = requireNotNull(keys.key(chatId)) { "The chat key is missing" }
-    return ScriptSetup(chatId, title, id.server, code, key.encoded, id.deviceId)
+  }
+
+  private fun scriptName(title: String) = "$title script".take(60)
+
+  private suspend fun scriptCode(api: AccountApi, deviceId: String): Pair<String, Long> {
+    // Counted from before the request, by this phone's clock: never promises more time than there is.
+    val asked = now()
+    // Scopes in the pairing code exist only on hubs with `channel-manage`; older hubs give the default read+send scopes.
+    return api.pairingCode(deviceId, if (caps().channelManage) SCRIPT_SCOPES else null).code to asked + codeLife()
+  }
+
+  /** The computer of [chat], when it belongs to this account: then [newScriptCode] can connect it (again). Asks the hub. */
+  suspend fun computerOf(chat: Chat): DeviceDto? = withSession { computerOf(it, chat) }
+
+  private suspend fun computerOf(api: AccountApi, chat: Chat): DeviceDto? {
+    val here = api.assignments(chat.id).map { it.deviceId }.toSet() - identity()?.deviceId
+    val scripts = api.devices().filter { it.id in here && (it.name.endsWith(" script") || it.name == scriptName(chat.title)) }
+    return scripts.firstOrNull { it.status == "active" } ?: scripts.firstOrNull()
+  }
+
+  /**
+   * A new one-time code for the computer of an existing chat: the first one ran out, or the script has to be
+   * set up again. Chat, key and device stay the same. A computer that was switched off is switched on again
+   * (its old token stays dead). The hub allows three unused codes at a time, else [HubException.BadRequest].
+   */
+  suspend fun newScriptCode(chat: Chat): ScriptSetup {
+    val id = identity() ?: throw HubException.Unauthorized("Not signed in")
+    val key = keys.key(chat.id) ?: throw IllegalStateException("This phone can't open this chat yet")
+    return withSession { api ->
+      val device = computerOf(api, chat) ?: throw NoComputerException()
+      if (device.status != "active") api.enableDevice(device.id)
+      val (code, until) = scriptCode(api, device.id)
+      ScriptSetup(chat.id, chat.title, id.server, code, key.encoded, id.deviceId, until)
+    }
   }
 
   /** QR text that lets one person (direct) or anyone with it (group) join the chat. */
@@ -219,15 +363,30 @@ class AccountFlows(
   suspend fun disableDevice(deviceId: String) = withSession { it.disableDevice(deviceId) }
 
   /** Makes a new device on this account and returns the QR another phone scans to become it. */
-  suspend fun addDeviceQr(newDeviceName: String): String {
+  suspend fun addDeviceQr(newDeviceName: String): String = phoneCode(newDeviceName).qr
+
+  /**
+   * Like [addDeviceQr], with the time the code works until. A code made earlier that nobody scanned stops
+   * working: its device is switched off. One that was scanned keeps its phone.
+   */
+  suspend fun phoneCode(newDeviceName: String): PhoneCode {
     val id = identity() ?: throw HubException.Unauthorized("Not signed in")
-    return withSession { api ->
-      val device = api.createDevice(newDeviceName)
-      for (ch in api.channels()) runCatching { api.assignDevice(device.id, ch.id) }
-      // With `channel-manage` the new phone may also manage chats (leave, remove, delete) without a password.
-      val code = api.pairingCode(device.id, if (caps().channelManage) PAIRED_SCOPES else null).code
-      // Chat keys travel in the QR (never through the hub), so the new phone can read encrypted chats.
-      QrLink.pair(id.server, code, keys.all().mapValues { it.value.encoded }, id.username)
+    return making.withLock {
+      try { cleanUp(replaced = true) } catch (e: HubException.Unauthorized) { throw e } catch (e: HubException) { /* the next time */ }
+      orNothing {
+        withSession { api ->
+          val device = api.createDevice(newDeviceName)
+          leftovers.put(Leftover(device.id, Leftover.Kind.PHONE)) // until 0: goes at once if this fails
+          for (ch in api.channels()) runCatching { api.assignDevice(device.id, ch.id) }
+          val asked = now()
+          // With `channel-manage` the new phone may also manage chats (leave, remove, delete) without a password.
+          val code = api.pairingCode(device.id, if (caps().channelManage) PAIRED_SCOPES else null).code
+          // The hub's time runs out a little later than ours: a minute more, so that nobody is cut off while scanning.
+          leftovers.put(Leftover(device.id, Leftover.Kind.PHONE, asked + codeLife() + 60_000))
+          // Chat keys travel in the QR (never through the hub), so the new phone can read encrypted chats.
+          PhoneCode(QrLink.pair(id.server, code, keys.all().mapValues { it.value.encoded }, id.username), asked + codeLife(), device.id)
+        }
+      }
     }
   }
 
@@ -310,6 +469,7 @@ class AccountFlows(
    * wipes local data even when the hub cannot be reached.
    */
   suspend fun signOut() {
+    runCatching { tidy() }
     if (caps().deviceSignOut) runCatching { hub.signOutDevice() }
     runCatching { hub.logout() }
   }

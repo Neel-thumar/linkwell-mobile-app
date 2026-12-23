@@ -63,7 +63,7 @@ class SecureStore internal constructor(private val prefs: SharedPreferences, pri
 
   fun keys(prefix: String): List<String> = prefs.all.keys.filter { it.startsWith(prefix) }
 
-  fun clear() = prefs.edit().clear().apply()
+  fun clear() { prefs.edit().clear().commit() }
 
   // A stored value is base64(iv + ciphertext); one made with a later master key starts with its number and ":".
 

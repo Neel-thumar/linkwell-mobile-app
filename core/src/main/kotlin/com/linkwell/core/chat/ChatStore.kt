@@ -68,6 +68,8 @@ interface ChatKeys {
     if (current != null) save(chatId, current)
   }
   suspend fun all(): Map<String, Enc1Key>
+  /** Forgets every key of [chatId]. Only for a chat that was given up while it was being made: keys exist nowhere else. */
+  suspend fun remove(chatId: String)
 
   /**
    * Id of a key made on this phone that the hub may or may not have heard of yet; the key itself is in

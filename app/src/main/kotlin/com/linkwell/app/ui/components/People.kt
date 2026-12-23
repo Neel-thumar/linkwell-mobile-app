@@ -14,6 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,7 +54,7 @@ enum class AvatarKind { Person, Group, Computer, Agent }
 fun Avatar(
   name: String,
   size: Dp = Sizes.avatarRow,
-  /** Old parameter; use [kind]. */
+  /** A symbol instead of the letters, for what is no chat of any [kind]: a phone, a code that waits. */
   icon: Painter? = null,
   modifier: Modifier = Modifier,
   kind: AvatarKind = AvatarKind.Person,
@@ -98,7 +99,8 @@ fun PeerAvatar(
   // Previews have no app container.
   if (deviceId == null || version == null || LocalInspectionMode.current) { Avatar(name, size, icon, modifier, kind, online = online); return }
   val cache = LocalContext.current.app.container.avatars
-  val image by produceState<ImageBitmap?>(null, deviceId, version) { value = runCatching { cache.get(deviceId, version) }.getOrNull() }
+  // One already in memory is there in the first frame, without a flash of letters.
+  val image by produceState(remember(deviceId, version) { cache.peek(deviceId, version) }, deviceId, version) { value = runCatching { cache.get(deviceId, version) }.getOrNull() }
   Avatar(name, size, icon, modifier, kind, photo = image, online = online)
 }
 

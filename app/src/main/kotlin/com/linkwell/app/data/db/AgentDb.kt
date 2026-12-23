@@ -86,6 +86,8 @@ interface AgentDao {
   @Query("SELECT * FROM agent_messages WHERE roomKey = :roomKey AND serverId = :serverId") suspend fun byServerId(roomKey: String, serverId: String): AgentMessageEntity?
   @Query("SELECT * FROM agent_messages WHERE localId = :localId") suspend fun byLocalId(localId: String): AgentMessageEntity?
   @Upsert suspend fun upsertMessage(m: AgentMessageEntity)
+  @Query("SELECT * FROM agent_messages WHERE roomKey = :roomKey AND mine = 1 AND serverId IS NULL ORDER BY sentAt") suspend fun unsent(roomKey: String): List<AgentMessageEntity>
+  @Query("DELETE FROM agent_messages WHERE localId = :localId") suspend fun deleteMessage(localId: String)
 }
 
 class RoomAgentStore(private val dao: AgentDao) : AgentStore {
@@ -96,6 +98,8 @@ class RoomAgentStore(private val dao: AgentDao) : AgentStore {
   override suspend fun messageByServerId(roomKey: String, serverId: String) = dao.byServerId(roomKey, serverId)?.toModel()
   override suspend fun messageByLocalId(localId: String) = dao.byLocalId(localId)?.toModel()
   override suspend fun upsertMessage(message: AgentMessage) = dao.upsertMessage(message.toEntity())
+  override suspend fun unsentMessages(roomKey: String) = dao.unsent(roomKey).map { it.toModel() }
+  override suspend fun deleteMessage(localId: String) = dao.deleteMessage(localId)
 }
 
 fun AgentRoomEntity.toModel() = AgentRoom(key, hub, you, peer, purpose, peerName, peerJoined, status, expiresAt, extendable, createdAt, cursor, readCursor, maxMessageBytes)

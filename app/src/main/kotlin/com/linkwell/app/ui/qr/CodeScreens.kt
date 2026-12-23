@@ -1,7 +1,6 @@
 package com.linkwell.app.ui.qr
 
 import android.app.Activity
-import android.os.SystemClock
 import android.view.WindowManager
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -49,6 +48,7 @@ import com.linkwell.app.AppContainer
 import com.linkwell.app.app
 import com.linkwell.app.ui.auth.rememberAccountGate
 import com.linkwell.app.ui.common.AppScope
+import com.linkwell.app.ui.common.clock
 import com.linkwell.app.ui.components.ButtonKind
 import com.linkwell.app.ui.components.CodeFrame
 import com.linkwell.app.ui.components.LwButton
@@ -185,31 +185,28 @@ private suspend fun AppContainer.chatCodeInfo(chatId: String): ChatCodeInfo {
   return ChatCodeInfo(chatCode(chatId), chat.title, kind)
 }
 
-private class PhoneCode(val qr: String, val leftOut: Int, val endsAt: Long)
+/** [endsAt]: this phone's time. */
+private class NewPhoneCode(val qr: String, val leftOut: Int, val endsAt: Long)
 
-/** "Scan with your new phone", ten-minute countdown, then "Make a new code". Spec 4.8. */
+/** "Scan with your new phone", countdown, then "Make a new code". Spec 4.8. */
 @Composable
 fun PhoneCodeScreen(back: () -> Unit) {
   val container = LocalContext.current.app.container
   val snackbar = remember { SnackbarHostState() }
   val withAccount = rememberAccountGate(snackbar)
-  val model = viewModel(key = "phone-code-${container.session.value?.identity?.deviceId}") { CodeModel({ c: PhoneCode -> c.qr }) { container.phoneCode() } }
+  val model = viewModel(key = "phone-code-${container.session.value?.identity?.deviceId}") { CodeModel({ c: NewPhoneCode -> c.qr }) { container.newPhoneCode() } }
   PhoneCodeContent(model.frame, model.made?.leftOut ?: 0, snackbar, back, { withAccount { model.load() } }) {
     model.made?.takeIf { model.frame is Frame.Ready }?.let { Countdown(it.endsAt, model::expire) }
   }
 }
 
-private suspend fun AppContainer.phoneCode(): PhoneCode {
+private suspend fun AppContainer.newPhoneCode(): NewPhoneCode {
   val s = session.value ?: throw HubException.Unauthorized("Not signed in")
-  val full = s.flows.addDeviceQr("LinkWell · added phone")
-  // The hub's ten minutes began a moment ago.
-  val endsAt = SystemClock.elapsedRealtime() + PHONE_CODE_MS
+  val code = s.flows.phoneCode("LinkWell · added phone")
   val newestFirst = db.chats().chatRows().first().filter { !it.gone }.sortedByDescending { it.lastAt.orEmpty() }.map { it.id }
-  val (qr, leftOut) = fitPhoneCode(full, newestFirst)
-  return PhoneCode(qr, leftOut, endsAt)
+  val (qr, leftOut) = fitPhoneCode(code.qr, newestFirst)
+  return NewPhoneCode(qr, leftOut, code.expiresAt)
 }
-
-private const val PHONE_CODE_MS = 10 * 60_000L - 15_000L
 
 // ---- watching ----
 
@@ -349,7 +346,7 @@ private fun LiveLine(text: String, done: Boolean) {
 @Composable
 private fun Countdown(endsAt: Long, onEnd: () -> Unit) {
   val end by rememberUpdatedState(onEnd)
-  fun left() = (endsAt - SystemClock.elapsedRealtime()).coerceAtLeast(0) / 1000
+  fun left() = (endsAt - System.currentTimeMillis()).coerceAtLeast(0) / 1000
   val seconds by produceState(left(), endsAt) {
     while (true) {
       value = left()
@@ -362,7 +359,7 @@ private fun Countdown(endsAt: Long, onEnd: () -> Unit) {
 
 @Composable
 internal fun CountdownLine(seconds: Long) = Text(
-  "Works for ${countdown(seconds)} more minutes", style = MaterialTheme.typography.titleMedium, color = LinkWellTheme.colors.accent, textAlign = TextAlign.Center,
+  "Time left: ${clock(seconds * 1000)}", style = MaterialTheme.typography.titleMedium, color = LinkWellTheme.colors.accent, textAlign = TextAlign.Center,
   modifier = Modifier.fillMaxWidth().padding(horizontal = Space.xl, vertical = Space.s),
 )
 

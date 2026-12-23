@@ -2,6 +2,7 @@ package com.linkwell.app.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -70,7 +71,7 @@ fun LwButton(
     !on -> Color.Transparent // with an outline, so it never looks like the secondary button
     kind == ButtonKind.Primary -> c.mine
     kind == ButtonKind.Danger -> c.dangerSoft
-    else -> c.sunken
+    else -> c.control
   }
   val ink = when {
     !on -> c.inkSoft
@@ -135,13 +136,13 @@ fun FloatingAction(text: String, icon: Painter, onClick: () -> Unit, modifier: M
   }
 }
 
-/** On/off chip for list filters ("Unread", "Groups"). A tick shows it is on, so colour is not the only sign. */
+/** On/off chip for list filters ("Unread", "Groups"). Off is an outline; on is filled and has a tick, so colour is not the only sign. */
 @Composable
 fun FilterToggle(text: String, on: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
   val c = LinkWellTheme.colors
   Box(modifier.heightIn(min = Space.target).widthIn(min = Space.target), contentAlignment = Alignment.Center) {
     Row(
-      Modifier.clip(Corners.control).background(if (on) c.accentSoft else c.sunken).toggleable(on, role = Role.Checkbox, onValueChange = onChange)
+      Modifier.clip(Corners.control).then(if (on) Modifier.background(c.accentSoft) else Modifier.border(1.dp, c.lineStrong, Corners.control)).toggleable(on, role = Role.Checkbox, onValueChange = onChange)
         .heightIn(min = 38.dp).padding(horizontal = Space.m, vertical = Space.xs),
       horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalAlignment = Alignment.CenterVertically,
     ) {

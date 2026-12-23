@@ -118,7 +118,8 @@ class SecureStoreTest {
   }
 }
 
-private class MapPrefs : SharedPreferences {
+/** Preferences in memory; strings only. */
+internal class MapPrefs : SharedPreferences {
   val map = linkedMapOf<String, Any?>()
   override fun getAll(): MutableMap<String, *> = map.toMutableMap()
   override fun getString(key: String, def: String?): String? = map[key] as String? ?: def

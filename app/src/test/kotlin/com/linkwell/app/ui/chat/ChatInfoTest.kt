@@ -68,7 +68,7 @@ class ChatInfoTest {
     fun hit(sender: String, mine: Boolean, body: String) = SearchHit("1", "c", "Goa trip", sender, mine, body, "2026-12-19T14:05:00Z")
     assertEquals("ravi · Goa trip", starredRow(hit("ravi", false, "hi"), false, null).title)
     assertEquals("You", starredRow(hit("neel", true, "hi"), true, null).title)
-    assertEquals("Photo: hi", starredRow(hit("ravi", false, "hi"), true, "Photo").text)
+    assertEquals("Photo · hi", starredRow(hit("ravi", false, "hi"), true, "Photo").text)
     assertEquals("Voice message", starredRow(hit("ravi", false, ""), true, "Voice message").text)
   }
 

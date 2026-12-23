@@ -22,7 +22,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.navigation3.runtime.NavKey
 import com.linkwell.app.app
 import com.linkwell.app.ui.components.ButtonKind
 import com.linkwell.app.ui.components.LwButton
@@ -45,7 +44,7 @@ import kotlinx.coroutines.launch
  * with the locked-chats warning before the button. Success switches to the signed-in stack by itself. Spec 4.1.
  */
 @Composable
-fun SignInScreen(@Suppress("UNUSED_PARAMETER") open: (NavKey) -> Unit, back: () -> Unit) {
+fun SignInScreen(back: () -> Unit) {
   val container = LocalContext.current.app.container
   val snackbar = remember { SnackbarHostState() }
   val scope = rememberCoroutineScope()

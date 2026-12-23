@@ -17,6 +17,7 @@ import com.linkwell.core.hub.OkHttpHub
 import com.linkwell.core.update.AppRelease
 import com.linkwell.core.update.Updates
 import java.io.File
+import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
@@ -41,7 +42,21 @@ sealed interface UpdateState {
   data class Downloading(val release: AppRelease, val progress: Float) : UpdateState
   /** Downloaded and verified; [file] is handed to Android's installer. */
   data class Ready(val release: AppRelease, val file: File) : UpdateState
+  /** [message] is a plain sentence for the user, never the text of an exception. */
   data class Failed(val message: String, val release: AppRelease? = null) : UpdateState
+}
+
+/** Its message is written for the user. */
+internal class UpdateProblem(message: String) : Exception(message)
+
+private inline fun expect(value: Boolean, otherwise: () -> String) { if (!value) throw UpdateProblem(otherwise()) }
+
+/** What to tell the user about a failed download. [free]: bytes left on the phone, [size]: the update's, 0 when unknown. */
+internal fun problem(e: Exception, free: Long, size: Long): String = when {
+  e is UpdateProblem -> e.message.orEmpty()
+  e is IOException && free < size.coerceAtLeast(1024 * 1024) -> "There isn't enough free space on this phone for the update."
+  e is IOException -> "The download didn't finish. Check your internet and try again."
+  else -> "The update couldn't be prepared. Please try again."
 }
 
 /**
@@ -118,7 +133,7 @@ class UpdateManager(private val context: Context) : DefaultLifecycleObserver {
         val req = Request.Builder().url(release.apkUrl).header("User-Agent", "LinkWell-Android").build()
         val digest = MessageDigest.getInstance("SHA-256")
         http.newCall(req).execute().use { r ->
-          check(r.isSuccessful) { "Download failed (HTTP ${r.code})" }
+          if (!r.isSuccessful) throw UpdateProblem("The update can't be downloaded right now. Please try again later.")
           val total = r.body.contentLength().takeIf { it > 0 } ?: release.sizeBytes
           r.body.byteStream().use { input ->
             file.outputStream().use { out ->
@@ -135,11 +150,11 @@ class UpdateManager(private val context: Context) : DefaultLifecycleObserver {
           }
         }
         val sha = digest.digest().joinToString("") { "%02x".format(it) }
-        release.sha256?.let { check(it == sha) { "The download was damaged. Try again." } }
+        release.sha256?.let { expect(it == sha) { "The download was damaged. Try again." } }
         verify(file)
         _state.value = UpdateState.Ready(release, file)
       } catch (e: Exception) {
-        _state.value = UpdateState.Failed(e.message ?: "Download failed. Try again.", release)
+        _state.value = UpdateState.Failed(problem(e, context.cacheDir.usableSpace, release.sizeBytes), release)
       }
     }
   }
@@ -148,13 +163,13 @@ class UpdateManager(private val context: Context) : DefaultLifecycleObserver {
   private fun verify(file: File) {
     val pm = context.packageManager
     val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) PackageManager.GET_SIGNING_CERTIFICATES else @Suppress("DEPRECATION") PackageManager.GET_SIGNATURES
-    val apk = pm.getPackageArchiveInfo(file.path, flags) ?: error("The downloaded file is not a valid app.")
+    val apk = pm.getPackageArchiveInfo(file.path, flags) ?: throw UpdateProblem("The downloaded file is not a valid app.")
     val me = pm.getPackageInfo(context.packageName, flags)
-    check(apk.packageName == context.packageName) {
+    expect(apk.packageName == context.packageName) {
       if (BuildConfig.DEBUG) "This is the development build: updates install only in the released LinkWell app." else "The download is not LinkWell."
     }
-    check(versionCode(apk) > versionCode(me)) { "The download is not newer than this version." }
-    check(certs(apk) == certs(me) && certs(me).isNotEmpty()) { "The download is not signed by LinkWell. It was not installed." }
+    expect(versionCode(apk) > versionCode(me)) { "The download is not newer than this version." }
+    expect(certs(apk) == certs(me) && certs(me).isNotEmpty()) { "The download is not signed by LinkWell. It was not installed." }
   }
 
   @Suppress("DEPRECATION")

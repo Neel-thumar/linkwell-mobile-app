@@ -1,9 +1,7 @@
 package com.linkwell.app.ui.settings
 
-import android.text.format.Formatter
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -24,8 +22,11 @@ import com.linkwell.app.ChatInfoKey
 import com.linkwell.app.app
 import com.linkwell.app.data.LocalCounts
 import com.linkwell.app.data.db.ChatUsage
+import com.linkwell.app.ui.chat.clearWords
+import com.linkwell.app.ui.chat.rememberChatExporter
 import com.linkwell.app.ui.common.plural
 import com.linkwell.app.ui.common.rememberRunner
+import com.linkwell.app.ui.common.sizeText
 import com.linkwell.app.ui.components.*
 import com.linkwell.app.ui.theme.*
 import kotlinx.coroutines.Dispatchers
@@ -43,6 +44,7 @@ fun StorageScreen(open: (NavKey) -> Unit, back: () -> Unit) {
   val snackbar = remember { SnackbarHostState() }
   val runner = rememberRunner(snackbar)
   val save = rememberSaveAllChats(snackbar)
+  val saveOne = rememberChatExporter(snackbar)
   var total by remember { mutableStateOf<Long?>(null) }
   var files by remember { mutableStateOf<Long?>(null) }
   var counts by remember { mutableStateOf<LocalCounts?>(null) }
@@ -61,17 +63,16 @@ fun StorageScreen(open: (NavKey) -> Unit, back: () -> Unit) {
     counts = container.localCounts()
   }
   StorageContent(
-    auto, total?.let { Formatter.formatShortFileSize(context, it) }, noFiles = files == 0L,
-    chats = usage.orEmpty().filter { it.messages > 0 }, sizeText = { Formatter.formatShortFileSize(context, it) }, saving = saving, counts = counts,
+    auto, total?.let { sizeText(context, it) }, noFiles = files == 0L,
+    chats = usage.orEmpty().filter { it.messages > 0 }, sizeText = { sizeText(context, it) }, saving = saving, counts = counts,
     clearing = { runner.isBusy(it) }, snackbar = snackbar, onAuto = container.prefs::setAutoDownload, onSave = save,
     onChat = { open(ChatInfoKey(it)) }, onDelete = { asking = it }, back = back,
   )
   asking?.let { u ->
-    ConfirmDialog(
-      "Delete all messages in ${u.title}?",
-      "All ${plural(u.messages, "message")} are deleted from this phone, with their photos and files. Others keep theirs. You can't undo this.".replace("All 1 message are", "1 message is"),
-      "Delete messages", { asking = null },
-    ) { runner.run(tag = u.chatId, onDone = { snackbar.showSnackbar("Messages deleted from this phone") }) { container.clearHistory(u.chatId) } }
+    val w = clearWords(u.messages, u.title)
+    ConfirmDialog(w.title, w.body, w.confirm, { asking = null }, saferText = "Save a copy first", onSafer = { saveOne(u.chatId) }) {
+      runner.run(tag = u.chatId, onDone = { snackbar.showSnackbar("Messages deleted from this phone") }) { container.clearHistory(u.chatId) }
+    }
   }
 }
 

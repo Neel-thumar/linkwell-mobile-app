@@ -8,13 +8,16 @@ import com.linkwell.core.hub.FileTransfer
 import com.linkwell.core.protocol.FileInfo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.update
@@ -959,23 +962,76 @@ class ChatEngine(
   /** Encrypts and uploads the file of [m] once (a retry after a failed publish reuses the uploaded one); what to tell the chat. */
   private suspend fun uploaded(chat: Chat, m: ChatMessage): FileInfo {
     val files = requireNotNull(media); val net = requireNotNull(transfer) { "Files are not available" }
-    var att = requireNotNull(store.attachment(m.localId)) { "Attachment missing" }
+    var att = store.attachment(m.localId) ?: throw RemovedMeanwhile()
     val relay = if (att.blobId.isEmpty()) Relay.GONE else relayState(att.blobId)
     val plain = if (relay == Relay.FRESH) null else justPicked?.takeIf { it.first == m.localId }?.second ?: att.path?.let { files.read(it) }
     if (relay != Relay.FRESH && (plain != null || relay == Relay.GONE)) {
       checkNotNull(plain) { "The file is no longer on this phone" }
-      val enc = withContext(Dispatchers.Default) { FileCrypto.encrypt(plain, att.key) }
-      val made = api.createBlob(chat.id, enc.bytes.size.toLong())
-      try {
-        net.upload(made.upload.url, made.upload.headers, enc.bytes)
-        api.completeBlob(made.blobId)
-      } catch (e: HubException.Network) {
-        throw HubException.Network(e, requestSent = true) // a big upload is retried by the user, not over and over by itself
+      val (blobId, sha256) = watched(m.localId) { progress ->
+        val enc = withContext(Dispatchers.Default) { FileCrypto.encrypt(plain, att.key) }
+        val made = api.createBlob(chat.id, enc.bytes.size.toLong())
+        try {
+          net.upload(made.upload.url, made.upload.headers, enc.bytes) { progress(it.toFloat() / enc.bytes.size) }
+          api.completeBlob(made.blobId)
+        } catch (e: HubException.Network) {
+          throw HubException.Network(e, requestSent = true) // a big upload is retried by the user, not over and over by itself
+        }
+        made.blobId to enc.sha256
       }
-      att = att.copy(blobId = made.blobId, sha256 = enc.sha256)
+      att = att.copy(blobId = blobId, sha256 = sha256)
       updateAttachment(m.localId) { it.copy(blobId = att.blobId, sha256 = att.sha256) }
     }
     return FileInfo(att.blobId, att.key, att.sha256, att.mime, att.size, att.name, att.width, att.height, att.durationMs, att.thumb)
+  }
+
+  private val _uploads = MutableStateFlow<Map<String, Float>>(emptyMap())
+  /**
+   * Files being uploaded right now: message local id to how much is done (0..1, in steps of 1%). A message
+   * that waits for the connection or for its turn is not in here.
+   */
+  val uploads: StateFlow<Map<String, Float>> = _uploads.asStateFlow()
+  private val uploadJobs = ConcurrentHashMap<String, Job>()
+
+  /** Runs one upload so that [cancelUpload] can stop it and [uploads] shows it. */
+  private suspend fun <T> watched(localId: String, work: suspend ((Float) -> Unit) -> T): T = coroutineScope {
+    val job = async(start = CoroutineStart.LAZY) {
+      // Deleted or cancelled just before the job was known.
+      if (store.messageByLocalId(localId)?.hidden != false) throw RemovedMeanwhile()
+      work { part ->
+        val step = (part.coerceIn(0f, 1f) * 100).toInt() / 100f
+        _uploads.update { now -> now[localId]?.let { if (step > it) now + (localId to step) else null } ?: now }
+      }
+    }
+    uploadJobs[localId] = job
+    _uploads.update { it + (localId to 0f) }
+    try {
+      job.await()
+    } catch (e: CancellationException) {
+      ensureActive() // this whole send was stopped (signed out)
+      throw RemovedMeanwhile()
+    } finally {
+      uploadJobs -= localId
+      _uploads.update { it - localId }
+    }
+  }
+
+  /**
+   * Takes back a photo, voice note or file that is still on its way: stops the upload and deletes the message
+   * and its file here. True: nobody will get it. False: too late, it was sent (or may have been), or there is
+   * nothing to cancel; the message stays as it is.
+   */
+  suspend fun cancelUpload(localId: String): Boolean {
+    val m = store.messageByLocalId(localId)?.takeIf { it.content == Content.MEDIA && it.mine } ?: return false
+    // The lock is held while the message is announced: after it, we know.
+    return withContext(NonCancellable) {
+      lock(m.chatId).withLock {
+        val now = store.messageByLocalId(localId)
+        if (now == null || now.serverId != null || now.state != SendState.SENDING || now.hidden || localId in unclear) return@withLock false
+        deleteForMe(now)
+        uploadJobs[localId]?.cancel()
+        true
+      }
+    }
   }
 
   private enum class Relay { FRESH, OLD, GONE }

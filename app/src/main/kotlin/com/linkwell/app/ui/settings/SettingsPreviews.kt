@@ -2,7 +2,6 @@ package com.linkwell.app.ui.settings
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -85,7 +84,7 @@ private val usage = listOf(ChatUsage("1", "Goa trip", false, 230, 48_000_000), C
 @Preview(device = LONG, fontScale = 2f) @Composable fun HelpBig() = Phones { HelpScreen(HelpTopic.Alerts) {} }
 
 @Composable private fun SignOut(saving: SaveState, offline: Boolean = false, ended: Boolean = false, busy: Boolean = false) =
-  SignOutContent(Loss(counts, 2), true, saving, offline, ended, busy, onAddPhone = {}, onSave = {}, onSignOut = {}, back = {})
+  SignOutContent(Loss(counts, 2), true, saving, offline, if (ended) "Go back and enter your password. Then nothing is deleted." else null, busy, onAddPhone = {}, onSave = {}, onSignOut = {}, back = {})
 @Preview(device = PHONE) @Composable fun SignOutBoth() = Phones { SignOut(SaveState.Idle) }
 @Preview(device = LONG, fontScale = 2f) @Composable fun SignOutBig() = Phones { SignOut(SaveState.Idle, offline = true) }
 @Preview(device = PHONE) @Composable fun SignOutSaved() = Phones { SignOut(SaveState.Saved(counts, Instant.parse("2026-12-23T14:05:00Z")), offline = true) }
@@ -99,15 +98,16 @@ private val release = AppRelease("1.5.0", "## New look\n- **Bigger text** and ca
 @Preview(device = PHONE) @Composable fun UpdateReady() = Row {
   listOf(true, false).forEach { LinkWellTheme(darkTheme = false, reducedMotion = true) { Box(Modifier.weight(1f)) { Update(UpdateState.Ready(release, File("x")), it) } } }
 }
-@Preview(device = PHONE) @Composable fun UpdateFailed() = Phones { Update(UpdateState.Failed("Unable to resolve host", release)) }
+@Preview(device = PHONE) @Composable fun UpdateFailed() = Phones { Update(UpdateState.Failed("The download didn't finish. Check your internet and try again.", release)) }
 @Preview(device = PHONE) @Composable fun UpdateIdle() = Phones { Update(UpdateState.UpToDate("1.4.0")) }
 @Preview(device = TALL, fontScale = 2f) @Composable fun UpdateBig() = Phones { Update(UpdateState.Ready(release, File("x")), false) }
 
 private val setup = ScriptSetup("c", "My computer", "https://communication-hub.onrender.com", "K7QF-29XM", "not-a-real-key-0000000000000000000000000000", "dev_01J9ZK3W7Y")
-@Composable private fun Steps(left: Long, connected: Boolean = false) = ComputerStepsContent(setup, left, connected, false, onCopy = { _, _ -> }, onOpen = {}, onStartAgain = {}, back = {})
+@Composable private fun Steps(left: Long, connected: Boolean = false) = ComputerStepsContent(setup, left, connected, false, onCopy = { _, _ -> }, onOpen = {}, onNewCode = {}, back = {})
 @Preview(device = PHONE) @Composable fun ComputerName() = Phones { ComputerNameContent("My computer", {}, false, null, onNext = {}, back = {}) }
 @Preview(device = TALL) @Composable fun ComputerSteps() = Phones { Steps(581_000) }
 @Preview(device = LONG, fontScale = 2f) @Composable fun ComputerStepsBig() = Phones { Steps(581_000) }
 @Preview(device = TALL) @Composable fun ComputerStepsOther() = Row {
   listOf(false, true).forEach { LinkWellTheme(darkTheme = false, reducedMotion = true) { Box(Modifier.weight(1f)) { Steps(if (it) 5_000 else 0, it) } } }
 }
+@Preview(device = PHONE) @Composable fun ComputerAgain() = Phones { ComputerAgainContent(false, codeProblem(com.linkwell.core.hub.HubException.BadRequest("")), onNext = {}, back = {}) }

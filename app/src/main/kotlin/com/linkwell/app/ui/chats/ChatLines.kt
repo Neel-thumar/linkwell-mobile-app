@@ -2,6 +2,9 @@ package com.linkwell.app.ui.chats
 
 import com.linkwell.app.data.db.ChatRow
 import com.linkwell.app.data.db.SearchHit
+import com.linkwell.app.ui.chat.DELETED_WORDS
+import com.linkwell.app.ui.chat.LOCKED_WORDS
+import com.linkwell.app.ui.chat.TOO_NEW_WORDS
 import com.linkwell.app.ui.common.shortTime
 import com.linkwell.app.ui.components.AvatarKind
 import com.linkwell.app.ui.components.MessageStatus
@@ -72,11 +75,11 @@ internal fun chatLine(row: ChatRow, me: String, locked: Boolean, computer: Boole
 }
 
 private fun lastWords(row: ChatRow, named: Boolean): String {
-  if (row.lastDeleted == true) return "Message deleted"
+  if (row.lastDeleted == true) return DELETED_WORDS
   val text = when (row.lastContent) {
     Content.SYSTEM.name -> return oneLine(row.lastBody.orEmpty())
-    Content.LOCKED.name -> "Older message this phone can't open"
-    Content.TOO_NEW.name -> "Update LinkWell to read this message"
+    Content.LOCKED.name -> LOCKED_WORDS
+    Content.TOO_NEW.name -> TOO_NEW_WORDS
     Content.MEDIA.name -> mediaPreview(row)
     else -> row.lastBody.orEmpty().ifBlank { "Message" }
   }

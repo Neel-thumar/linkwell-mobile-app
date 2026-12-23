@@ -8,6 +8,7 @@ import androidx.room.Index
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.Transaction
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
@@ -175,6 +176,9 @@ interface ChatDao {
   @Query("SELECT * FROM chats WHERE id = :id") fun chatFlow(id: String): Flow<ChatEntity?>
   @Upsert suspend fun upsertChat(chat: ChatEntity)
   @Query("DELETE FROM chats WHERE id = :id") suspend fun deleteChat(id: String)
+  @Query("SELECT EXISTS(SELECT 1 FROM chats)") suspend fun anyChat(): Boolean
+  /** The device id I sent my messages with. */
+  @Query("SELECT senderDeviceId FROM messages WHERE mine = 1 AND senderDeviceId != '' ORDER BY createdAt DESC LIMIT 1") suspend fun myDeviceId(): String?
 
   // The last message is found once per chat through the (chatId, cursor) index: first one without a cursor
   // (not sent yet, always last), else the highest cursor. Ordering by COALESCE(cursor, ...) read every message.
@@ -201,6 +205,9 @@ interface ChatDao {
   @Query("SELECT * FROM chat_prefs WHERE chatId = :chatId") suspend fun prefs(chatId: String): ChatPrefsEntity?
   @Query("SELECT * FROM chat_prefs WHERE chatId = :chatId") fun prefsFlow(chatId: String): Flow<ChatPrefsEntity?>
   @Upsert suspend fun upsertPrefs(prefs: ChatPrefsEntity)
+  /** Reads and writes in one transaction, so two quick changes (a draft and a pin) both stay. */
+  @Transaction suspend fun changePrefs(chatId: String, change: (ChatPrefsEntity) -> ChatPrefsEntity) =
+    upsertPrefs(change(prefs(chatId) ?: ChatPrefsEntity(chatId)))
   @Query("DELETE FROM chat_prefs WHERE chatId = :chatId") suspend fun deletePrefs(chatId: String)
 
   // Search: plain LIKE over local history (small enough on a phone; FTS if it ever gets slow).
@@ -381,6 +388,6 @@ suspend fun ChatDao.searchInChat(chatId: String, query: String): List<String> {
 
 private fun literal(q: String) = q.replace("!", "!!").replace("%", "!%").replace("_", "!_")
 
-/** Updates this phone's settings for a chat (creates the row if needed). */
+/** Updates this phone's settings for a chat in one step (creates the row if needed). */
 suspend fun ChatDao.updatePrefs(chatId: String, change: (ChatPrefsEntity) -> ChatPrefsEntity) =
-  upsertPrefs(change(prefs(chatId) ?: ChatPrefsEntity(chatId)))
+  changePrefs(chatId, change)

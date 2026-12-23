@@ -13,7 +13,6 @@ import com.linkwell.core.chat.ChatMessage
 import com.linkwell.core.chat.Content
 import com.linkwell.core.chat.Peer
 import com.linkwell.core.chat.SendState
-import com.linkwell.core.hub.HubException
 import com.linkwell.core.account.DifferentAccountException
 import java.time.LocalDate
 import org.junit.Assert.assertEquals

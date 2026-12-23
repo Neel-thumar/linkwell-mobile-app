@@ -1,6 +1,11 @@
 package com.linkwell.app.ui.common
 
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.Context
+import android.os.PersistableBundle
+import android.text.format.Formatter
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -9,26 +14,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.lifecycle.ViewModel
+import com.linkwell.app.data.PhoneHasChatsException
 import com.linkwell.app.sync.Connection
 import com.linkwell.app.ui.components.ConnectionState
 import com.linkwell.core.account.ApprovalNeededException
 import com.linkwell.core.account.DifferentAccountException
 import com.linkwell.core.account.NeedsAccountException
+import com.linkwell.core.account.NoComputerException
 import com.linkwell.core.account.OtherServerException
 import com.linkwell.core.hub.HubException
 import java.io.IOException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
-import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneId
-import java.time.ZonedDateTime
-import java.time.format.DateTimeFormatter
-import java.time.temporal.ChronoUnit
-import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -74,6 +75,8 @@ private fun known(e: Throwable): String? = when (e) {
   is NeedsAccountException -> "This phone needs your password for that."
   is DifferentAccountException -> "That belongs to a different account. Nothing was changed."
   is OtherServerException -> "This code belongs to a different LinkWell. It doesn't work with your account."
+  is PhoneHasChatsException -> "This phone still has the chats of another sign-in. Sign in with that account first."
+  is NoComputerException -> "None of your computers is in this chat."
   is ApprovalNeededException -> "Your request was sent. The group's owner has to say yes first."
   is UnknownHostException, is ConnectException, is SocketTimeoutException -> NO_CONNECTION
   is ActivityNotFoundException -> "No app on this phone can do that."
@@ -162,39 +165,15 @@ fun rememberPaste(onText: (String) -> Unit): () -> Unit {
   }
 }
 
-/** Patterns are slow to build and times are drawn in every list row; made again only when the phone's language changes. */
-private class TimeFormats(val locale: Locale) {
-  val clock: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", locale)
-  val weekday: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE", locale)
-  val day: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM", locale)
-}
-
-@Volatile private var lastFormats: TimeFormats? = null
-private fun formats(): TimeFormats {
-  val locale = Locale.getDefault()
-  return lastFormats?.takeIf { it.locale == locale } ?: TimeFormats(locale).also { lastFormats = it }
-}
-
-private fun local(iso: String?): ZonedDateTime? = iso?.let { runCatching { Instant.parse(it) }.getOrNull() }?.atZone(ZoneId.systemDefault())
-
-/** "14:05" today, "Mon" this week, else "12 Dec". */
-fun shortTime(iso: String?): String {
-  val z = local(iso) ?: return ""
-  val f = formats()
-  val days = ChronoUnit.DAYS.between(z.toLocalDate(), LocalDate.now(z.zone))
-  return z.format(when { days == 0L -> f.clock; days in -6..6 -> f.weekday; else -> f.day })
-}
-
-/** "14:05". */
-fun clockTime(iso: String): String = local(iso)?.format(formats().clock).orEmpty()
-
-/** "today at 14:05", "tomorrow at 14:05", "25 Dec at 14:05"; empty when [iso] is no time. */
-fun dayAndTime(iso: String, now: Instant = Instant.now()): String {
-  val z = local(iso) ?: return ""
-  val f = formats()
-  val day = when (ChronoUnit.DAYS.between(now.atZone(z.zone).toLocalDate(), z.toLocalDate())) { 0L -> "today"; 1L -> "tomorrow"; -1L -> "yesterday"; else -> z.format(f.day) }
-  return "$day at ${z.format(f.clock)}"
-}
-
 /** "1 message", "3 messages". */
 fun plural(n: Int, word: String): String = "$n $word" + if (n == 1) "" else "s"
+
+/** "2.4 MB", "340 kB". */
+fun sizeText(context: Context, bytes: Long): String = Formatter.formatShortFileSize(context, bytes)
+
+/** For the clipboard. [secret]: keys and codes; Android then hides the text in its clipboard preview. */
+fun clipOf(label: String, text: String, secret: Boolean = false): ClipEntry {
+  val clip = ClipData.newPlainText(label, text)
+  if (secret) clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
+  return ClipEntry(clip)
+}

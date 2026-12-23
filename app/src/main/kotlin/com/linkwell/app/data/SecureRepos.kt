@@ -18,6 +18,9 @@ import kotlinx.coroutines.withContext
 
 /** Saves and loads this phone's [Identity] in the [SecureStore]. */
 class IdentityRepository(private val secure: SecureStore) {
+  /** True when an identity is stored, even one that [load] cannot read. */
+  val exists: Boolean get() = secure.has("token")
+
   /** Call off the main thread: when an identity is there but cannot be read, this waits a moment and looks again. */
   fun load(): Identity? {
     if (!secure.has("token")) return null
@@ -118,6 +121,14 @@ class SecureChatKeys(private val secure: SecureStore) : ChatKeys {
 
   override suspend fun all(): Map<String, Enc1Key> = withContext(Dispatchers.IO) {
     secure.keys(PREFIX).mapNotNull { k -> k.removePrefix(PREFIX).let { id -> key(id)?.let { id to it } } }.toMap()
+  }
+
+  override suspend fun remove(chatId: String) = withContext(Dispatchers.IO) {
+    writing.withLock {
+      secure.putAll(listOf(PREFIX, OLD, PENDING).associate { it + chatId to null })
+      cache.remove(chatId)
+      _version.update { it + 1 }
+    }
   }
 
   // Only the id: the key itself is in the history, so losing this costs nothing but the settling.

@@ -14,9 +14,10 @@ Verified: 2026-12-23
 - [Conversation.kt](./Conversation.kt): bubbles and composer. [Media.kt](./Media.kt): photo, file, voice. [Calls.kt](./Calls.kt).
 - [RichText.kt](./RichText.kt): `richText` (links, search highlight); `remember` its result per text.
 - [Icons.kt](./Icons.kt): `LwIcons`; add with `tools/fetch_icons.py <name>`.
-- [Legacy.kt](./Legacy.kt), [NotBuilt.kt](./NotBuilt.kt): old names and the placeholder page; both go away with their last use.
 
 ## Decisions
+- 2026-12-23 `Bubble` has no words of its own for a long press; the caller gives `longClickLabel`, because AI chats only copy.
+- 2026-12-23 My own voice message keeps its play button while it is sent and has the X at the end, because a waiting one may be worth hearing.
 - 2026-12-23 A disabled button is an outline, not a grey fill, because a grey fill looked the same as the secondary button.
 
 ## Lessons

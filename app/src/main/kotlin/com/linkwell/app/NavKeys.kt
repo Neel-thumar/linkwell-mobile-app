@@ -5,7 +5,7 @@ import kotlinx.serialization.Serializable
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
-// Every destination of the app. Behaviour (what back and "done" do) is in Navigation.kt; who builds which screen is in
+// Every destination of the app. Behaviour (what back and "done" do) is in Navigation.kt; the screens are described in
 // _context/redesign-screens.md.
 //
 // RULE: a key holds ids and choices only. Android may write the back stack to saved state, so a code, link, chat key,
@@ -75,7 +75,8 @@ import java.util.concurrent.ConcurrentHashMap
 /** The question after opening an AI chat's phone link (it waits in AppContainer.pendingAgentLink). */
 @Serializable data object AgentJoinKey : NavKey
 /** "Connect a computer": name, then the numbered steps with the one-time code. */
-@Serializable data object ComputerSetupKey : NavKey
+/** "Connect a computer". [chatId]: set up the computer of this chat again, instead of a new one. */
+@Serializable data class ComputerSetupKey(val chatId: String? = null) : NavKey
 
 // ---- Handing content over without writing it down ----
 
@@ -100,3 +101,12 @@ fun shareKey(text: String, forward: Boolean): ShareKey = ShareKey(Handoff.put(Sh
 /** What was picked in a chat, before the Send tap. [caption]: the draft so far. [replyTo]: server id of the message being answered. */
 class SendContent(val uris: List<android.net.Uri>, val photos: Boolean, val caption: String = "", val replyTo: String? = null)
 fun sendPreviewKey(chatId: String, content: SendContent): SendPreviewKey = SendPreviewKey(chatId, Handoff.put(content))
+
+/** One sentence for the next time a chat opens ("Some older messages can't be opened on this phone."), left by the screen that led there. */
+object ArrivalNote {
+  private val notes = ConcurrentHashMap<String, String>()
+  fun leave(chatId: String, text: String) { notes[chatId] = text }
+  fun take(chatId: String): String? = notes.remove(chatId)
+}
+
+const val SOME_STAY_LOCKED = "Some older messages can't be opened on this phone."

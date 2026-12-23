@@ -47,6 +47,7 @@ fun SignOutScreen(open: (NavKey) -> Unit, back: () -> Unit) {
   val online by container.network.online.collectAsStateWithLifecycle()
   val connection by app.sync.connection.collectAsStateWithLifecycle()
   val endedByServer by container.signedOutByHub.collectAsStateWithLifecycle()
+  val unreadable by container.unreadableSignIn.collectAsStateWithLifecycle()
   var loss by remember { mutableStateOf<Loss?>(null) }
   // The delete button waits for the count, but a failed count must not trap anyone.
   var counted by remember { mutableStateOf(false) }
@@ -59,7 +60,7 @@ fun SignOutScreen(open: (NavKey) -> Unit, back: () -> Unit) {
     }
   }
   SignOutContent(
-    loss, counted, saving, offline = !online || connection == Connection.NO_INTERNET || connection == Connection.CANT_CONNECT, endedByServer = endedByServer,
+    loss, counted, saving, offline = !online || connection == Connection.NO_INTERNET || connection == Connection.CANT_CONNECT, keep = when { unreadable != null -> if (unreadable?.canSignIn == true) "Go back and try again, or enter your password. Then nothing is deleted." else "Go back and try again. Then nothing is deleted."; endedByServer -> "Go back and enter your password. Then nothing is deleted."; else -> null },
     busy = runner.busy, snackbar = snackbar, onAddPhone = { open(AddPhoneKey) }, onSave = save,
     // Navigation leaves by itself once the session is gone.
     onSignOut = { runner.run { container.signOut(); ChatSaver.forget() } }, back = back,
@@ -76,20 +77,21 @@ internal fun lossText(loss: Loss): String {
   ).joinToString(" ")
 }
 
+/** [keep]: how to keep everything instead, when this phone's sign-in ended or cannot be read. */
 @Composable
 internal fun SignOutContent(
-  loss: Loss?, counted: Boolean, saving: SaveState, offline: Boolean, endedByServer: Boolean, busy: Boolean, snackbar: SnackbarHostState? = null,
+  loss: Loss?, counted: Boolean, saving: SaveState, offline: Boolean, keep: String?, busy: Boolean, snackbar: SnackbarHostState? = null,
   onAddPhone: () -> Unit, onSave: () -> Unit, onSignOut: () -> Unit, back: () -> Unit,
 ) = LwScreen(title = "Sign out", back = back, snackbar = snackbar) {
   val something = loss == null || loss.counts.messages > 0
   PageIntro("Sign out of this phone?", "Your messages and photos here will be deleted. LinkWell can't bring them all back.")
   loss?.let { Notice(lossText(it), icon = LwIcons.Warning, kind = NoticeKind.Danger) }
-  if (endedByServer) Notice("Go back and enter your password. Then nothing is deleted.", title = "You can keep everything", icon = LwIcons.Key, action = "Go back", onAction = back)
+  keep?.let { Notice(it, title = "You can keep everything", icon = LwIcons.Key, action = "Go back", onAction = back) }
   if (something) {
     SectionTitle("Keep your chats first", Modifier.padding(top = Space.l))
     Column(Modifier.padding(horizontal = Space.gutter), verticalArrangement = Arrangement.spacedBy(Space.l)) {
       // Without a valid sign-in this phone can't make a code.
-      if (!endedByServer) Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
+      if (keep == null) Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
         LwButton("Add another phone first", onAddPhone, Modifier.fillMaxWidth(), ButtonKind.Secondary, LwIcons.Phone, enabled = !busy)
         Explain("Your chats and recent messages come over to it. Older ones don't.")
       }

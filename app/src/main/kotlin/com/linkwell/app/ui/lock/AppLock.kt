@@ -76,7 +76,8 @@ class AppLock(private val prefs: AppPrefs) : DefaultLifecycleObserver {
 
 /**
  * Shows the lock screen instead of [content] while locked. The content really leaves (its dialogs and sheets would otherwise
- * show above the lock), but its place is kept, so unlocking returns to the same screen.
+ * show above the lock), but its place is kept, so unlocking returns to the same screen: saved state in [place] here, view models
+ * in the store that AppContent keeps above this gate. An open dialog or sheet is closed.
  */
 @Composable
 fun LockGate(content: @Composable () -> Unit) {

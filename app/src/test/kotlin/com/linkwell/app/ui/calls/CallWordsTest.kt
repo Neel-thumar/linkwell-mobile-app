@@ -1,6 +1,7 @@
 package com.linkwell.app.ui.calls
 
 import android.Manifest
+import com.linkwell.app.ui.common.clock
 import com.linkwell.core.calls.CallEnd
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -10,7 +11,7 @@ import org.junit.Test
 
 class CallWordsTest {
   @Test fun `time grows into hours`() {
-    assertEquals(listOf("0:00", "0:07", "12:40", "1:02:09"), listOf(-3L, 7L, 760L, 3729L).map(::callTime))
+    assertEquals(listOf("0:00", "0:07", "12:40", "1:02:09"), listOf(-3000L, 7000L, 760_000L, 3_729_000L).map(::clock))
   }
 
   @Test fun `a message is offered only when my own call reached nobody`() {

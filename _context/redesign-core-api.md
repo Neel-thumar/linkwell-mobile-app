@@ -2,7 +2,7 @@
 > Context note. Follows the Context Notes Protocol: read `AGENTS.md` in the project root before editing this file or the code it describes.
 
 Summary: What the redesigned screens call for the [core] items of the [redesign spec](./redesign-behaviour.md). Signatures are the contract; semantics say what the UI may rely on.
-Status: all of it is built and covered by JVM tests where it is logic; none of it was tried on a phone or against a running hub. Not built: upload progress and cancelling an upload (spec 4.6).
+Status: all of it is built and covered by JVM tests where it is logic; none of it was tried on a phone or against a running hub. Sections 13-16 are newer than the screens: the screens do not call them yet.
 Verified: 2026-12-23
 
 `container` = `context.app.container`, `sync` = `context.app.sync`, `engine` = `container.session.value!!.engine`, `flows` = `...session.value!!.flows`.
@@ -115,6 +115,36 @@ After sign-in, if the flow holds a link, ask and call `joinChat`, then set it to
 `suspend fun AppContainer.chatExit(chatId: String): ChatExit?`
 - `LEAVE` (`flows.leave`), `DELETE_FOR_EVERYONE` (`flows.deleteForEveryone`), `REMOVE_FROM_PHONE` (chat is gone: `container.deleteChatLocally`). Null = role unknown (offline and not asked before): show none of them yet.
 - `ChatRole` (`OWNER, MEMBER, READ_ONLY`) from `suspend fun AppContainer.chatRole(chatId): ChatRole?`.
+
+## 13. The sign-in cannot be read
+`container.unreadableSignIn: StateFlow<UnreadableSignIn?>`: not null while `session` is null although this phone holds chats: Android's key store does not give the sign-in back right now. This is **not** "signed out". Show a page of its own instead of the start page. `UnreadableSignIn(username, server, canSignIn)`; both names may be null.
+- It ends by itself: the app looks again for about two minutes, and `suspend fun AppContainer.readSignInAgain(): Boolean` looks at once ("Try again"). When it works `session` is set.
+- `container.signInAgain(password, username, server)`: the same call as in section 1, `server` is new and optional. Pass `username` when it is null here (else null). Same account: device id, chats, files and keys stay. Another account: `DifferentAccountException`, nothing changed. Only when `canSignIn`.
+- `canSignIn` false: this phone does not know whose chats these are (nothing was ever sent from it, and the sign-in is older than this version). Only waiting, "Try again" or erasing are left.
+- `container.signOut()` erases the phone, as always; the only way to another account. Ask the same questions as on the sign-out page. The old device stays listed on the hub.
+- Safe without any UI change: `signIn` does the same as `signInAgain` here, `signUp` and `pair` throw `PhoneHasChatsException` before anything happens.
+- Afterwards chats whose key cannot be read either look locked; those keys are kept and come back when the key store does.
+
+## 14. Upload progress and cancel
+`engine.uploads: StateFlow<Map<String, Float>>`: message local id to 0..1, in steps of 1%. Only files being uploaded right now; one that waits for its turn or the connection is missing (draw that without a number). Collect it in the bubble only (`map { it[localId] }.distinctUntilChanged()`), or every bubble redraws with every percent.
+`suspend fun ChatEngine.cancelUpload(localId: String): Boolean`: for a photo, voice note or file that is SENDING (queued ones too).
+- True: the upload stops, message and file are gone from this phone, nobody gets it. No undo. The running `sendFile` returns normally, without an error.
+- False: too late, it was sent or may have been; nothing changed. May take as long as one request when the message is just being announced, so show the button as busy.
+- A FAILED file is not cancelled but deleted ("Delete for me") or retried.
+
+## 15. A computer: new code, nothing left behind
+`suspend fun AccountFlows.newScriptCode(chat: Chat): ScriptSetup`: a new one-time code for the computer of an existing chat; chat, key and device stay the same, so an expired set-up needs no new chat. A computer that was switched off is switched on again. `NoComputerException`: none of this account's computers is in the chat. Three unused codes at most at one time, else `HubException.BadRequest` ("wait ten minutes").
+`suspend fun AccountFlows.computerOf(chat: Chat): DeviceDto?`: whether to offer it. Asks the hub (two requests), so not for every row.
+- `ScriptSetup.expiresAt` (new, this phone's `currentTimeMillis`): count down to it, no constant of your own.
+- `createScriptChat` and `createChat` clean up when they fail halfway: device and chat are switched off, the key is dropped. Without a connection that happens at the next start.
+
+## 16. Another phone: how long the code works
+`suspend fun AccountFlows.phoneCode(newDeviceName: String): PhoneCode`: `PhoneCode(qr, expiresAt, deviceId)`. `addDeviceQr` is the same without the time.
+- Making a new code switches off the device of the last one if nobody scanned it. One that was scanned keeps working.
+- A code that ran out unused is switched off with the next code or the next check after the app comes to the front (`AccountFlows.tidy`, called by `refreshHub`). The hub cannot delete devices: it stays in `devices()` as `disabled`.
+
+## 17. AI chats
+`suspend fun AgentRooms.recover(key: String)`: marks messages whose sending was cut off by a kill as FAILED; `sync` does it too. Do not write `agent_messages` from a screen: a copy read a moment ago can overwrite a message that was just sent.
 
 ## Lost phone
 The hub already has what is needed, for the account session: `GET /api/v1/devices` and `POST /api/v1/devices/:id/disable` (read in the hub source, not tried against a running hub).

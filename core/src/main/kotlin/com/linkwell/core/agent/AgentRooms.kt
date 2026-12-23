@@ -4,8 +4,10 @@ import com.linkwell.core.hub.HubException
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
  * An agent room this phone sits in (hub "agent connect", phone seat). Not a hub chat:
@@ -65,6 +67,9 @@ interface AgentStore {
   suspend fun messageByServerId(roomKey: String, serverId: String): AgentMessage?
   suspend fun messageByLocalId(localId: String): AgentMessage?
   suspend fun upsertMessage(message: AgentMessage)
+  /** My messages without a hub id (sending or failed), oldest first. */
+  suspend fun unsentMessages(roomKey: String): List<AgentMessage>
+  suspend fun deleteMessage(localId: String)
 }
 
 /** Room tokens (`lwa_`), kept encrypted by the app. */
@@ -88,6 +93,8 @@ class AgentRooms(
 ) {
   private val locks = ConcurrentHashMap<String, Mutex>()
   private fun lock(key: String) = locks.getOrPut(key) { Mutex() }
+  /** Messages a call of this process is sending. Other SENDING rows were cut off by a kill. */
+  private val inFlight = ConcurrentHashMap.newKeySet<String>()
 
   suspend fun preview(link: AgentLink): AgentPreview = api.preview(link)
 
@@ -141,8 +148,12 @@ class AgentRooms(
       // Apply under the room lock so a send in flight stores its id first (no duplicates).
       lock(key).withLock {
         val current = store.room(key) ?: return count
+        failBrokenOff(key)
         for (m in page.messages) {
           if (store.messageByServerId(key, m.id) != null) continue
+          // Only this phone holds our side, so an unknown message of ours is one whose answer got lost.
+          val sent = if (m.from == current.you) store.unsentMessages(key).firstOrNull { it.text == m.text } else null
+          if (sent != null) { store.upsertMessage(sent.arrived(m.id, m.cursor, m.sentAt)); continue }
           store.upsertMessage(AgentMessage(m.id, key, m.id, m.cursor.toLongOrNull(), m.from == current.you, m.text, m.sentAt))
           count++
         }
@@ -157,34 +168,68 @@ class AgentRooms(
     return count
   }
 
+  /** Marks messages whose sending was cut off by a kill as FAILED, also in an ended room. [sync] does it too. */
+  suspend fun recover(key: String) = lock(key).withLock { failBrokenOff(key) }
+
+  /** Call with the room lock. */
+  private suspend fun failBrokenOff(key: String) {
+    for (m in store.unsentMessages(key)) {
+      if (m.state == AgentSendState.SENDING && m.localId !in inFlight) store.upsertMessage(m.copy(state = AgentSendState.FAILED))
+    }
+  }
+
   /** Sends text. Shows at once as SENDING; FAILED can be retried with [retry]. */
   suspend fun send(key: String, text: String): AgentMessage {
     val room = requireNotNull(store.room(key)) { "Unknown room" }
     require(!room.ended) { "This room has ended" }
     val local = AgentMessage("agentmsg-" + UUID.randomUUID(), key, null, null, true, text, now().toString(), AgentSendState.SENDING)
-    store.upsertMessage(local)
     return publish(room, local)
   }
 
   suspend fun retry(localId: String): AgentMessage? {
     val m = store.messageByLocalId(localId)?.takeIf { it.state == AgentSendState.FAILED } ?: return null
     val room = store.room(m.roomKey) ?: return null
-    store.upsertMessage(m.copy(state = AgentSendState.SENDING))
     return publish(room, m)
   }
 
-  private suspend fun publish(room: AgentRoom, local: AgentMessage): AgentMessage = lock(room.key).withLock {
+  private fun AgentMessage.arrived(id: String, cursor: String, at: String) =
+    copy(serverId = id, cursor = cursor.toLongOrNull(), sentAt = at, state = AgentSendState.SENT)
+
+  private suspend fun publish(room: AgentRoom, local: AgentMessage): AgentMessage {
+    inFlight += local.localId
     try {
-      val token = tokens.token(room.key) ?: throw HubException.Unauthorized("Room ended")
-      val sent = api.send(room.hub, token, local.text, local.localId)
-      store.room(room.key)?.let { store.upsertRoom(update(it, sent.room)) }
-      local.copy(serverId = sent.id, cursor = sent.cursor.toLongOrNull(), sentAt = sent.sentAt, state = AgentSendState.SENT)
-        .also { store.upsertMessage(it) }
-    } catch (e: Exception) {
-      store.upsertMessage(local.copy(state = AgentSendState.FAILED))
-      if (e is HubException.Unauthorized) store.room(room.key)?.let { markEnded(it) }
-      throw e
+      store.upsertMessage(local.copy(state = AgentSendState.SENDING))
+      return lock(room.key).withLock {
+        // A sync that ran before our turn may have found that an earlier try had arrived.
+        store.messageByLocalId(local.localId)?.takeIf { it.serverId != null }?.let { return@withLock it }
+        try {
+          val token = tokens.token(room.key) ?: throw HubException.Unauthorized("Room ended")
+          val sent = api.send(room.hub, token, local.text, local.localId)
+          store.room(room.key)?.let { store.upsertRoom(update(it, sent.room)) }
+          freeServerId(room.key, sent.id, local.localId)
+          local.arrived(sent.id, sent.cursor, sent.sentAt).also { store.upsertMessage(it) }
+        } catch (e: Exception) {
+          withContext(NonCancellable) {
+            store.upsertMessage(local.copy(state = AgentSendState.FAILED))
+            if (e is HubException.Unauthorized) store.room(room.key)?.let { markEnded(it) }
+          }
+          throw e
+        }
+      }
+    } finally {
+      inFlight -= local.localId
     }
+  }
+
+  /**
+   * The hub says [serverId] is the message [localId], so no other row can be it: a second copy (stored by
+   * an earlier version of the app) goes; another unsent message with the same words, which sync had taken
+   * for this one, is unsent again.
+   */
+  private suspend fun freeServerId(roomKey: String, serverId: String, localId: String) {
+    val other = store.messageByServerId(roomKey, serverId)?.takeIf { it.localId != localId } ?: return
+    if (other.localId == serverId) store.deleteMessage(other.localId)
+    else store.upsertMessage(other.copy(serverId = null, cursor = null, state = AgentSendState.FAILED))
   }
 
   /** Moves the end to the phone lifetime (24 h) from now. */

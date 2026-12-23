@@ -25,11 +25,6 @@ class CodeTextTest {
     assertEquals("Ravi joined. 3 people so far.", joinedLine(3, "Ravi"))
   }
 
-  @Test fun `countdown keeps two digits`() {
-    assertEquals("9:41", countdown(581))
-    assertEquals("0:05", countdown(5))
-  }
-
   @Test fun `servers are compared without case and slash`() {
     assertTrue(sameServer("https://Hub.example/", "https://hub.example"))
     assertTrue(sameServer(null, "https://hub.example"))

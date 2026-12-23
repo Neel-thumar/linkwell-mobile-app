@@ -29,8 +29,10 @@ data class LwColors(
   val paper: Color,
   /** Sheets, dialogs, menus. */
   val raised: Color,
-  /** Filled controls on paper: search, secondary buttons, notices, selected rows. */
+  /** Quiet areas on paper: search, notices, code blocks. */
   val sunken: Color,
+  /** Secondary buttons. Stands off from every surface they may lie on, chat background and incoming bubbles included. */
+  val control: Color,
   /** Default chat background. */
   val chatBackground: Color,
   // Text and icons.
@@ -71,15 +73,6 @@ data class LwColors(
 ) {
   /** The colour of a person or chat, stable for the same [key] (name or device id). */
   fun person(key: String): PersonColor = people[stableIndex(key, people.size)]
-
-  // Names used by screens not rebuilt yet.
-  @Deprecated("Use theirs", ReplaceWith("theirs")) val bubbleTheirs get() = theirs
-  @Deprecated("Use onTheirs", ReplaceWith("onTheirs")) val onBubbleTheirs get() = onTheirs
-  @Deprecated("Use onMine", ReplaceWith("onMine")) val onBubbleMine get() = onMine
-  @Deprecated("Use onMineSoft", ReplaceWith("onMineSoft")) val metaMine get() = onMineSoft
-  @Deprecated("Use onMine", ReplaceWith("onMine")) val readTick get() = onMine
-  @Deprecated("Use line", ReplaceWith("line")) val divider get() = line
-  @Deprecated("Use chatBackground: there is no glow", ReplaceWith("chatBackground")) val chatGlow get() = chatBackground
 }
 
 /** One person's colour: [soft] behind [onSoft] in avatars, [name] as text on any surface. */
@@ -110,7 +103,7 @@ private val PeopleDark = listOf(
 
 val LightColors = LwColors(
   isDark = false,
-  paper = Color(0xFFFDFDFC), raised = Color(0xFFFFFFFF), sunken = Color(0xFFEFF2F0), chatBackground = Color(0xFFE9EEEB),
+  paper = Color(0xFFFDFDFC), raised = Color(0xFFFFFFFF), sunken = Color(0xFFEFF2F0), control = Color(0xFFC6D4CC), chatBackground = Color(0xFFE9EEEB),
   ink = Color(0xFF17221D), inkSoft = Color(0xFF4F5B55), line = Color(0xFFDFE4E1), lineStrong = Color(0xFF7C8982),
   accent = Color(0xFF1B5E48), onAccent = Color(0xFFFFFFFF), accentSoft = Color(0xFFD9EBE2), onAccentSoft = Color(0xFF123F30),
   mine = Color(0xFFFFD877), onMine = Color(0xFF17221D), onMineSoft = Color(0xFF574A22), mineInset = Color(0xFFF7C750),
@@ -122,7 +115,7 @@ val LightColors = LwColors(
 
 val DarkColors = LwColors(
   isDark = true,
-  paper = Color(0xFF101613), raised = Color(0xFF1C2521), sunken = Color(0xFF212B26), chatBackground = Color(0xFF0B100E),
+  paper = Color(0xFF101613), raised = Color(0xFF1C2521), sunken = Color(0xFF212B26), control = Color(0xFF3A4942), chatBackground = Color(0xFF0B100E),
   ink = Color(0xFFE8EEEA), inkSoft = Color(0xFFA9B5AF), line = Color(0xFF28332E), lineStrong = Color(0xFF75827B),
   accent = Color(0xFFF2C65A), onAccent = Color(0xFF17221D), accentSoft = Color(0xFF3B3521), onAccentSoft = Color(0xFFFBE3A9),
   mine = Color(0xFFE4B756), onMine = Color(0xFF17221D), onMineSoft = Color(0xFF43391A), mineInset = Color(0xFFCFA243),

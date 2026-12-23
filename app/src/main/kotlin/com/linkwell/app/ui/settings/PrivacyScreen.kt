@@ -16,7 +16,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.navigation3.runtime.NavKey
 import com.linkwell.app.app
 import com.linkwell.app.data.LockAfter
 import com.linkwell.app.ui.components.*
@@ -27,7 +26,7 @@ import kotlinx.coroutines.launch
 
 /** App lock, hiding chats in screenshots, and in plain words what LinkWell's server can and cannot see. */
 @Composable
-fun PrivacyScreen(@Suppress("UNUSED_PARAMETER") open: (NavKey) -> Unit, back: () -> Unit) {
+fun PrivacyScreen(back: () -> Unit) {
   val context = LocalContext.current
   val prefs = context.app.container.prefs
   val lock by prefs.appLock.collectAsStateWithLifecycle()

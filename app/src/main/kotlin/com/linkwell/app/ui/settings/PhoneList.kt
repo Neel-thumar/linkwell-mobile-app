@@ -54,7 +54,7 @@ internal fun shortName(name: String): String =
  */
 internal fun signOutText(phone: MyPhone, signInsKnown: Boolean): String = when {
   phone.deviceId == null -> "It can't start chats or add people anymore. LinkWell can't tell whether it still gets messages. Chats already on it stay there."
-  phone.kind == PhoneKind.Computer -> "It stops getting your actions and can't send messages. Messages already on it stay there. To use it again, connect it again as a new computer."
+  phone.kind == PhoneKind.Computer -> "It stops getting your actions and can't send messages. Messages already on it stay there. To use it again, open Chat info of its chat and tap Set up the computer again."
   else -> listOfNotNull(
     "It stops getting and sending messages.",
     "It also can't start chats or add people anymore.".takeIf { phone.sessionIds.isNotEmpty() },

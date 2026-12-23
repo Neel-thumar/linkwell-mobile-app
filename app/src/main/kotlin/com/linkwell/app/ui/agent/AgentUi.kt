@@ -1,6 +1,5 @@
 package com.linkwell.app.ui.agent
 
-import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
@@ -20,12 +19,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import com.linkwell.app.data.db.AgentRoomRow
+import com.linkwell.app.ui.common.clipOf
 import com.linkwell.app.ui.common.clockTime
 import com.linkwell.app.ui.common.dayAndTime
 import com.linkwell.app.ui.common.plural
@@ -56,7 +55,6 @@ import kotlinx.coroutines.launch
 // Words and parts shared by the AI chat screens. The code says "agent room" (the hub's name), the person only sees "AI chat".
 
 internal const val SERVER_READS = "The server can read AI chats"
-internal const val USED_LINK = "This code was already used or is too old. Ask for a new one."
 
 internal fun aiChatTitle(purpose: String?, agentName: String?): String =
   purpose?.takeIf { it.isNotBlank() } ?: agentName?.takeIf { it.isNotBlank() } ?: "AI chat"
@@ -182,7 +180,7 @@ internal fun InviteSteps(invitation: Invitation?, making: Boolean, make: () -> U
 internal fun rememberCopy(): (label: String, text: String) -> Unit {
   val clipboard = LocalClipboard.current
   val scope = rememberCoroutineScope()
-  return remember(clipboard, scope) { { label, text -> scope.launch { runCatching { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(label, text))) } } } }
+  return remember(clipboard, scope) { { label, text -> scope.launch { runCatching { clipboard.setClipEntry(clipOf(label, text)) } } } }
 }
 
 internal fun shareInvitation(context: Context, invitation: Invitation) {

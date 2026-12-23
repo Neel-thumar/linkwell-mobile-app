@@ -17,6 +17,10 @@ Verified: 2026-12-23
 ### [AgentRooms.kt](./AgentRooms.kt)
 - Does: models `AgentRoom` (local `key`, hub, you/peer slots, status incl. `ENDED`), `AgentMessage`; interfaces `AgentStore`, `AgentTokens`; engine `AgentRooms`: `join`, `start` (create + claim phone seat + fresh agent invite with a ready message), `sync` (pages, dedupe by id), `send`/`retry`, `newAgentLink(replace)`, `extend`, `close`, `forget`, `markRead`.
 - How: send holds the room lock through the POST; sync fetches without the lock and applies under it, so our own message is never stored twice. Local id doubles as Idempotency-Key, so a retry after a lost answer is stored once.
+- How: when an answer got lost, `sync` gives the hub's copy to the oldest unsent message with the same words instead of storing a second one; if that was the wrong one of two equal messages, `retry` sorts it out (`freeServerId`), which also heals second copies stored by 1.1.0-1.3.0. `recover`: SENDING rows left by a kill become FAILED.
 - Careful: any 401 = room ended or our seat replaced elsewhere → status `ENDED`, token removed. The hub gives no room id to seat holders, hence the local key.
 - Used by: app [AppContainer](../../../../../../../../app/src/main/kotlin/com/linkwell/app/AppContainer.kt), [ui/agent](../../../../../../../../app/src/main/kotlin/com/linkwell/app/ui/_CONTEXT.md). Tests: [AgentRoomsTest](../../../../../../test/kotlin/com/linkwell/core/AgentRoomsTest.kt).
 - 2026-12-23: the HTTP client is made on first use; `sync` writes the room only when it changed.
+
+## Lessons
+- 2026-12-23 The store refuses two rows with one hub id (unique index); the test fake did not, and hid that a retry after a lost answer failed for ever. A fake must enforce the constraints of the real table.

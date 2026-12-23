@@ -1,6 +1,7 @@
 package com.linkwell.app.ui.settings
 
 import com.linkwell.app.data.LocalCounts
+import com.linkwell.app.ui.common.clock
 import com.linkwell.app.update.UpdateState
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -48,16 +49,13 @@ class SignOutTest {
     assertEquals("Saving chat 2 of 2…", saveStateText(SaveState.Saving(2, 2), then))
   }
 
-  @Test fun `update problems never show an exception's text`() {
-    assertEquals("The download was damaged. Try again.", updateProblem("The download was damaged. Try again."))
-    assertTrue("signed by LinkWell" in updateProblem("The download is not signed by LinkWell. It was not installed."))
-    assertFalse("resolve" in updateProblem("Unable to resolve host \"github.com\""))
+  @Test fun `an up-to-date app shows no new version`() {
     assertEquals(null, newVersion(UpdateState.UpToDate("1.0")))
   }
 
   @Test fun `countdown stops at zero`() {
-    assertEquals("9:41", countdown(581_999))
-    assertEquals("0:05", countdown(5_000))
-    assertEquals("0:00", countdown(-3))
+    assertEquals("9:41", clock(581_999))
+    assertEquals("0:05", clock(5_000))
+    assertEquals("0:00", clock(-3))
   }
 }

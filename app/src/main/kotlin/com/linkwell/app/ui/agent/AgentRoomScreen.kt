@@ -48,6 +48,7 @@ import com.linkwell.app.app
 import com.linkwell.app.data.db.AgentMessageEntity
 import com.linkwell.app.data.db.toModel
 import com.linkwell.app.ui.common.AppScope
+import com.linkwell.app.ui.common.MarkdownText
 import com.linkwell.app.ui.common.clockTime
 import com.linkwell.app.ui.common.friendlyError
 import com.linkwell.app.ui.common.rememberRunner
@@ -136,7 +137,8 @@ fun AgentRoomScreen(key: String, back: () -> Unit) {
   LaunchedEffect(joined) {
     if (joined) { invite = null; inviting = false; if (container.freshAgentInvite?.first == key) container.freshAgentInvite = null }
   }
-  LaunchedEffect(key) { withContext(Dispatchers.IO) { runCatching { dao.allMessages(key).filter(::brokenOff).forEach { dao.upsertMessage(it.copy(state = AgentSendState.FAILED.name)) } } } }
+  // Cut off by a kill of the app: they say "Not sent" and can be tried again.
+  LaunchedEffect(key) { runCatching { agents.recover(key) } }
   // Live while visible: waits at the hub (returns early on any change), backs off on errors.
   LaunchedEffect(key) {
     lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -214,13 +216,6 @@ fun AgentRoomScreen(key: String, back: () -> Unit) {
 }
 
 private enum class Ask { Replace, End, Remove }
-
-/** Still "sending" from before this start of the app: nobody waits for that answer. Trying again is safe, the hub knows the message's id. */
-private fun brokenOff(m: AgentMessageEntity): Boolean {
-  if (m.state != AgentSendState.SENDING.name) return false
-  val started = System.currentTimeMillis() - (SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime())
-  return runCatching { Instant.parse(m.sentAt).toEpochMilli() < started }.getOrDefault(true)
-}
 
 /** Unchanged messages stay the same objects, so their bubbles are not drawn again. */
 private class SameMessages {
@@ -322,21 +317,25 @@ private fun Messages(messages: List<AgentMessage>, modifier: Modifier, empty: Bo
   }
 }
 
-/** AI agents often write markdown; it is shown as plain text with links to tap. A long press copies the message. */
+/** AI agents often write markdown: their longer answers are laid out, my own words stay as I wrote them. A long press copies the message as it was sent. */
 @Composable
 private fun AiBubble(m: AgentMessage, first: Boolean, last: Boolean, canRetry: Boolean, retry: (AgentMessage) -> Unit, copy: (AgentMessage) -> Unit) {
   val c = LinkWellTheme.colors
   val failed = m.state == AgentSendState.FAILED
   val again = if (failed && canRetry) ({ retry(m) }) else null
-  val text = remember(m.text, c) { richText(m.text, null, if (m.mine) c.onMine else c.accent, if (m.mine) c.mineInset else c.accentSoft) }
+  val laidOut = !m.mine && remember(m.text) { '\n' in m.text.trim() || "**" in m.text || '`' in m.text || "](" in m.text }
+  val meta: @Composable () -> Unit = {
+    BubbleMeta(
+      remember(m.sentAt) { clockTime(m.sentAt) }, m.mine,
+      status = if (!m.mine) null else when (m.state) { AgentSendState.SENDING -> MessageStatus.Sending; AgentSendState.SENT -> MessageStatus.Sent; AgentSendState.FAILED -> MessageStatus.Failed },
+    )
+  }
   Column(Modifier.fillMaxWidth().padding(top = bubbleGap(first)), horizontalAlignment = if (m.mine) Alignment.End else Alignment.Start) {
-    Bubble(m.mine, first = first, last = last, onClick = again, onLongClick = { copy(m) }) {
-      BubbleText(text, m.mine) {
-        BubbleMeta(
-          remember(m.sentAt) { clockTime(m.sentAt) }, m.mine,
-          status = if (!m.mine) null else when (m.state) { AgentSendState.SENDING -> MessageStatus.Sending; AgentSendState.SENT -> MessageStatus.Sent; AgentSendState.FAILED -> MessageStatus.Failed },
-        )
-      }
+    Bubble(m.mine, first = first, last = last, onClick = again, onLongClick = { copy(m) }, clickLabel = "Try again".takeIf { again != null }, longClickLabel = "Copy message") {
+      if (laidOut) {
+        MarkdownText(m.text, ink = c.onTheirs, soft = c.onTheirsSoft, inset = c.theirsInset)
+        Box(Modifier.align(Alignment.End)) { meta() }
+      } else BubbleText(remember(m.text, c) { richText(m.text, null, if (m.mine) c.onMine else c.accent, if (m.mine) c.mineInset else c.accentSoft) }, m.mine, meta = meta)
     }
     if (failed) BubbleNote(
       if (canRetry) "Not sent. Tap to try again" else "Not sent", danger = true,

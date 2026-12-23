@@ -78,8 +78,12 @@ object VoicePlayer {
   }
 }
 
-/** A finished recording that is not sent yet. */
-class Recorded(val bytes: ByteArray, val ms: Long)
+/** A finished recording that is not sent yet: still a file. */
+class Recorded(private val file: File, val ms: Long) {
+  /** The sound, once; the file is gone afterwards. */
+  suspend fun take(): ByteArray = withContext(Dispatchers.IO) { file.readBytes().also { file.delete() } }
+  fun drop() { file.delete() }
+}
 
 /**
  * Records a voice message to an AAC (.m4a) file in the cache: mono, 24 kHz, 32 kbps,
@@ -122,9 +126,9 @@ class VoiceRecorder(private val context: Context) {
     recorder = null; file = null
     val ok = runCatching { r.stop() }.isSuccess
     r.release()
-    val bytes = f?.takeIf { ok && ms >= 700 }?.readBytes()
+    if (f != null && ok && ms >= 700) return Recorded(f, ms)
     f?.delete()
-    return bytes?.let { Recorded(it, ms) }
+    return null
   }
 
   fun cancel() {
@@ -134,10 +138,4 @@ class VoiceRecorder(private val context: Context) {
     file?.delete()
     recorder = null; file = null
   }
-}
-
-/** "0:07", "12:30". */
-fun clock(ms: Long): String {
-  val s = (ms / 1000).coerceAtLeast(0)
-  return "%d:%02d".format(s / 60, s % 60)
 }

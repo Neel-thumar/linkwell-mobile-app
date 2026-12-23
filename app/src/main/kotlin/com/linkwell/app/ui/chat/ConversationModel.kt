@@ -8,8 +8,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.linkwell.app.ArrivalNote
 import com.linkwell.app.ChatExit
 import com.linkwell.app.LinkWellApp
+import com.linkwell.app.SOME_STAY_LOCKED
 import com.linkwell.app.Session
 import com.linkwell.app.data.db.ChatPage
 import com.linkwell.app.data.db.ChatWindow
@@ -22,6 +24,7 @@ import com.linkwell.app.data.db.updatePrefs
 import com.linkwell.app.ui.common.AppScope
 import com.linkwell.app.ui.common.friendlyError
 import com.linkwell.app.ui.components.ReactionCount
+import com.linkwell.app.ui.qr.USED_CODE
 import com.linkwell.core.account.ApprovalNeededException
 import com.linkwell.core.account.DifferentAccountException
 import com.linkwell.core.account.NeedsAccountException
@@ -31,6 +34,7 @@ import com.linkwell.core.chat.AttState
 import com.linkwell.core.chat.Chat
 import com.linkwell.core.chat.ChatMessage
 import com.linkwell.core.chat.Content
+import com.linkwell.core.chat.EngineClosedException
 import com.linkwell.core.chat.FileMeta
 import com.linkwell.core.control.Control
 import com.linkwell.core.control.ControlCodec
@@ -176,6 +180,7 @@ internal class ConversationModel(app: LinkWellApp, val session: Session, val cha
 
   /** The chat comes on screen (also back from another screen): from now on it is read. */
   fun arrive() {
+    ArrivalNote.take(chatId)?.let(::say)
     arriving?.cancel()
     arriving = viewModelScope.launch {
       wroteSince = false
@@ -187,7 +192,7 @@ internal class ConversationModel(app: LinkWellApp, val session: Session, val cha
       val found = focus?.takeIf { !placed }?.let { window.value.reveal(it) }
       if (found == false) say("That message is no longer on this phone.")
       if (start != null) { window.value.reveal(start.localId); unread.value = start }
-      if (!placed) { if (jump == null) jump = if (found == true) Jump(focus!!) else start?.let { Jump(UNREAD, top = true, flash = false) } }
+      if (!placed) { if (jump == null) jump = if (found == true) Jump(focus) else start?.let { Jump(UNREAD, top = true, flash = false) } }
       else if (start != null && atBottom && !searching) goTo(UNREAD, top = true, flash = false)
       arrived = true
       launch { withContext(Dispatchers.IO) { if (dao.prefs(chatId)?.markedUnread == true) dao.updatePrefs(chatId) { it.copy(markedUnread = false) } } }
@@ -197,6 +202,8 @@ internal class ConversationModel(app: LinkWellApp, val session: Session, val cha
         withContext(Dispatchers.IO) { session.engine.sync(chatId) }
       } catch (e: HubException) {
         sync.lastChecked.first { it != null && it > before }
+      } catch (e: EngineClosedException) {
+        return@launch // signed out meanwhile
       }
       val first = dao.firstUnreadId(chatId, base)
       if (first != null) {
@@ -403,6 +410,20 @@ internal class ConversationModel(app: LinkWellApp, val session: Session, val cha
 
   fun fetch(a: Attachment) = work { if (session.engine.downloadAttachment(a.messageLocalId)?.state == AttState.FAILED) say("Couldn't download it. Check your internet and tap to try again.") }
 
+  /** How far each file on its way is, by local id. One that waits for its turn or the connection is missing. */
+  val uploads: StateFlow<Map<String, Float>> get() = session.engine.uploads
+
+  /** Takes back a photo or file that is still being sent. May wait as long as one request. */
+  fun cancelUpload(m: ChatMessage) {
+    if (m.localId in busy) return
+    busy[m.localId] = "Stopping…"
+    AppScope.launch {
+      val result = runCatching { session.engine.cancelUpload(m.localId) }
+      withContext(Dispatchers.Main) { busy.remove(m.localId) }
+      result.onSuccess { if (!it) say("Already sent") }.onFailure { say(friendlyError(it)) }
+    }
+  }
+
   private val recorder = VoiceRecorder(app)
   private var recorded: Recorded? = null
   var recording by mutableStateOf(Recording.Off)
@@ -428,7 +449,7 @@ internal class ConversationModel(app: LinkWellApp, val session: Session, val cha
     recording = if (recorded == null) Recording.Off else Recording.Held
   }
 
-  fun dropRecording() { recorder.cancel(); recorded = null; recording = Recording.Off }
+  fun dropRecording() { recorder.cancel(); recorded?.drop(); recorded = null; recording = Recording.Off }
 
   fun sendRecording() {
     val r = recorded ?: recorder.finish()
@@ -438,7 +459,7 @@ internal class ConversationModel(app: LinkWellApp, val session: Session, val cha
     val reply = draft.reply?.serverId
     draft.reply = null
     wroteSince = true
-    work({ it is HubException.Network }) { session.engine.sendFile(chatId, r.bytes, FileMeta("audio/mp4", "Voice message.m4a", durationMs = r.ms), null, reply) }
+    work({ it is HubException.Network }) { session.engine.sendFile(chatId, r.take(), FileMeta("audio/mp4", "Voice message.m4a", durationMs = r.ms), null, reply) }
   }
 
   // ---- computer ----
@@ -457,7 +478,7 @@ internal class ConversationModel(app: LinkWellApp, val session: Session, val cha
     AppScope.launch {
       try {
         val locked = block()
-        if (locked != null && locked > 0) say("Some older messages can't be opened on this phone.")
+        if (locked != null && locked > 0) say(SOME_STAY_LOCKED)
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
@@ -471,7 +492,7 @@ internal class ConversationModel(app: LinkWellApp, val session: Session, val cha
   /** A code of this chat, shown by anyone in it. A code of another chat gets its own question instead of being joined here. */
   fun unlockWith(link: QrLink.Join) = unlock {
     val here = checkNotNull(container.store.chat(chatId))
-    if (link.key == null) { say("That code has no key in it. Ask for a code from the LinkWell app."); return@unlock null }
+    if (link.key == null) { say("That code can't open this chat. Ask for one shown in the LinkWell app."); return@unlock null }
     if (container.previewChatCode(link).channelName != here.name) { container.pendingChatCode.value = link; return@unlock null }
     val joined = container.joinChat(link)
     if (joined.chatId != chatId) { say("That code is for another chat."); null } else joined.stillLocked
@@ -484,7 +505,7 @@ internal class ConversationModel(app: LinkWellApp, val session: Session, val cha
     else session.engine.unlock(chatId)
   }
 
-  override fun onCleared() { recorder.cancel() }
+  override fun onCleared() { recorder.cancel(); recorded?.drop() }
 
   companion object {
     /** Key of the "new messages" line. */
@@ -498,6 +519,6 @@ internal fun unlockError(e: Throwable): String = when (e) {
   is OtherServerException -> "That code is for another LinkWell server."
   is ApprovalNeededException -> "The group's owner has to let you in first."
   is NeedsAccountException -> "This phone needs your password for that."
-  is HubException.BadRequest, is HubException.NotFound, is HubException.Gone -> "This code was already used or is too old. Ask for a new one."
+  is HubException.BadRequest, is HubException.NotFound, is HubException.Gone -> USED_CODE
   else -> friendlyError(e)
 }

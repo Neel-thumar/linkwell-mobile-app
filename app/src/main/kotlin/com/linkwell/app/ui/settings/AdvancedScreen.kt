@@ -15,7 +15,7 @@ import com.linkwell.app.ui.theme.Space
 @Composable
 fun AdvancedScreen(open: (NavKey) -> Unit, back: () -> Unit) {
   val session = LocalContext.current.app.container.session.collectAsStateWithLifecycle().value ?: return
-  AdvancedContent(session.identity.server.removePrefix("https://"), onComputer = { open(ComputerSetupKey) }, back = back)
+  AdvancedContent(session.identity.server.removePrefix("https://"), onComputer = { open(ComputerSetupKey()) }, back = back)
 }
 
 @Composable

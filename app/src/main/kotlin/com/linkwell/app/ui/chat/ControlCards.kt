@@ -1,6 +1,5 @@
 package com.linkwell.app.ui.chat
 
-import android.content.ClipData
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,7 +18,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -32,13 +30,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.linkwell.app.ui.common.clipOf
 import com.linkwell.app.ui.components.*
 import com.linkwell.app.ui.theme.*
 import com.linkwell.core.chat.ChatMessage
@@ -77,15 +75,12 @@ fun ControlRow(
       Column(
         Modifier.widthIn(max = CardWidth).clip(Corners.card).background(c.theirs).padding(Space.m), verticalArrangement = Arrangement.spacedBy(Space.s),
       ) {
-        // Quiet buttons are filled with `sunken`, which in the dark is the colour of this card: they would vanish.
-        CompositionLocalProvider(LocalLwColors provides c.copy(sunken = c.theirsInset)) {
-          when (control) {
-            is Control.Reply -> ReplyCard(control, onCmd)
-            is Control.Confirm -> ConfirmCard(control, m, control.id in answered, onTap)
-            is Control.Menu -> MenuCard(control, onCmd)
-            is Control.Form -> FormCard(control, control.id in answered, onSubmit)
-            is Control.Job -> JobCard(control, onCmd)
-          }
+        when (control) {
+          is Control.Reply -> ReplyCard(control, onCmd)
+          is Control.Confirm -> ConfirmCard(control, m, control.id in answered, onTap)
+          is Control.Menu -> MenuCard(control, onCmd)
+          is Control.Form -> FormCard(control, control.id in answered, onSubmit)
+          is Control.Job -> JobCard(control, onCmd)
         }
       }
     }
@@ -146,7 +141,7 @@ private fun ReplyCard(r: Control.Reply, onCmd: (String, JsonObject?) -> Unit) {
   val next = r.next
   val hasMore = r.more && job != null && next != null
   if (r.text.isNotBlank() || hasMore) Actions {
-    if (r.text.isNotBlank()) CardAction("Copy") { scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Output", r.text))) } }
+    if (r.text.isNotBlank()) CardAction("Copy") { scope.launch { clipboard.setClipEntry(clipOf("Output", r.text)) } }
     if (long) CardAction(if (expanded) "Show less" else "Show ${lines.size - SHORT_LINES} more lines") { expanded = !expanded }
     if (hasMore) CardAction("Load more") { onCmd("log", JsonObject(mapOf("job" to JsonPrimitive(job.toLongOrNull() ?: 0), "offset" to JsonPrimitive(next)))) }
   }

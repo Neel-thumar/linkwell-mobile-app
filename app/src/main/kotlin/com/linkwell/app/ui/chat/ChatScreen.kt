@@ -1,8 +1,6 @@
 package com.linkwell.app.ui.chat
 
 import android.Manifest
-import android.app.Activity
-import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -48,7 +46,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -58,6 +55,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.NavKey
 import com.linkwell.app.ChatCodeKey
+import com.linkwell.app.ChatExit
 import com.linkwell.app.ChatInfoKey
 import com.linkwell.app.ChatPrivacyKey
 import com.linkwell.app.MediaFilesKey
@@ -71,6 +69,7 @@ import com.linkwell.app.shareKey
 import com.linkwell.app.sync.Connection
 import com.linkwell.app.ui.auth.rememberAccountGate
 import com.linkwell.app.ui.calls.CallPermissions
+import com.linkwell.app.ui.common.clipOf
 import com.linkwell.app.ui.common.presenceText
 import com.linkwell.app.ui.common.rememberRunner
 import com.linkwell.app.ui.components.Avatar
@@ -111,7 +110,7 @@ import kotlinx.serialization.json.JsonObject
 
 /** Name, second line and picture on top of a chat. */
 @Immutable
-data class ChatHead(val title: String, val subtitle: String?, val online: Boolean = false, val kind: AvatarKind = AvatarKind.Person, val photoOf: String? = null, val photoVersion: String? = null)
+data class ChatHead(val title: String, val subtitle: String?, val online: Boolean = false, val kind: AvatarKind = AvatarKind.Person, val photoOf: String? = null, val photoVersion: String? = null, val waiting: Boolean = false)
 
 /** What the top of [chat] says. [name]: my own name for it. Null [hasKey]: not known yet. */
 internal fun chatHead(chat: Chat, name: String?, hasKey: Boolean?, waiting: Boolean, computer: Boolean, peers: List<Peer>, members: List<String>?): ChatHead {
@@ -121,7 +120,7 @@ internal fun chatHead(chat: Chat, name: String?, hasKey: Boolean?, waiting: Bool
   val photo = if (group) null else peers.firstOrNull { it.avatarVersion != null }
   return ChatHead(
     // Nobody is there yet: the server's name for it is my own.
-    title = name ?: if (waiting) "New chat" else chat.title,
+    title = name ?: if (waiting) "New chat" else chat.title, waiting = waiting,
     subtitle = when {
       chat.gone -> "You're no longer in this chat"
       waiting -> "Waiting for your friend"
@@ -331,7 +330,7 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
   val replyNow by rememberUpdatedState(::reply)
   val events = remember(model) {
     MessageEvents(
-      tap = { tapNow(it) }, actions = { actionsFor = it }, file = { m, a -> fileNow(m, a) }, reply = { replyNow(it) },
+      tap = { tapNow(it) }, actions = { actionsFor = it }, file = { m, a -> fileNow(m, a) }, uploads = model.uploads, cancelUpload = model::cancelUpload, reply = { replyNow(it) },
       quote = { q -> q.localId?.let { model.goTo(it) } }, react = model::react, command = { cmd, args -> commandNow(cmd, args) },
       confirm = { card, value -> model.sendControl("tap", ControlCodec.tapData(newId("t"), card.id, value, card.cmdHash)) },
       form = { form, values -> model.sendControl("form", ControlCodec.formData(newId("f"), form.id, values)) },
@@ -358,7 +357,7 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
         }
         Box {
           LwIconButton(LwIcons.More, "More", { menu = true })
-          ChatMenu(menu, canAdd = group && !computer && c?.gone == false && !c.readOnly && hasKey != false, canLeave = model.canLeave && c?.gone == false, onDismiss = { menu = false }) { item ->
+          ChatMenu(menu, canAdd = group && !computer && c.gone == false && !c.readOnly && hasKey != false, canLeave = model.canLeave && c?.gone == false, onDismiss = { menu = false }) { item ->
             when (item) {
               ChatMenuItem.Search -> model.openSearch()
               ChatMenuItem.Photos -> open(MediaFilesKey(chatId))
@@ -409,7 +408,7 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
   if (attach) AttachSheet({ attach = false }, { pickPhotos.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }, { pickFile.launch(arrayOf("*/*")) })
   hello?.let { h -> if (commands) CommandSheet(h, onRun = { cap -> runCommand(cap, cap.name, null) }, onFill = { draft.type(it); toComposer() }, onDismiss = { commands = false }) }
   if (unlock) UnlockSheet(title.takeIf { c?.direct == true && !waiting }, { unlock = false }, scan, scan) { open(ChatPrivacyKey(chatId, enterKey = true)) }
-  if (leaving) LeaveDialog(title, runner.isBusy("leave"), { leaving = false }) {
+  if (leaving) LeaveDialog(exitWords(ChatExit.LEAVE, title, group, null), runner.isBusy("leave"), { leaving = false }) {
     fun leave() {
       runner.run(tag = "leave", onDone = { leaving = false; back() }, onError = { e -> (e is NeedsAccountException).also { if (it) { leaving = false; withAccount { leaving = true } } } }) {
         session.flows.leave(chatId)
@@ -433,7 +432,7 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
         MessageAction.Reply -> reply(m)
         MessageAction.Star -> model.star(m, true)
         MessageAction.Unstar -> model.star(m, false)
-        MessageAction.Copy -> scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("message", m.body.orEmpty()))) }
+        MessageAction.Copy -> scope.launch { clipboard.setClipEntry(clipOf("message", m.body.orEmpty())) }
         MessageAction.Forward -> open(shareKey(m.body.orEmpty(), forward = true))
         MessageAction.SaveFile -> { saving = m.localId; saveFile.launch(a?.name?.ifBlank { null } ?: "file") }
         MessageAction.ShareFile -> a?.let { FileActions.share(context, it, m.body) }
@@ -486,7 +485,9 @@ internal fun ChatHeader(head: ChatHead?, back: () -> Unit, onTitle: () -> Unit, 
   head?.title.orEmpty(), head?.subtitle, back, if (head != null) onTitle else null, online = head?.online == true,
   avatar = {
     if (head != null) {
-      if (head.photoVersion != null) PeerAvatar(head.photoOf, head.photoVersion, head.title, Sizes.avatarSmall, online = head.online)
+      // The same sign as in the chat list: nobody is there yet.
+      if (head.waiting) Avatar(head.title, Sizes.avatarSmall, icon = LwIcons.QrCode)
+      else if (head.photoVersion != null) PeerAvatar(head.photoOf, head.photoVersion, head.title, Sizes.avatarSmall, online = head.online)
       else Avatar(head.title, Sizes.avatarSmall, kind = head.kind, online = head.online)
     }
   },

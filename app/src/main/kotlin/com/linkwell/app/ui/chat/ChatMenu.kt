@@ -37,13 +37,13 @@ fun ChatMenu(expanded: Boolean, canAdd: Boolean, canLeave: Boolean, onDismiss: (
 
 /** Stays open while the server is asked, so the tap is answered at once. */
 @Composable
-fun LeaveDialog(title: String, busy: Boolean, onDismiss: () -> Unit, onLeave: () -> Unit) = LwDialog(
-  "Leave $title?", onDismiss, dismissable = !busy,
+internal fun LeaveDialog(words: Question, busy: Boolean, onDismiss: () -> Unit, onLeave: () -> Unit) = LwDialog(
+  words.title, onDismiss, dismissable = !busy,
   buttons = {
-    LwButton("Leave", onLeave, Modifier.fillMaxWidth(), ButtonKind.Danger, busy = busy)
+    LwButton(words.confirm, onLeave, Modifier.fillMaxWidth(), ButtonKind.Danger, busy = busy)
     LwButton("Cancel", onDismiss, Modifier.fillMaxWidth(), ButtonKind.Text, enabled = !busy)
   },
 ) {
-  DialogText("You won't get new messages. Old ones stay on this phone.")
+  DialogText(words.body)
   SlowNote(busy, Modifier.padding(horizontal = Space.xl))
 }
