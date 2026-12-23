@@ -35,7 +35,7 @@ class NotifyFlagTest {
 
   @Test fun `only texts and files are worth a notification`() = runTest {
     assertEquals(
-      mapOf("text" to true, "file" to true, "edit" to false, "reaction" to false, "command" to false, "rename" to false, "delete" to false),
+      mapOf<String, Boolean?>("text" to true, "file" to true, "edit" to null, "reaction" to null, "command" to null, "rename" to null, "delete" to null),
       sent(HubCapabilities(features = setOf("blobs", "push-notify"))),
     )
   }

@@ -9,7 +9,7 @@ Verified: 2026-12-24 (plan checked against the hub's code; the app side is not b
 - A "New message" notification and a real incoming-call screen while it is closed. Mute per chat.
 
 ## Blocker found
-The hub pushes only `chat.message` (`packages/application/src/push.ts`, `messagePublished`). Every chat this app creates is a JSON channel (`json.message`), so without a flag normal LinkWell messages send NO push. Solved by R-13, in the hub code since 2026-12-24: an optional `notify: true` on publish (feature `push-notify`). The hub cannot read encrypted messages, so only the sender knows a text from a reaction. Call pushes are not affected.
+The hub pushes only `chat.message` (`packages/application/src/push.ts`, `messagePublished`). Every chat this app creates is a JSON channel (`json.message`), so without a flag normal LinkWell messages send NO push. Solved by R-13, live in production since 2026-12-24: an optional `notify: true` on publish (feature `push-notify`). The hub cannot read encrypted messages, so only the sender knows a text from a reaction. Call pushes are not affected.
 
 ## How it works: live (app on screen)
 1. `HubCapabilities.liveUpdates` = `liveWebSocket` + feature `live-events`. Else the long-poll stays, as in [sync](./sync.md).
@@ -46,7 +46,7 @@ The hub pushes only `chat.message` (`packages/application/src/push.ts`, `message
 - The owner's old rule "no background work until the hub has push" is met by this: nothing runs in the background, Google wakes the app.
 
 ## Status
-- 2026-12-24 part B built (JVM-tested, not yet on a phone): [app/push](../app/src/main/kotlin/com/linkwell/app/push/_CONTEXT.md), [app/calls](../app/src/main/kotlin/com/linkwell/app/calls/_CONTEXT.md). Texts and files send `notify: true`; edits, deletes, reactions, renames, computer commands `false`.
+- 2026-12-24 part B built (JVM-tested, not yet on a phone): [app/push](../app/src/main/kotlin/com/linkwell/app/push/_CONTEXT.md), [app/calls](../app/src/main/kotlin/com/linkwell/app/calls/_CONTEXT.md). Texts and files send `notify: true`; edits, deletes, reactions, renames and computer commands leave it out (JSON chats then push nothing).
 - 2026-12-24 plan written, flags added, R-13 requested. Parts A and B in progress on branch `live-push`.
 
 ## Related
