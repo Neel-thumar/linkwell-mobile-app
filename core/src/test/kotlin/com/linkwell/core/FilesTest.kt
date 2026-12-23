@@ -13,6 +13,8 @@ import com.linkwell.core.hub.HubCapabilities
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -170,5 +172,67 @@ class FilesTest {
     assertTrue(waiting.queued); assertTrue(engine.cancelUpload(waiting.localId))
     online = true; engine.flushQueued()
     assertTrue(store.messages.isEmpty()); assertTrue(media.files.isEmpty()); assertTrue(hub.messages.isEmpty())
+  }
+
+  // ---- several files, and a kill in between ----
+
+  @Test fun `files are announced in the order they were picked, whichever upload ends first`() = runTest {
+    val alice = Phone("dA", "alice"); alice.engine.refreshChats(); alice.engine.sync("c1")
+    val slow = CompletableDeferred<Unit>(); var uploads = 0; var ended = 0
+    hub.onUpload = { size, _ -> uploads++; if (size > 1200) slow.await(); ended++ }
+    val first = launch { alice.engine.sendFile("c1", photo, meta, "one") }
+    while (uploads < 1) delay(5)
+    val second = launch { alice.engine.sendFile("c1", ByteArray(700) { 2 }, meta, "two", after = first) }
+    while (ended < 1) delay(5) // the second is up already, but waits for its turn
+    assertTrue(hub.messages.isEmpty())
+    slow.complete(Unit); first.join(); second.join()
+    val bob = Phone("dB", "bob"); bob.engine.refreshChats(); bob.engine.sync("c1")
+    assertEquals(listOf("one", "two"), bob.store.visible("c1").map { it.body })
+  }
+
+  @Test fun `picked files that must wait for the connection do not wait for each other`() = runTest {
+    var online = false
+    val store = FakeStore()
+    val engine = ChatEngine(hub.device("dA"), store, FakeKeys().apply { map["c1"] = key }, { Me("dA", "alice") }, { caps }, FakeMedia(), hub.transfer, online = { online })
+    engine.refreshChats()
+    val first = launch { engine.sendFile("c1", photo, meta, "one") }
+    val second = launch { engine.sendFile("c1", photo, meta, "two", after = first) }
+    first.join(); second.join(); online = true
+    val third = launch { engine.sendFile("c1", photo, meta, "three", after = second) }
+    engine.flushQueued(); third.join(); engine.flushQueued()
+    assertEquals(listOf("one", "two", "three"), store.visible("c1").sortedBy { it.cursor }.map { it.body })
+    assertEquals(3, hub.published)
+  }
+
+  @Test fun `a file whose upload was cut off by a kill goes out by itself, once`() = runTest {
+    val alice = Phone("dA", "alice"); alice.engine.refreshChats(); alice.engine.sync("c1")
+    val started = CompletableDeferred<Unit>()
+    hub.onUpload = { _, _ -> started.complete(Unit); awaitCancellation() }
+    val sending = launch { runCatching { alice.engine.sendFile("c1", photo, meta) } }
+    started.await()
+    val again = ChatEngine(hub.device("dA"), alice.store, FakeKeys().apply { map["c1"] = key }, { Me("dA", "alice") }, { caps }, alice.media, hub.transfer)
+    hub.onUpload = null
+    again.recover()
+    assertTrue(alice.store.visible("c1").single().queued)
+    again.flushQueued()
+    assertEquals(SendState.SENT, alice.store.visible("c1").single().state); assertEquals(1, hub.published)
+    sending.cancel()
+  }
+
+  @Test fun `files that were up and waited for their turn at a kill go out by themselves, in order`() = runTest {
+    val alice = Phone("dA", "alice"); alice.engine.refreshChats(); alice.engine.sync("c1")
+    var ended = 0
+    hub.onUpload = { size, _ -> if (size > 1200) awaitCancellation(); ended++ }
+    val first = launch { runCatching { alice.engine.sendFile("c1", photo, meta, "one") } }
+    delay(50)
+    val second = launch { runCatching { alice.engine.sendFile("c1", ByteArray(700) { 2 }, meta, "two", after = first) } }
+    while (ended < 1) delay(5)
+    delay(50)
+    val again = ChatEngine(hub.device("dA"), alice.store, FakeKeys().apply { map["c1"] = key }, { Me("dA", "alice") }, { caps }, alice.media, hub.transfer)
+    hub.onUpload = null
+    again.recover(); again.flushQueued()
+    assertTrue(alice.store.visible("c1").all { it.state == SendState.SENT })
+    assertEquals(listOf("one", "two"), alice.store.visible("c1").sortedBy { it.cursor }.map { it.body }); assertEquals(2, hub.published)
+    first.cancel(); second.cancel()
   }
 }

@@ -585,7 +585,7 @@ class ChatEngine(
     // From here a kill leaves a plain SENDING row, which counts as unclear at the next start.
     val row = updateMessage(m.localId) { it.copy(state = SendState.SENDING, queued = false) } ?: return m
     return try {
-      publish(chat, row)
+      publish(chat, row, fromQueue)
     } catch (e: Exception) {
       if (e is HubException.RateLimited) heldUntil = System.currentTimeMillis() + e.retryAfterSeconds * 1000
       val neverLeft = e is RemovedMeanwhile || e is NotTried || e is HubException.RateLimited || (e is HubException.Network && !e.requestSent) || atTheDoor(e)
@@ -607,7 +607,8 @@ class ChatEngine(
   /** Kept as queued: gone with the row, or sent after all if the delete is undone. */
   private class RemovedMeanwhile : Exception()
 
-  private suspend fun publish(chat: Chat, m: ChatMessage): ChatMessage {
+  /** [fromQueue]: the queue is in order already, and holds the send lock that the file before may be waiting for. */
+  private suspend fun publish(chat: Chat, m: ChatMessage, fromQueue: Boolean): ChatMessage {
     // A chat's first message: note where the chat stands, so that a lost answer can be told from older messages.
     if (store.chat(chat.id)?.syncCursor == null) {
       try {
@@ -618,7 +619,7 @@ class ChatEngine(
     }
     val from = me().displayName
     val envelope = when (m.content) {
-      Content.MEDIA -> Envelope(kind = Envelope.Kind.FILE, body = m.body, from = from, file = uploaded(chat, m))
+      Content.MEDIA -> Envelope(kind = Envelope.Kind.FILE, body = m.body, from = from, file = uploaded(chat, m, fromQueue))
       Content.CONTROL -> {
         val (kind, d) = requireNotNull(ControlCodec.rawParts(m.raw)) { "Bad control message" }
         Envelope(kind = kind, from = from, data = d)
@@ -756,7 +757,8 @@ class ChatEngine(
 
   /**
    * After a crash or kill, before anything is sent: sends that were running become FAILED (nobody knows
-   * whether they arrived; the next sync corrects those that did), queued ones wait again, interrupted
+   * whether they arrived; the next sync corrects those that did), except files whose turn had not come:
+   * they go out by themselves. Queued ones wait again, interrupted
    * downloads start over, and "delete for me" that was still undoable is finished.
    */
   suspend fun recover() {
@@ -764,7 +766,7 @@ class ChatEngine(
     for (chat in store.chats()) for (m in store.unsentMessages(chat.id)) when {
       m.localId in inFlight -> Unit
       m.queued -> _queuedChats.update { it + chat.id }
-      m.state == SendState.SENDING -> markFailed(m)
+      m.state == SendState.SENDING -> if (neverAnnounced(m)) queueAgain(m) else markFailed(m)
     }
     for (a in store.attachmentsInState(AttState.DOWNLOADING)) if (fetching[a.messageLocalId]?.isLocked != true) store.upsertAttachment(a.copy(state = AttState.REMOTE))
     for (a in store.attachmentsInState(AttState.UPLOADING)) {
@@ -772,6 +774,10 @@ class ChatEngine(
       store.upsertAttachment(a.copy(state = AttState.FAILED))
     }
   }
+
+  /** This file was not up yet or still waited for its turn, so the chat surely was not told: sending it again cannot double it. */
+  private suspend fun neverAnnounced(m: ChatMessage) =
+    m.content == Content.MEDIA && store.attachment(m.localId)?.let { it.blobId.isEmpty() && it.path != null } == true
 
   /** Ends this engine (sign-out): nothing it still does can change the store any more. */
   fun close() { store.close(); fetchScope.cancel() }
@@ -961,8 +967,10 @@ class ChatEngine(
    * Sends a photo, voice note or file. [bytes] is the original; it is saved on this phone, then
    * encrypted with a fresh key and uploaded, and a `file` message tells the chat where it is.
    * Shows at once as SENDING; FAILED can be retried with [retry]. Needs an encrypted chat.
+   * [after]: the send of the file picked before this one. Uploads run side by side, but the chat hears of
+   * them in the order they were picked.
    */
-  suspend fun sendFile(chatId: String, bytes: ByteArray, meta: FileMeta, caption: String? = null, replyTo: String? = null): ChatMessage {
+  suspend fun sendFile(chatId: String, bytes: ByteArray, meta: FileMeta, caption: String? = null, replyTo: String? = null, after: Job? = null): ChatMessage {
     val chat = requireNotNull(store.chat(chatId)) { "Unknown chat" }
     val files = requireNotNull(media) { "Files are not available" }
     require(caps.blobs) { "This server can't share files yet" }
@@ -971,8 +979,12 @@ class ChatEngine(
     val limit = caps.blobMaxBytes - FileCrypto.OVERHEAD
     require(bytes.size <= limit) { "That file is too big. The limit is ${limit / (1024 * 1024)} MB." }
     val localId = newLocalId()
-    return detached(localId) { startFile(chat, files, localId, bytes, meta, caption, replyTo) }
+    if (after != null) turns[localId] = after
+    return try { detached(localId) { startFile(chat, files, localId, bytes, meta, caption, replyTo) } } finally { turns -= localId }
   }
+
+  /** Files that may be announced only once another send has ended, see [sendFile]. */
+  private val turns = ConcurrentHashMap<String, Job>()
 
   private suspend fun startFile(
     chat: Chat, files: MediaStore, localId: String, bytes: ByteArray, meta: FileMeta, caption: String?, replyTo: String?,
@@ -1002,7 +1014,7 @@ class ChatEngine(
   @Volatile private var justPicked: Pair<String, ByteArray>? = null
 
   /** Encrypts and uploads the file of [m] once (a retry after a failed publish reuses the uploaded one); what to tell the chat. */
-  private suspend fun uploaded(chat: Chat, m: ChatMessage): FileInfo {
+  private suspend fun uploaded(chat: Chat, m: ChatMessage, fromQueue: Boolean): FileInfo {
     val files = requireNotNull(media); val net = requireNotNull(transfer) { "Files are not available" }
     var att = store.attachment(m.localId) ?: throw RemovedMeanwhile()
     val relay = if (att.blobId.isEmpty()) Relay.GONE else relayState(att.blobId)
@@ -1020,6 +1032,8 @@ class ChatEngine(
         }
         made.blobId to enc.sha256
       }
+      // Noted only when it is this file's turn: until then a kill leaves no doubt that the chat was not told, see [neverAnnounced].
+      if (!fromQueue) turns[m.localId]?.join()
       att = att.copy(blobId = blobId, sha256 = sha256)
       updateAttachment(m.localId) { it.copy(blobId = att.blobId, sha256 = att.sha256) }
     }

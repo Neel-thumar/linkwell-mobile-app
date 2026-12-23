@@ -546,10 +546,9 @@ internal fun ChatFrame(wallpaper: String?, snackbar: SnackbarHostState, top: @Co
     Box(Modifier.weight(1f).fillMaxWidth()) {
       WallpaperBackground(wallpaper, Modifier.matchParentSize())
       Column(Modifier.fillMaxSize().imePadding()) {
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-          messages()
-          LwSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
-        }
+        Box(Modifier.weight(1f).fillMaxWidth()) { messages() }
+        // Its own line: Undo stays for seconds and would hide the newest message.
+        LwSnackbarHost(snackbar)
         bottom()
       }
     }

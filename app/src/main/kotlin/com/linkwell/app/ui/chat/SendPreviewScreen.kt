@@ -62,6 +62,9 @@ import com.linkwell.core.hub.HubException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -87,6 +90,9 @@ internal class SendPreviewModel(private val app: LinkWellApp, private val sessio
   /** Handed over to the engine: the chat shows the rest. */
   var done by mutableStateOf(false)
     private set
+  /** The caption as it was sent: the page still shows it while it closes. */
+  var leaving by mutableStateOf<String?>(null)
+    private set
   private val limit = session.caps.blobMaxBytes - FileCrypto.OVERHEAD
   private var job: Job? = null
 
@@ -111,8 +117,11 @@ internal class SendPreviewModel(private val app: LinkWellApp, private val sessio
     val picked = items.toList()
     job = AppScope.launch {
       try {
-        val ready = picked.map { withContext(Dispatchers.Default) { if (content.photos) FileActions.preparePhoto(app, it) else FileActions.readDocument(app, it, limit) } }
+        val ready = coroutineScope {
+          picked.map { async(decoding) { if (content.photos) FileActions.preparePhoto(app, it) else FileActions.readDocument(app, it, limit) } }.awaitAll()
+        }
         withContext(Dispatchers.Main) {
+          leaving = draft.text
           val caption = draft.text.trim().ifEmpty { null }
           draft.type("")
           draft.reply = null
@@ -134,10 +143,12 @@ internal class SendPreviewModel(private val app: LinkWellApp, private val sessio
   /** Caption and answered message go with the first one. From here each has its own bubble, with its own progress and "Try again". */
   private fun handOver(ready: List<Pair<ByteArray, FileMeta>>, caption: String?) {
     AppScope.launch {
+      var before: Job? = null
       ready.forEachIndexed { i, (bytes, meta) ->
-        launch {
+        val after = before
+        before = launch {
           try {
-            session.engine.sendFile(chatId, bytes, meta, caption.takeIf { i == 0 }, content.replyTo.takeIf { i == 0 })
+            session.engine.sendFile(chatId, bytes, meta, caption.takeIf { i == 0 }, content.replyTo.takeIf { i == 0 }, after)
           } catch (e: HubException) {
             // Its bubble says "Not sent".
           } catch (e: CancellationException) {
@@ -182,7 +193,7 @@ fun SendPreviewScreen(chatId: String, content: SendContent, back: () -> Unit, se
   BackHandler { model.cancel(); back() }
   LifecycleStartEffect(model) { onStopOrDispose { model.draft.flush() } }
   SendPreviewContent(
-    if (content.photos) model.items else emptyList(), model.file.takeIf { !content.photos }, model.draft.text, model.draft::type, model.error, model.busy,
+    if (content.photos) model.items else emptyList(), model.file.takeIf { !content.photos }, model.leaving ?: model.draft.text, model.draft::type, model.error, model.busy,
     canSend = model.error == null && model.items.isNotEmpty(), onRemove = model::remove, onSend = model::send, back = { model.cancel(); back() },
   )
 }
