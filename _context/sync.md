@@ -1,11 +1,11 @@
 # Sync and the hub's limits
 > Context note. Follows the Context Notes Protocol: read `AGENTS.md` in the project root before editing this file or the code it describes.
 
-Summary: How messages get from the hub to the phone, only while the app is open: a long-poll change feed on new hubs, a timer over every chat on old hubs. The phone's database is the real history.
-Verified: 2026-12-23
+Summary: How messages get from the hub to the phone, only while the app is open: one WebSocket on hubs that offer it, else a long-poll change feed on new hubs, a timer over every chat on old hubs. The phone's database is the real history.
+Verified: 2026-12-24
 
 ## How it works
-1. [ForegroundSync](../app/src/main/kotlin/com/linkwell/app/sync/ForegroundSync.kt) runs only while the app is visible (ProcessLifecycleOwner). On every start it settles unfinished sends (`ChatEngine.recover`), reads `/capabilities` (first when unknown, alongside when known), then picks a mode from [HubCapabilities](../core/src/main/kotlin/com/linkwell/core/hub/HubCapabilities.kt) `changesFeed` (features `changes` + `changes-wait`).
+1. [ForegroundSync](../app/src/main/kotlin/com/linkwell/app/sync/ForegroundSync.kt) runs only while the app is visible (ProcessLifecycleOwner). On every start it settles unfinished sends (`ChatEngine.recover`), reads `/capabilities` (first when unknown, alongside when known), then picks one mode from [HubCapabilities](../core/src/main/kotlin/com/linkwell/core/hub/HubCapabilities.kt): `liveUpdates` (the WebSocket, see [live and push](./live-and-push.md)), `changesFeed` (features `changes` + `changes-wait`), or polling. The steps below are the last two; `catchUp`, `sync` and points 4 to 8 serve all three.
 2. Changes feed (new hubs):
    - Full check on start/resume, on `refreshNow()`, and every `catchUpEveryMs` (5 min): [ChatEngine.catchUp](../core/src/main/kotlin/com/linkwell/core/chat/ChatEngine.kt) calls `GET /devices/me/changes` WITHOUT `after` and syncs every chat whose `latestCursor` is above its local `syncCursor`.
    - Loop: `ChatEngine.awaitChanges(cursor, wait=25)` → `changes?after=<cursor>&wait=25`; syncs only the listed chats, returns the new cursor; the loop keeps it only after those syncs succeed.
@@ -30,7 +30,7 @@ Verified: 2026-12-23
 - New chats are created with retention 1000 (hub max), so a phone that is away can miss messages only after 1000 newer ones.
 
 ## Future switches (where to change)
-- WebSocket and push: [live and push](./live-and-push.md).
+- Push: [live and push](./live-and-push.md).
 - Read events: done (2026-12-19, hub R-1); the old poll remains only for hubs without `read-events`.
 
 ## Careful
@@ -38,4 +38,4 @@ Verified: 2026-12-23
 - Gaps are not detected: if more than retention messages arrive while away, the oldest are simply gone.
 
 ## Related
-- [redesign core API](./redesign-core-api.md), [performance](./performance.md), [message protocol](./message-protocol.md), [accounts and devices](./accounts-and-devices.md), [app sync notes](../app/src/main/kotlin/com/linkwell/app/sync/_CONTEXT.md)
+- [core/live](../core/src/main/kotlin/com/linkwell/core/live/_CONTEXT.md), [redesign core API](./redesign-core-api.md), [performance](./performance.md), [message protocol](./message-protocol.md), [accounts and devices](./accounts-and-devices.md), [app sync notes](../app/src/main/kotlin/com/linkwell/app/sync/_CONTEXT.md)

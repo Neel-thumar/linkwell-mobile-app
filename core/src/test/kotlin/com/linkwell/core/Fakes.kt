@@ -149,6 +149,8 @@ class FakeHub {
   var onPublish: (suspend () -> Unit)? = null
   /** Runs when a message is stored, before its sender hears of it: the live connections are told here. */
   var onStored: ((MessageDto) -> Unit)? = null
+  /** Runs while the answer to a stored message is on its way to its sender. */
+  var onAnswer: (suspend () -> Unit)? = null
   /** Runs while the answer of a `changes` request, already worked out, is on its way to the phone. */
   var onChanges: (suspend () -> Unit)? = null
   /** A call ringing every phone, as `changes` reports it. */
@@ -206,6 +208,7 @@ class FakeHub {
       val stored = MessageDto("m${++cursor}", channelId, deviceId, "json.message", payload, "2026-12-17T00:00:00Z", cursor.toString(), replyTo)
       messages += stored
       onStored?.invoke(stored)
+      onAnswer?.invoke()
       if (error != null) throw error
       return stored
     }

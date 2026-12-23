@@ -21,6 +21,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -157,9 +158,12 @@ class LiveSyncTest {
 
   @Test fun `the echo of my message before its answer makes one row`() = runTest {
     val b = Phone(this); b.engine.refreshChats(); b.engine.sync("c1"); hub.inject("c1", 200, text("hi")); b.connect()
-    // The fake hub tells the live connections first and answers the sender afterwards.
+    // The live connection is told first, the sender gets the answer half a second later.
+    hub.onAnswer = { delay(500) }
     val sending = async { b.engine.send("c1", "mine") }
     runCurrent()
+    assertEquals(1, b.store.visible("c1").count { it.mine }) // the echo is here and waits
+    advanceTimeBy(600)
     assertEquals(SendState.SENT, sending.await().state); runCurrent()
     assertEquals(listOf("hi", "mine"), b.texts()); assertEquals("201", b.store.chat("c1")!!.syncCursor)
   }
