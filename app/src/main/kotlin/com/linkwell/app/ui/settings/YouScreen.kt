@@ -42,6 +42,7 @@ import com.linkwell.app.StorageKey
 import com.linkwell.app.UpdateKey
 import com.linkwell.app.app
 import com.linkwell.app.ui.common.ImageTools
+import com.linkwell.app.ui.common.openOr
 import com.linkwell.app.ui.common.rememberRunner
 import com.linkwell.app.ui.components.*
 import com.linkwell.app.ui.theme.*
@@ -77,10 +78,10 @@ fun YouScreen(open: (NavKey) -> Unit, back: () -> Unit) {
       container.prefs.setMyAvatarVersion(saved.avatarVersion)
     }
   }
-  fun pick() = picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+  fun pick() = picker.openOr(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) { words -> scope.launch { snackbar.showSnackbar(words) } }
 
   YouContent(
-    session.identity.username, hasPhoto = photo != null, photoBusy = runner.busy, newVersion = newVersion(update), snackbar = snackbar,
+    session.identity.username, hasPhoto = photo != null, photoBusy = runner.busy, newVersion = updateWords(update), snackbar = snackbar,
     avatar = { PeerAvatar(session.identity.deviceId, photo, session.identity.username, Sizes.avatarHero) },
     onPhoto = if (session.caps.avatars) ({ if (photo == null) pick() else sheet = true }) else null, open = open, back = back,
   )
@@ -92,6 +93,8 @@ fun YouScreen(open: (NavKey) -> Unit, back: () -> Unit) {
     }
   }
 }
+
+internal fun updateWords(state: UpdateState): String? = newVersion(state)?.let { if (state is UpdateState.Ready) "Version $it is ready to install" else "Version $it is available" }
 
 internal fun newVersion(state: UpdateState): String? = when (state) {
   is UpdateState.Available -> state.release.version
@@ -129,7 +132,7 @@ internal fun YouContent(
   SettingSection("LinkWell") {
     SettingItem("Help", LwIcons.Help, opens = true) { open(HelpKey()) }
     SettingItem("Advanced", LwIcons.Advanced, opens = true) { open(AdvancedKey) }
-    SettingItem("About and updates", LwIcons.Info, value = newVersion?.let { "Version $it is ready to get" }, opens = true) { open(UpdateKey) }
+    SettingItem("About and updates", LwIcons.Info, value = newVersion, opens = true) { open(UpdateKey) }
     SettingItem("Sign out", LwIcons.Logout, danger = true, opens = true) { open(SignOutKey) }
   }
 }

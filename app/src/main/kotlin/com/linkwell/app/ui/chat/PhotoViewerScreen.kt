@@ -31,6 +31,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -54,6 +55,7 @@ import com.linkwell.app.app
 import com.linkwell.app.data.db.toModel
 import com.linkwell.app.ui.common.ImageSizes
 import com.linkwell.app.ui.common.clockTime
+import com.linkwell.app.ui.common.openOr
 import com.linkwell.app.ui.common.rememberRunner
 import com.linkwell.app.ui.components.LwIconButton
 import com.linkwell.app.ui.components.LwIcons
@@ -69,6 +71,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 
 private const val MAX_ZOOM = 6f
 
@@ -86,6 +89,7 @@ fun PhotoViewerScreen(chatId: String, localId: String, back: () -> Unit) {
   val dao = container.db.chats()
   val snackbar = remember { SnackbarHostState() }
   val runner = rememberRunner(snackbar)
+  val scope = rememberCoroutineScope()
   var file by remember { mutableStateOf<Attachment?>(null) }
   val state by produceState(PhotoState(), localId) {
     dao.messageByLocalId(localId)?.toModel()?.let { value = value.copy(from = if (it.mine) "You" else it.senderName, date = photoDate(it), caption = it.body?.takeIf(String::isNotBlank)) }
@@ -107,7 +111,7 @@ fun PhotoViewerScreen(chatId: String, localId: String, back: () -> Unit) {
   }
   PhotoContent(
     state, snackbar, back, onShare = { file?.let { FileActions.share(context, it, null) } },
-    onSave = { file?.let { saveFile.launch(it.name.ifBlank { "photo.jpg" }) } },
+    onSave = { file?.let { f -> saveFile.openOr(f.name.ifBlank { "photo.jpg" }) { words -> scope.launch { snackbar.showSnackbar(words) } } } },
   )
 }
 

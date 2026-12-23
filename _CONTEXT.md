@@ -47,9 +47,10 @@ Hub bridge (local, outside this repo): read `/home/neel/commut/mobile-bridge/HUB
 - Edit, delete for everyone, reactions, encryption: [message protocol](./_context/message-protocol.md)
 - Build, test, run against the local hub: [dev and testing](./_context/dev-and-testing.md)
 - Look and feel, components, interaction rules: [design system](./_context/design-system.md)
-- Redesign spec (structure, flows, words, acceptance checks; in progress): [redesign behaviour](./_context/redesign-behaviour.md)
+- Redesign spec (structure, flows, words, acceptance checks): [redesign behaviour](./_context/redesign-behaviour.md)
 - Layout, states and file owner of every redesigned screen: [redesign screens](./_context/redesign-screens.md)
 - What core, data and sync offer the redesigned screens: [redesign core API](./_context/redesign-core-api.md)
+- What to try on phones before merging the redesign: [redesign test plan](./_context/redesign-test-plan.md)
 - What was slow, helpers and rules for fast screens: [performance](./_context/performance.md)
 - Rename for me, pin, archive, drafts, stars, search, share in, shortcuts, app lock: [local chat features](./_context/local-chat-features.md)
 - Agent rooms (chat with and control an AI agent, no account): [agent rooms](./_context/agent-rooms.md)
@@ -82,7 +83,7 @@ Hub bridge (local, outside this repo): read `/home/neel/commut/mobile-bridge/HUB
 - 2026-12-19 Files: per-file AES-GCM key inside the encrypted message, signed-link upload/download, ack after download; only in encrypted chats; photos and voice auto-download (≤16 MB), other files on tap.
 - 2026-12-20 Menus follow the owner's taste: ⋮ is a dropdown by the button; long-press on a chat is a plain list with list actions only; no tile grids. Composer floats over the wallpaper.
 - 2026-12-23 New look "marigold and leaf", Atkinson typeface, colour belongs to people (replaces 2026-12-18 Iris gradient and Inter): [design system](./_context/design-system.md#decisions).
-- 2026-12-23 Navigation keys hold only ids; codes and texts stay in memory (`Handoff`, pending flows), because Android may save the back stack.
+- 2026-12-23 Navigation keys hold only ids; codes and texts stay in memory (`Handoff`, pending flows), because Android may save the back stack. Exception: a waiting chat code is also stored encrypted ([data](./app/src/main/kotlin/com/linkwell/app/data/_CONTEXT.md#decisions)).
 - 2026-12-19 App lock uses the platform BiometricPrompt (no androidx.biometric/Fragment dependency).
 
 ## Lessons
@@ -93,15 +94,13 @@ Hub bridge (local, outside this repo): read `/home/neel/commut/mobile-bridge/HUB
 - 2026-12-18 The hub refuses two channels with the same name per owner: direct chats are named `Direct · <creator> #<tag>`.
 - 2026-12-18 OPPO phones blank screenshots while a password field is focused; read the screen with `adb shell uiautomator dump` instead.
 - 2026-12-18 Compose 1.13 (BOM 2026.12) needs compileSdk 37.1+; the app uses `compileSdk { version = release(37) { minorApiLevel = 2 } }` and platform `android-37.2` is installed.
-- 2026-12-20 App lock crashed the app at launch: platform BiometricPrompt needs `android.permission.USE_BIOMETRIC` in the manifest (SecurityException otherwise). The prompt now also falls back to the keyguard check on any failure, so a lock bug can't lock the user out.
+- 2026-12-20 App lock crashed the app at launch: platform BiometricPrompt needs `android.permission.USE_BIOMETRIC` in the manifest (SecurityException otherwise). The prompt falls back to the keyguard page on any failure; since 2026-12-23 only a phone without such a page is opened, any other failure stays locked with a button.
 - 2026-12-20 Material Symbols SVGs are not all 960-unit: push_pin has a 24-unit grid; fetch_icons.py now reads the viewBox (a wrong grid renders an empty icon, no error).
 - 2026-12-19 Bug "chat shows my own name": the creator of a direct chat titled it with the other member only on a chat-list refresh, which does not happen when someone joins an existing chat. Now resolved on every sync (ChatEngine.resolveDirectTitle).
 - 2026-12-18 On the emulator under memory pressure the Pixel Launcher and System UI show "isn't responding" dialogs. Disabling the launcher on the test AVD helped (`adb shell pm disable-user --user 0 com.google.android.apps.nexuslauncher`); launch the app with `adb shell am start -n com.linkwell.app.debug/com.linkwell.app.MainActivity`.
 
 ## Now
-- 2026-12-23 Redesign, all screens built and joined on branch `redesign`, unit tests pass, looked at only as previews. NOT run on a phone. Next: the device session; start with the checks marked "needs a device" in [behaviour, section 9](./_context/redesign-behaviour.md#9-acceptance-checks).
-- 2026-12-23 Redesign, core/data/sync part built and JVM-tested (schema still 5), NOT tried on a phone or a running hub: see [redesign core API](./_context/redesign-core-api.md). Test first on a device, on a copy of real data if possible: update over 1.3.0, sign in again after a 401, sending in flight mode and after a kill, delete with undo, video call in the background; also: clear a chat, delete a photo while it downloads, make a new key with bad internet, sign out. Review bugs of 2026-12-23 are fixed ([tests](./core/src/test/kotlin/com/linkwell/core/ReviewBugsTest.kt)).
-- 2026-12-23 Redesign, fourth core part built and JVM-tested, NOT tried on a phone or a hub: lost answers in AI chats, atomic chat settings, unreadable sign-in, upload progress and cancel, new code for a computer, unused phone codes switched off. The screens use it ([sections 13-17](./_context/redesign-core-api.md#13-the-sign-in-cannot-be-read)). Try on a device: cancel a big upload, sign out and kill the app halfway, let a phone code run out and look at My phones.
+- 2026-12-23 Complete redesign finished on branch `redesign` (not merged, no version bump, no release): new structure, look, wording and screens, faster database, safer sign-in, sending, keys and lock. Compiles, JVM tests and lint pass, previews looked at; NEVER run on a phone or against a hub. Next: a separate testing session follows the [redesign test plan](./_context/redesign-test-plan.md) from the top; part 1 (no data loss) first. Hub requests waiting: R-10 (users invite new people), R-11 (sign a phone out fully).
 - 2026-12-22 Video calls built against the LOCAL hub (hub feature `video-calls`, not released): core engine (+5 tests), client test for the `media` body, camera/video in WebRtcLink, video call screen, video button in direct chats, camera pause in background. Signalling, video ring and a phone-placed video offer checked on the owner's phone with `tools/call_peer.py --video`; real video between two devices NOT yet tried (owner to test). Not released: next is a version bump (1.4.0) after the owner's test, and the hub must release `video-calls`. Not built: audio→video switch mid-call, TURN, group calls.
 - 2026-12-20 v1.3.0 built and released here (tag v1.3.0); hub publish requested as R-9 in the bridge.
 - 2026-12-20 Voice calls built against the LOCAL hub (hub feature `calls`, not released yet): core engine + tests, WebRTC link, ring/call screens, call button in direct chats, foreground service. See [calls](./_context/calls.md). Signalling, ringing and offer creation checked on the owner's phone with `tools/call_peer.py`; the owner tried real calls between two devices and they work. Next: that device test, then release notes/version bump once the hub releases `calls`. Not built: background ringing (needs push), video, group calls, TURN.

@@ -2,11 +2,11 @@
 > Context note. Follows the Context Notes Protocol: read `AGENTS.md` in the project root before editing this file or the code it describes.
 
 Summary: Everything the user controls on their own phone, without the hub: their own chat names, pinned and archived chats, drafts, starred messages, search, storage, export, sharing text in, launcher/share shortcuts, app lock, theme. Shared state (group name) goes through the protocol instead.
-Verified: 2026-12-20
+Verified: 2026-12-20 (search: 2026-12-23)
 
 ## How it works
 1. Per-chat settings are rows in `chat_prefs` ([Database.kt](../app/src/main/kotlin/com/linkwell/app/data/db/Database.kt)), changed with `ChatDao.updatePrefs`. `chatRows()` joins them: title = `customName ?: chats.title`, pinned first.
-2. Starred messages: table `starred` by message localId. Search: `ChatDao.searchText` (LIKE). In-chat search asks `searchInChat` (all stored messages of the chat) from [ConversationModel](../app/src/main/kotlin/com/linkwell/app/ui/chat/ConversationModel.kt).
+2. Starred messages: table `starred` by message localId. Search: `ChatDao.searchText` (LIKE over text, captions and file names; `SearchHit.kind`/`media` say what a hit is). In-chat search asks `searchInChat` (all stored messages of the chat) from [ConversationModel](../app/src/main/kotlin/com/linkwell/app/ui/chat/ConversationModel.kt).
 3. Jump to a message: `ChatKey(chatId, focus = localId)` from search or starred ([Navigation.kt](../app/src/main/kotlin/com/linkwell/app/Navigation.kt)).
 4. Group rename for everyone: protocol `name` op ([message protocol](./message-protocol.md)), `ChatEngine.renameGroup`.
 5. Share in: another app's `ACTION_SEND text/plain` → [MainActivity](../app/src/main/kotlin/com/linkwell/app/MainActivity.kt) `handle` → `AppContainer.pendingShare` → `AppNavigation` opens [SharePickerScreen](../app/src/main/kotlin/com/linkwell/app/ui/share/SharePickerScreen.kt) → text becomes that chat's draft. A direct-share or launcher shortcut carries the chat id (`pendingOpenChat`) and skips the picker. Forward uses the same picker.

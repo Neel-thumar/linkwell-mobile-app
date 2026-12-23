@@ -20,6 +20,8 @@ import com.linkwell.core.account.DifferentAccountException
 import com.linkwell.core.account.Identity
 import com.linkwell.core.hub.HubException
 
+internal const val NO_USERNAME = "Type your username first."
+internal const val NO_PASSWORD = "Type your password first."
 internal const val WRONG_PASSWORD = "That username or password isn't right."
 
 /**
@@ -40,16 +42,23 @@ internal class PasswordForm(/** Whose chats are on this phone. Null when unknown
   var problem by mutableStateOf<String?>(null)
     private set
 
-  val ready: Boolean get() = password.isNotEmpty() && (!askName || username.isNotBlank())
+  var nameProblem by mutableStateOf<String?>(null)
+    private set
+
   /** What to give to the container: null = the stored name. */
   val otherName: String? get() = username.trim().takeIf { askName && it.isNotEmpty() && it != owner }
 
   /** The same where nothing is stored: whenever the field was shown, what is in it. */
   val nameToSend: String? get() = username.trim().takeIf { askName && it.isNotEmpty() }
 
-  fun typeName(v: String) { username = v; problem = null }
+  fun typeName(v: String) { username = v; nameProblem = null; problem = null }
   fun typePassword(v: String) { password = v; problem = null }
-  fun starting() { problem = null }
+  /** Call before sending: false when something is still empty, which is then marked. */
+  fun starting(): Boolean {
+    nameProblem = NO_USERNAME.takeIf { askName && username.isBlank() }
+    problem = NO_PASSWORD.takeIf { password.isEmpty() }
+    return nameProblem == null && problem == null
+  }
   fun failed(e: Throwable) {
     problem = passwordProblem(e, owner)
     if (e is HubException.Unauthorized) askName = true
@@ -71,12 +80,12 @@ internal fun PasswordFields(form: PasswordForm, busy: Boolean, onDone: () -> Uni
   Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.l)) {
     if (form.askName) LwField(
       form.username, form::typeName, "Username", Modifier.semantics { contentType = ContentType.Username },
-      enabled = !busy, keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next, maxLength = 64,
+      enabled = !busy, error = form.nameProblem, keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next, maxLength = 64,
     )
     LwField(
       form.password, form::typePassword, if (form.askName || form.owner == null) "Password" else "Password for ${form.owner}",
       Modifier.semantics { contentType = ContentType.Password }, password = true, enabled = !busy, error = form.problem,
-      onDone = { if (form.ready) onDone() }, focus = focus,
+      onDone = onDone, focus = focus,
     )
   }
 }

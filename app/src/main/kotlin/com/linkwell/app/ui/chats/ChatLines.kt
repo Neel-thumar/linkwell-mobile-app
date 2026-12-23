@@ -129,7 +129,7 @@ data class HitLine(val localId: String, val chatId: String, val title: String, v
 internal fun hitLine(hit: SearchHit, chat: ChatLine?, query: String, time: (String?) -> String = ::shortTime) = HitLine(
   hit.localId, hit.chatId, chat?.title ?: hit.chatTitle, chat?.kind ?: AvatarKind.Person,
   // Cut around the match before shortening, or a late match would be lost.
-  (if (hit.mine) "You: " else "${hit.senderName}: ") + oneLine(snippet(hit.body, query)), time(hit.createdAt),
+  (if (hit.mine) "You: " else "${hit.senderName}: ") + listOfNotNull(hit.media, oneLine(snippet(hit.body, query)).ifEmpty { null }).joinToString(" · "), time(hit.createdAt),
 )
 
 /** Chats whose name contains [query]; waiting chats have no name to find. */

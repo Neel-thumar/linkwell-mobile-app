@@ -10,6 +10,13 @@ import com.linkwell.core.crypto.Enc1Key
 import com.linkwell.core.hub.ChannelDto
 import com.linkwell.core.hub.HubCapabilities
 import com.linkwell.core.hub.HubException
+import com.linkwell.core.chat.Content
+import com.linkwell.core.control.ControlCodec
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
+import kotlinx.serialization.json.put
+import org.junit.Assert.assertNotEquals
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -302,5 +309,56 @@ class SendingTest {
     b.engine.edit(sent, "secret 2")
     a.engine.sync("c1")
     assertTrue(a.store.messages.values.none { it.body?.contains("secret") == true })
+  }
+
+  // ---- commands ----
+
+  private fun command(ts: Long = 1_000) = ControlCodec.cmdData("c1old", "reboot", buildJsonObject { put("force", true) }, ts)
+  private fun FakeStore.commands() = visible("c1").filter { it.content == Content.CONTROL }
+  private suspend fun failedCommand(a: Phone, error: HubException = unclear): ChatMessage {
+    hub.publishErrors += error
+    try { a.engine.sendControl("c1", "cmd", command()); fail("must throw") } catch (e: HubException) {}
+    return a.store.commands().single().also { assertEquals(SendState.FAILED, it.state) }
+  }
+
+  @Test fun `a failed command goes again as a new one in place of the old`() = runTest {
+    val a = phone(); val old = failedCommand(a)
+    val before = System.currentTimeMillis()
+    val sent = a.engine.sendControlAgain(old.localId)!!
+    assertEquals(SendState.SENT, sent.state)
+    assertEquals(listOf(sent.localId), a.store.commands().map { it.localId }); assertNull(a.store.messages[old.localId])
+    val (kind, d) = ControlCodec.rawParts(sent.raw)!!
+    assertEquals("cmd", kind); assertTrue(d["ts"]!!.jsonPrimitive.long >= before)
+    assertTrue(d["id"]!!.jsonPrimitive.content.let { it.startsWith("c") && it != "c1old" })
+    assertEquals("reboot", d["cmd"]!!.jsonPrimitive.content); assertEquals(command()["args"], d["args"]); assertEquals(old.body, sent.body)
+    assertNull("a second tap", a.engine.sendControlAgain(old.localId)); assertEquals(1, hub.published)
+  }
+
+  @Test fun `a command that arrived after all is not sent again`() = runTest {
+    val a = phone(); hub.storedAnyway = true
+    val old = failedCommand(a); hub.storedAnyway = false
+    val stored = hub.messages.size
+    val now = a.engine.sendControlAgain(old.localId)!!
+    assertEquals(old.localId, now.localId); assertEquals(SendState.SENT, now.state); assertEquals(stored, hub.messages.size)
+  }
+
+  @Test fun `a new try that fails leaves one failed row`() = runTest {
+    val a = phone(); val old = failedCommand(a)
+    hub.publishErrors += neverLeft
+    try { a.engine.sendControlAgain(old.localId); fail("must throw") } catch (e: HubException.Network) {}
+    val row = a.store.commands().single()
+    assertNotEquals(old.localId, row.localId); assertEquals(SendState.FAILED, row.state); assertFalse(row.queued)
+  }
+
+  @Test fun `plain retry refuses commands, and only failed commands go again`() = runTest {
+    val a = phone(); val old = failedCommand(a); val published = hub.published
+    try { a.engine.retry(old.localId); fail("must refuse") } catch (e: IllegalArgumentException) {}
+    assertEquals(old, a.store.messages[old.localId]); assertEquals(published, hub.published)
+    val text = a.engine.send("c1", "hi"); assertNull(a.engine.sendControlAgain(text.localId))
+  }
+
+  @Test fun `taps and forms get a new id and no time`() {
+    val tap = ControlCodec.again("tap", ControlCodec.tapData("t1", "q1", "yes", "h"), 5)
+    assertEquals(setOf("id", "ref", "value", "cmdHash"), tap.keys); assertNotEquals("t1", tap["id"]!!.jsonPrimitive.content)
   }
 }

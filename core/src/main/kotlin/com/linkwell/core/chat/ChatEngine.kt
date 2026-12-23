@@ -655,17 +655,18 @@ class ChatEngine(
 
   /**
    * Sends a FAILED message again. First looks whether it did arrive (its answer may have been lost):
-   * then it just becomes SENT. Null when there is nothing to retry.
+   * then it just becomes SENT. Null when there is nothing to retry. Not for commands: [sendControlAgain].
    */
   suspend fun retry(localId: String): ChatMessage? = detached(localId) {
     val m = store.messageByLocalId(localId)?.takeIf { it.state == SendState.FAILED } ?: return@detached null
+    require(m.content != Content.CONTROL) { "Send the command again instead" }
     val chat = store.chat(m.chatId) ?: return@detached null
     val claimed = sendLock(chat.id).withLock {
-      if (m.content != Content.CONTROL && !canTry()) return@detached queueAgain(m)
+      if (!canTry()) return@detached queueAgain(m)
       try {
         syncLocked(chat.id)
       } catch (e: HubException.Network) {
-        if (e.requestSent || m.content == Content.CONTROL) throw e
+        if (e.requestSent) throw e
         return@detached queueAgain(m)
       }
       val now = store.messageByLocalId(localId) ?: return@detached null
@@ -771,16 +772,43 @@ class ChatEngine(
   suspend fun sendControl(chatId: String, kind: String, d: kotlinx.serialization.json.JsonObject): ChatMessage {
     val chat = requireNotNull(store.chat(chatId)) { "Unknown chat" }
     require(chat.format.supportsProtocol) { "This chat can't carry commands (it is a plain text chat)" }
-    val control = requireNotNull(ControlCodec.parse(kind, d, mine = true)) { "Bad control message" }
-    val local = ChatMessage(
-      localId = newLocalId(), serverId = null, chatId = chatId, cursor = null,
-      senderDeviceId = me().deviceId, senderName = me().displayName, mine = true,
-      body = ControlCodec.summary(control), content = Content.CONTROL, raw = ControlCodec.raw(kind, d),
-      createdAt = iso(Instant.now()), state = SendState.SENDING,
-    )
+    val local = controlRow(newLocalId(), chatId, kind, d)
     // Never queued: a command that runs an hour later could surprise.
     return detached(local.localId) { store.upsertMessage(local); attempt(chat, local) }
   }
+
+  private fun controlRow(localId: String, chatId: String, kind: String, d: kotlinx.serialization.json.JsonObject) = ChatMessage(
+    localId = localId, serverId = null, chatId = chatId, cursor = null,
+    senderDeviceId = me().deviceId, senderName = me().displayName, mine = true,
+    body = ControlCodec.summary(requireNotNull(ControlCodec.parse(kind, d, mine = true)) { "Bad control message" }),
+    content = Content.CONTROL, raw = ControlCodec.raw(kind, d), createdAt = iso(Instant.now()), state = SendState.SENDING,
+  )
+
+  /**
+   * Sends a FAILED command again as a new one (fresh id and time), which takes the place of the failed row.
+   * First looks whether it did arrive: then that row becomes SENT and nothing is sent. Null when there is
+   * nothing to send again. The caller has asked for the phone's lock, as for the first time.
+   */
+  suspend fun sendControlAgain(localId: String): ChatMessage? {
+    val newId = newLocalId()
+    return detached(newId) {
+      val failed = store.messageByLocalId(localId)?.takeIf { it.isFailedControl } ?: return@detached null
+      val chat = store.chat(failed.chatId) ?: return@detached null
+      val fresh = sendLock(chat.id).withLock {
+        syncLocked(chat.id)
+        val now = store.messageByLocalId(localId) ?: return@detached null
+        if (!now.isFailedControl) return@detached now.takeIf { it.state == SendState.SENT && !it.hidden }
+        val (kind, d) = requireNotNull(ControlCodec.rawParts(now.raw)) { "Bad control message" }
+        val row = controlRow(newId, chat.id, kind, ControlCodec.again(kind, d, System.currentTimeMillis()))
+        // Without a trace: should the old one arrive late after all, the chat must show that it ran as well.
+        store.batch { store.deleteMessage(localId); store.upsertMessage(row) }
+        row
+      }
+      attempt(chat, fresh)
+    }
+  }
+
+  private val ChatMessage.isFailedControl get() = mine && !hidden && content == Content.CONTROL && state == SendState.FAILED
 
   suspend fun edit(message: ChatMessage, newText: String) = sendOp(message, Envelope(kind = Envelope.Kind.EDIT, body = newText, ref = message.serverId))
 

@@ -1,6 +1,8 @@
 package com.linkwell.app.ui.chat
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.size
@@ -10,10 +12,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import com.linkwell.app.ui.common.clock
 import com.linkwell.app.ui.components.ComposerArea
@@ -45,12 +50,13 @@ private const val MAX_TEXT = 4000
 
 /**
  * What is typed and what is done with it. While [edit] is set the field holds the edit and the draft waits.
- * [files]: this chat can carry photos, files and voice messages.
+ * [files]: this chat can carry photos, files and voice messages. [onMicDown]: a finger touches the mic; true when that already does
+ * something, and the tap then does nothing more.
  */
 @Composable
 internal fun Composer(
   text: String, onText: (String) -> Unit, reply: ReplyTo?, edit: EditOf?, files: Boolean, enterSends: Boolean, focus: FocusRequester?,
-  onSend: () -> Unit, onSaveEdit: () -> Unit, onCancel: () -> Unit, onAttach: () -> Unit, onCamera: () -> Unit, onMic: () -> Unit,
+  onSend: () -> Unit, onSaveEdit: () -> Unit, onCancel: () -> Unit, onAttach: () -> Unit, onCamera: () -> Unit, onMic: () -> Unit, onMicDown: () -> Boolean = { false },
   above: @Composable ColumnScope.() -> Unit = {},
 ) {
   val value = edit?.text ?: text
@@ -75,18 +81,36 @@ internal fun Composer(
     when {
       edit?.saving == true -> Box(Modifier.size(Space.target), contentAlignment = Alignment.Center) { Spinner() }
       edit != null -> ComposerButton(LwIcons.Check, "Save", onSaveEdit, Modifier.testTag("send"), primary = true, enabled = ready)
-      files && !ready -> ComposerButton(LwIcons.Mic, "Record a voice message", onMic, Modifier.testTag("mic"), primary = true)
+      files && !ready -> ComposerButton(LwIcons.Mic, "Record a voice message", onMic, Modifier.testTag("mic").onTouch(onMicDown), primary = true)
       else -> ComposerButton(LwIcons.Send, "Send", onSend, Modifier.testTag("send"), primary = ready, enabled = ready)
+    }
+  }
+}
+
+@Composable
+private fun Modifier.onTouch(action: () -> Boolean): Modifier {
+  val now by rememberUpdatedState(action)
+  return pointerInput(Unit) { awaitEachGesture { val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial); if (now()) down.consume() } }
+}
+
+/** Calls [action] when the last finger is lifted, also from something that is no longer on the screen. */
+@Composable
+internal fun Modifier.allFingersUp(action: () -> Unit): Modifier {
+  val now by rememberUpdatedState(action)
+  return pointerInput(Unit) {
+    awaitEachGesture {
+      awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+      try { do { val e = awaitPointerEvent(PointerEventPass.Initial) } while (e.changes.any { it.pressed }) } finally { now() }
     }
   }
 }
 
 /** While a voice message is recorded, or waits after the recording had to stop. Only this follows the clock. */
 @Composable
-internal fun VoiceComposer(running: Boolean, elapsedMs: () -> Long, onDelete: () -> Unit, onSend: () -> Unit) {
+internal fun VoiceComposer(running: Boolean, holding: Boolean, elapsedMs: () -> Long, onDelete: () -> Unit, onSend: () -> Unit) {
   var ms by remember { mutableLongStateOf(elapsedMs()) }
   LaunchedEffect(running) { do { ms = elapsedMs(); delay(200) } while (running) }
-  RecordingBar(clock(ms), running, onDelete, onSend)
+  RecordingBar(clock(ms), running, holding, onDelete, onSend)
 }
 
 @Composable

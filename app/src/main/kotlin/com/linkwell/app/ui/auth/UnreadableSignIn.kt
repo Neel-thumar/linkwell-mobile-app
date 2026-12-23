@@ -60,8 +60,7 @@ fun UnreadableSignInScreen(lost: UnreadableSignIn) {
       runner.run(tag = "try", onDone = { still = !opened }) { opened = container.readSignInAgain() }
     },
     onSignIn = {
-      form.starting()
-      runner.run(tag = "sign-in", onError = { form.failed(it); true }) { container.signInAgain(form.password, form.nameToSend, lost.server) }
+      if (form.starting()) runner.run(tag = "sign-in", onError = { form.failed(it); true }) { container.signInAgain(form.password, form.nameToSend, lost.server) }
     },
     onOther = { leaving = true },
   )
@@ -85,7 +84,7 @@ internal fun UnreadableContent(
         Text("Nothing is deleted.", style = MaterialTheme.typography.bodyLarge, color = LinkWellTheme.colors.inkSoft)
       }
       PasswordFields(form, busy, onSignIn)
-      LwButton("Sign in", onSignIn, Modifier.fillMaxWidth(), ButtonKind.Secondary, enabled = form.ready && !busy, busy = signingIn)
+      LwButton("Sign in", onSignIn, Modifier.fillMaxWidth(), ButtonKind.Secondary, enabled = !busy, busy = signingIn)
     }
   }
   SlowNote(busy, Modifier.padding(horizontal = Space.gutter))

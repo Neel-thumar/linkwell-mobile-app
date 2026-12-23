@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -132,7 +133,7 @@ fun LwTopBar(
   }
 }
 
-/** Top of the home screen: "Chats" and my photo, which opens You. The search field goes under it. */
+/** Top of the home screen: "Chats", and "You" with my photo, which opens You. The search field goes under it. */
 @Composable
 fun HomeTopBar(title: String, onYou: () -> Unit, modifier: Modifier = Modifier, myPhoto: @Composable () -> Unit) {
   Row(
@@ -141,18 +142,23 @@ fun HomeTopBar(title: String, onYou: () -> Unit, modifier: Modifier = Modifier, 
   ) {
     Text(
       title, style = MaterialTheme.typography.headlineLarge, color = LinkWellTheme.colors.ink,
-      modifier = Modifier.weight(1f).semantics { heading() },
+      maxLines = 1, modifier = Modifier.weight(1f).semantics { heading() },
     )
-    Box(
-      Modifier.clip(Corners.round).clickable(role = Role.Button, onClickLabel = "Open You, your settings", onClick = onYou).padding(Space.s),
-      contentAlignment = Alignment.Center,
-    ) { myPhoto() }
+    // The word is what every instruction names: "tap You at the top of Chats".
+    Row(
+      Modifier.clip(Corners.round).clickable(role = Role.Button, onClickLabel = "Open You, your settings", onClick = onYou).padding(start = Space.m, top = Space.s, bottom = Space.s, end = Space.s),
+      verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s),
+    ) {
+      Text("You", style = MaterialTheme.typography.titleSmall, color = LinkWellTheme.colors.ink, maxLines = 1)
+      // Its letters or picture would only be read as noise.
+      Box(Modifier.clearAndSetSemantics {}) { myPhoto() }
+    }
   }
 }
 
 /**
  * Top of a conversation (chats and AI chats). Tapping the name opens [onTitle]. [actions]: at most call, video, ⋮.
- * At large text sizes the subtitle keeps one line so the name stays readable.
+ * At large text sizes the name gets two lines and the subtitle keeps one.
  */
 @Composable
 fun ChatTopBar(
@@ -176,7 +182,7 @@ fun ChatTopBar(
       ) {
         if (!isLargeText) avatar()
         Column(Modifier.weight(1f)) {
-          Text(title, style = MaterialTheme.typography.titleMedium, color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+          Text(title, style = MaterialTheme.typography.titleMedium, color = c.ink, maxLines = if (isLargeText) 2 else 1, overflow = TextOverflow.Ellipsis)
           if (!subtitle.isNullOrBlank()) {
             Text(subtitle, style = MaterialTheme.typography.labelMedium, color = if (online) c.online else c.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
           }

@@ -21,7 +21,7 @@ Verified: 2026-12-23
 - A pairing QR with many chat keys gets dense. The code screen keeps the newest chats' keys that fit in 2300 bytes (`fitPhoneCode` in [CodeText.kt](../app/src/main/kotlin/com/linkwell/app/ui/qr/CodeText.kt)) and says how many chats stay locked. Future: send keys over an encrypted channel instead.
 - A phone added by pairing has no password, so it cannot create chats or invites (`Identity.canManage`) until its owner enters the password once (`AppContainer.addPassword`).
 - QR text is never offered as a share or copy action, because it holds secrets.
-- Scanning a chat I am already in is useful: `AppContainer.joinChat` saves the key and opens stored messages. A code scanned before sign-in stays in memory only (`pendingChatCode`).
+- Scanning a chat I am already in is useful: `AppContainer.joinChat` saves the key and opens stored messages. A code that waits for its answer (`AppContainer.pendingChatCode`, also from before sign-in) is kept encrypted by [HeldChatCode](../app/src/main/kotlin/com/linkwell/app/data/HeldChatCode.kt) until it is used, declined, 7 days old, or the user signs out.
 - A new chat key is made only with `AppContainer.makeNewKey` (owner, hub told first); see [redesign core API](./redesign-core-api.md).
 
 ## Related

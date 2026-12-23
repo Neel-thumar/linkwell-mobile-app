@@ -1,7 +1,7 @@
 package com.linkwell.app.ui.qr
 
-import android.app.Activity
 import android.view.WindowManager
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,6 +41,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -121,7 +122,8 @@ fun MyCodeScreen(back: () -> Unit, joined: (chatId: String) -> Unit) {
   val withAccount = rememberAccountGate(snackbar)
   // Only the id: after Android ended the app, look at the same chat again instead of making another code for a friend who already joined.
   var chatId by rememberSaveable { mutableStateOf<String?>(null) }
-  val model = viewModel(key = "my-code-${container.session.value?.identity?.deviceId}") {
+  val session by container.session.collectAsStateWithLifecycle()
+  val model = viewModel(key = "my-code-${session?.identity?.deviceId}") {
     val before = chatId
     CodeModel({ c: ChatCode -> c.qr }) { before?.let { container.codeIfMine(it) } ?: container.directCode() }
   }
@@ -194,7 +196,8 @@ fun PhoneCodeScreen(back: () -> Unit) {
   val container = LocalContext.current.app.container
   val snackbar = remember { SnackbarHostState() }
   val withAccount = rememberAccountGate(snackbar)
-  val model = viewModel(key = "phone-code-${container.session.value?.identity?.deviceId}") { CodeModel({ c: NewPhoneCode -> c.qr }) { container.newPhoneCode() } }
+  val session by container.session.collectAsStateWithLifecycle()
+  val model = viewModel(key = "phone-code-${session?.identity?.deviceId}") { CodeModel({ c: NewPhoneCode -> c.qr }) { container.newPhoneCode() } }
   PhoneCodeContent(model.frame, model.made?.leftOut ?: 0, snackbar, back, { withAccount { model.load() } }) {
     model.made?.takeIf { model.frame is Frame.Ready }?.let { Countdown(it.endsAt, model::expire) }
   }
@@ -251,19 +254,26 @@ private fun rememberFriend(chatId: String?, arrived: (String) -> Unit): String? 
 // ---- drawing ----
 
 /** A home without chats shows the button itself, any other home has it one tap away. */
-private const val WHERE_SCAN = "It may be under “New chat”."
+private fun whereToScan(who: String) = "$who LinkWell and ${if (who.endsWith("opens")) "taps" else "tap"} “Scan a code”. If they don't see it, they tap “New chat” first."
+
+/** For the most common dead end: the friend has no account, and this code cannot give one. */
+@Composable
+private fun NewHere(text: String) = Text(
+  text, style = MaterialTheme.typography.bodyMedium, color = LinkWellTheme.colors.inkSoft, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = Space.xl),
+)
 
 @Composable
 internal fun PersonCode(frame: Frame, expiresAt: Long?, friend: String?, snackbar: SnackbarHostState?, back: () -> Unit, retry: () -> Unit) =
   CodePage("Let your friend scan this", "Works for one person, ${rememberLasting(expiresAt)}.", frame, retry, snackbar, back) {
-    Tell("Ask your friend to open LinkWell and tap “Scan a code”. $WHERE_SCAN")
+    Tell(whereToScan("Your friend opens"))
     if (frame is Frame.Ready) LiveLine(if (friend != null) "$friend joined" else "Waiting for your friend…", done = friend != null)
+    NewHere("Is your friend new? They need a sign-up link first.")
   }
 
 @Composable
 internal fun PairCode(name: String, frame: Frame, expiresAt: Long?, snackbar: SnackbarHostState?, back: () -> Unit, done: () -> Unit, retry: () -> Unit) =
   CodePage("Let $name scan this", "It opens this chat on their phone. Works ${rememberLasting(expiresAt)}. Show it only to $name.", frame, retry, snackbar, back, done) {
-    Tell("Ask $name to open LinkWell and tap “Scan a code”. $WHERE_SCAN")
+    Tell(whereToScan("$name opens"))
   }
 
 @Composable
@@ -273,7 +283,8 @@ internal fun GroupCode(
   "Scan to join $name", "Anyone who scans this can join, ${rememberLasting(expiresAt)}. Show it only to people you trust.", frame, retry, snackbar, back, done,
 ) {
   if (frame is Frame.Ready && count != null) LiveLine(joinedLine(count, newest), done = count > 0)
-  Tell("Your friends open LinkWell and tap “Scan a code”. $WHERE_SCAN")
+  Tell(whereToScan("Your friends open"))
+  NewHere("Is someone new? They need a sign-up link first.")
 }
 
 @Composable
@@ -370,7 +381,7 @@ private fun rememberLasting(expiresAt: Long?): String = remember(expiresAt) { la
 @Composable
 private fun BrightScreen() {
   val view = LocalView.current
-  val window = (LocalContext.current as? Activity)?.window
+  val window = LocalActivity.current?.window
   LifecycleResumeEffect(window) {
     fun brightness(value: Float) { window?.let { w -> w.attributes = w.attributes.apply { screenBrightness = value } } }
     brightness(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_FULL)

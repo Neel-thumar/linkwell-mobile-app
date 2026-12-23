@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -59,7 +60,8 @@ private val waiting = room.copy(peerName = null, peerJoined = false, status = "w
 @Preview(widthDp = 360, heightDp = 1300, fontScale = 2f) @Composable fun AiChatInviteBig() = LinkWellTheme(false, true) { Room(waiting, emptyList()) }
 @Preview(widthDp = 360, heightDp = 760) @Composable fun AiChatReplaced() = LinkWellTheme(false, true) { Room(waiting, talk.take(4)) }
 
-@Composable private fun Join(fill: AgentJoinForm.() -> Unit) = AgentJoinContent(AgentJoinForm("priya").apply(fill), null, {}, {}, {})
+private fun join(fill: AgentJoinForm.() -> Unit) = AgentJoinForm("priya").apply(fill)
+@Composable private fun Join(fill: AgentJoinForm.() -> Unit) = AgentJoinContent(remember { join(fill) }, null, {}, {}, {})
 private val preview = AgentPreview("b", "a", AgentRoomDto("open", "Plan the Goa trip", at(-5), at(1400), slots = listOf(AgentSlotDto("a", name = "Claude", claimed = true))))
 @Preview(widthDp = 360, heightDp = 760) @Composable fun AiJoinLight() = LinkWellTheme(false, true) { Join { preview = com.linkwell.app.ui.agent.preview } }
 @Preview(widthDp = 360, heightDp = 1200, fontScale = 2f) @Composable fun AiJoinBig() = LinkWellTheme(false, true) { Join { preview = com.linkwell.app.ui.agent.preview } }

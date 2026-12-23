@@ -70,6 +70,7 @@ import com.linkwell.app.sync.Connection
 import com.linkwell.app.ui.auth.rememberAccountGate
 import com.linkwell.app.ui.calls.CallPermissions
 import com.linkwell.app.ui.common.clipOf
+import com.linkwell.app.ui.common.openOr
 import com.linkwell.app.ui.common.presenceText
 import com.linkwell.app.ui.common.rememberRunner
 import com.linkwell.app.ui.components.Avatar
@@ -86,7 +87,9 @@ import com.linkwell.app.ui.components.LwIcons
 import com.linkwell.app.ui.components.LwSnackbarHost
 import com.linkwell.app.ui.components.PeerAvatar
 import com.linkwell.app.ui.components.offerUndo
-import com.linkwell.app.ui.lock.confirmWithDeviceLock
+import com.linkwell.app.ui.lock.AppLock
+import com.linkwell.app.ui.lock.LockAnswer
+import com.linkwell.app.ui.lock.rememberLockQuestion
 import com.linkwell.app.ui.qr.rememberCodeScanner
 import com.linkwell.app.ui.theme.LinkWellTheme
 import com.linkwell.app.ui.theme.Sizes
@@ -100,7 +103,7 @@ import com.linkwell.core.chat.Content
 import com.linkwell.core.chat.Peer
 import com.linkwell.core.chat.SendState
 import com.linkwell.core.chat.format
-import com.linkwell.core.control.Cap
+import com.linkwell.core.control.Control
 import com.linkwell.core.control.ControlCodec
 import java.io.File
 import java.util.UUID
@@ -127,7 +130,7 @@ internal fun chatHead(chat: Chat, name: String?, hasKey: Boolean?, waiting: Bool
       !chat.encrypted -> listOfNotNull("Not private", presence).joinToString(" · ")
       hasKey == false -> "Locked on this phone"
       group && !computer && people.isNotEmpty() -> (listOfNotNull(presence) + people.joinToString(", ")).joinToString(" · ")
-      else -> presence ?: "Private"
+      else -> presence
     },
     online = !group && !chat.gone && !waiting && peers.any { it.online },
     kind = if (computer) AvatarKind.Computer else if (group) AvatarKind.Group else AvatarKind.Person,
@@ -232,6 +235,13 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
   }
   fun toComposer() { runCatching { field.requestFocus() } }
 
+  // A recording is only here: going back asks first.
+  var dropping by rememberSaveable { mutableStateOf(false) }
+  fun leaveScreen() {
+    model.holdRecording()
+    if (model.recording == Recording.Off) back() else dropping = true
+  }
+
   // ---- photos, files, voice: picked things go to the preview, never straight out ----
   fun preview(uris: List<Uri>, photos: Boolean) {
     if (uris.isNotEmpty()) open(sendPreviewKey(chatId, SendContent(uris, photos, draft.text, draft.reply?.serverId)))
@@ -283,16 +293,31 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
   }
 
   // ---- computer ----
-  fun runCommand(cap: Cap?, cmd: String, args: JsonObject?, onSent: () -> Unit = {}) {
-    fun send() { onSent(); model.sendControl("cmd", ControlCodec.cmdData(newId("c"), cmd, args, System.currentTimeMillis())) }
-    // Dangerous actions first ask for the phone's own lock.
-    if (cap?.gated == true) confirmWithDeviceLock(context, "Confirm \"${cap.label}\"", "This runs on your computer") { ok -> if (ok) send() else model.say("Not sent: the lock was not confirmed.") }
-    else send()
+  // A phone without a lock has nothing to ask with; any other failure to ask is a no.
+  val askLock = rememberLockQuestion { model.lockAnswered(it == LockAnswer.Yes || (it == LockAnswer.CannotAsk && !AppLock.canLock(context))) }
+  /** Every way to send [cmd], also for the second time, goes through here: dangerous actions first ask for the phone's own lock. */
+  fun guarded(cmd: String?, action: () -> Unit) {
+    scope.launch {
+      val h = model.helloNow()
+      val cap = h?.caps?.firstOrNull { it.name == cmd }
+      // Without the computer's list nobody knows whether it is dangerous, so it counts as that.
+      if (cap?.gated == true || (h == null && cmd != null)) { model.waitForLock(action); askLock("Confirm “${cap?.label ?: cmd}”", "This runs on your computer") } else action()
+    }
+  }
+  fun runCommand(cmd: String, args: JsonObject?, onSent: () -> Unit = {}) = guarded(cmd) {
+    onSent()
+    model.sendControl("cmd", ControlCodec.cmdData(newId("c"), cmd, args, System.currentTimeMillis()))
+  }
+  fun retry(m: ChatMessage) {
+    if (m.content == Content.CONTROL) guarded((ControlCodec.parseRaw(m.raw, mine = true) as? Control.Cmd)?.cmd) { model.sendControlAgain(m) } else model.retry(m)
   }
   fun send() {
-    val h = hello
-    val command = if (h != null) parseSlash(h, draft.text.trim()) else null
-    if (command != null) runCommand(command.first, command.first.name, command.second) { draft.type("") } else model.send()
+    if (!draft.text.trimStart().startsWith("/")) { model.send(); return }
+    scope.launch {
+      if (model.tooEarlyForCommands()) { model.say("Your computer hasn't sent its list of actions yet. Your text stays here."); return@launch }
+      val command = model.helloNow()?.let { parseSlash(it, draft.text.trim()) }
+      if (command != null) runCommand(command.first.name, command.second) { draft.type("") } else model.send()
+    }
   }
 
   // ---- unlocking ----
@@ -320,13 +345,13 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
     toComposer()
   }
   fun tap(m: ChatMessage) = when {
-    m.mine && m.state == SendState.FAILED -> model.retry(m)
+    m.mine && m.state == SendState.FAILED -> retry(m)
     m.content == Content.LOCKED && stored?.gone != true -> unlock = true
     else -> actionsFor = m
   }
   val tapNow by rememberUpdatedState(::tap)
   val fileNow by rememberUpdatedState(::openFile)
-  val commandNow by rememberUpdatedState { cmd: String, args: JsonObject? -> runCommand(hello?.caps?.firstOrNull { it.name == cmd }, cmd, args) }
+  val commandNow by rememberUpdatedState { cmd: String, args: JsonObject? -> runCommand(cmd, args) }
   val replyNow by rememberUpdatedState(::reply)
   val events = remember(model) {
     MessageEvents(
@@ -336,12 +361,14 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
       form = { form, values -> model.sendControl("form", ControlCodec.formData(newId("f"), form.id, values)) },
     )
   }
+  val dangerous = remember(rows, hello) { dangerousCommands(rows?.page?.messages.orEmpty(), hello) }
   val look = ListLook(
     group = group, canReply = canWrite, readUpTo = c?.othersReadCursor ?: 0, textScale = textScale, starred = starred, reactions = reactions,
     highlight = model.query.takeIf { model.searching && it.isNotBlank() }, flash = model.hitKey ?: model.flash, busy = model.busy.toMap(), older = model.older,
-    otherName = title.takeIf { c?.direct == true && !waiting && !computer },
+    dangerous = dangerous, otherName = title.takeIf { c?.direct == true && !waiting && !computer },
   )
 
+  BackHandler(model.recording != Recording.Off) { leaveScreen() }
   BackHandler(model.searching) { model.closeSearch() }
   BackHandler(!model.searching && draft.edit != null) { draft.edit = null }
 
@@ -350,7 +377,7 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
     wallpaper = prefs?.wallpaper ?: wallpaper, snackbar = snackbar,
     top = {
       if (model.searching) FindBar(model.query, model::search, model.hitWords, { model.step(1) }, { model.step(-1) }, model::closeSearch)
-      else ChatHeader(head, back, { open(ChatInfoKey(chatId)) }) {
+      else ChatHeader(head, ::leaveScreen, { open(ChatInfoKey(chatId)) }) {
         if (caps.calls && c?.direct == true && closed == null && !waiting && !computer) {
           if (caps.videoCalls) LwIconButton(LwIcons.Videocam, "Video call", { call(video = true) }, Modifier.testTag("video-call"))
           LwIconButton(LwIcons.Call, "Voice call", { call(video = false) }, Modifier.testTag("call"))
@@ -371,22 +398,24 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
       }
     },
     bottom = {
-      when {
+      // Around both: the mic gives way to the recording bar while the finger is still on it.
+      Box(Modifier.allFingersUp(model::letGoOfMic)) { when {
         c == null -> Unit
         closed != null -> NoComposer(closed, model.unlocking) { unlock = true }
-        model.recording != Recording.Off -> VoiceComposer(model.recording == Recording.Running, { model.recordedMs }, model::dropRecording, model::sendRecording)
+        model.recording != Recording.Off -> VoiceComposer(model.recording == Recording.Running, model.holding, { model.recordedMs }, model::dropRecording, model::sendRecording)
         else -> Composer(
           draft.text, { t -> draft.edit.let { e -> if (e == null) draft.type(t) else if (!e.saving) draft.edit = e.copy(text = t) } }, draft.reply, draft.edit, files, enterSends, field,
           onSend = ::send, onSaveEdit = model::saveEdit, onCancel = { if (draft.edit != null) draft.edit = null else draft.reply = null },
           onAttach = { attach = true }, onCamera = { if (context.has(Manifest.permission.CAMERA)) openCamera() else askCamera.launch(Manifest.permission.CAMERA) },
           onMic = { if (context.has(Manifest.permission.RECORD_AUDIO)) model.startRecording() else askMic.launch(Manifest.permission.RECORD_AUDIO) },
+          onMicDown = { context.has(Manifest.permission.RECORD_AUDIO).also { if (it) model.pressMic() } },
           above = {
             hello?.takeIf { draft.edit == null }?.let { h ->
-              CommandBar(h, draft.text, onRun = { cap, cmd, args -> runCommand(cap, cmd, args) { if (draft.text.startsWith("/")) draft.type("") } }, onFill = { draft.type(it); toComposer() }, onAll = { commands = true })
+              CommandBar(h, draft.text, onRun = { cmd, args -> runCommand(cmd, args) { if (draft.text.startsWith("/")) draft.type("") } }, onFill = { draft.type(it); toComposer() }, onAll = { commands = true })
             }
           },
         )
-      }
+      } }
     },
   ) {
     val r = rows
@@ -405,9 +434,13 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
   }
 
   // ---- sheets and questions ----
-  if (attach) AttachSheet({ attach = false }, { pickPhotos.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }, { pickFile.launch(arrayOf("*/*")) })
-  hello?.let { h -> if (commands) CommandSheet(h, onRun = { cap -> runCommand(cap, cap.name, null) }, onFill = { draft.type(it); toComposer() }, onDismiss = { commands = false }) }
+  if (attach) AttachSheet({ attach = false }, { pickPhotos.openOr(PickVisualMediaRequest(PickVisualMedia.ImageOnly), model::say) }, { pickFile.openOr(arrayOf("*/*"), model::say) })
+  hello?.let { h -> if (commands) CommandSheet(h, onRun = { cap -> runCommand(cap.name, null) }, onFill = { draft.type(it); toComposer() }, onDismiss = { commands = false }) }
   if (unlock) UnlockSheet(title.takeIf { c?.direct == true && !waiting }, { unlock = false }, scan, scan) { open(ChatPrivacyKey(chatId, enterKey = true)) }
+  if (dropping && model.recording != Recording.Off) LwDialog("Delete recording?", { dropping = false }, buttons = {
+    LwButton("Delete recording", { dropping = false; model.dropRecording(); back() }, Modifier.fillMaxWidth(), ButtonKind.Danger)
+    LwButton("Keep it", { dropping = false }, Modifier.fillMaxWidth(), ButtonKind.Text)
+  }) { DialogText("Your voice message isn't sent yet. If you leave this chat now, it is gone.") }
   if (leaving) LeaveDialog(exitWords(ChatExit.LEAVE, title, group, null), runner.isBusy("leave"), { leaving = false }) {
     fun leave() {
       runner.run(tag = "leave", onDone = { leaving = false; back() }, onError = { e -> (e is NeedsAccountException).also { if (it) { leaving = false; withAccount { leaving = true } } } }) {
@@ -423,18 +456,18 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
     val can = messageCan(m, a, canWrite, protocol, m.localId in starred)
     fun close() { actionsFor = null }
     MessageActionsSheet(
-      messageWords(m, a), can, m.serverId?.let { reactions[it] }?.list?.firstOrNull { it.mine }?.emoji, ::close,
+      messageWords(m, a), stateWords(m, m.cursor.let { it != null && it <= look.readUpTo }), can, m.serverId?.let { reactions[it] }?.list?.firstOrNull { it.mine }?.emoji, ::close,
       onReact = { close(); model.react(m, it) },
     ) { action ->
       close()
       when (action) {
-        MessageAction.Retry -> model.retry(m)
+        MessageAction.Retry -> retry(m)
         MessageAction.Reply -> reply(m)
         MessageAction.Star -> model.star(m, true)
         MessageAction.Unstar -> model.star(m, false)
         MessageAction.Copy -> scope.launch { clipboard.setClipEntry(clipOf("message", m.body.orEmpty())) }
         MessageAction.Forward -> open(shareKey(m.body.orEmpty(), forward = true))
-        MessageAction.SaveFile -> { saving = m.localId; saveFile.launch(a?.name?.ifBlank { null } ?: "file") }
+        MessageAction.SaveFile -> { saving = m.localId; saveFile.openOr(a?.name?.ifBlank { null } ?: "file") { saving = null; model.say(it) } }
         MessageAction.ShareFile -> a?.let { FileActions.share(context, it, m.body) }
         MessageAction.Edit -> { draft.reply = null; draft.edit = EditOf(m.localId, m.body.orEmpty(), m.body.orEmpty()); toComposer() }
         MessageAction.Delete -> deleting = m
@@ -455,7 +488,7 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
       if (why == NoCall.TheyAreAway) LwButton("Call anyway", { val video = askingForCall == true; noCall = null; call(video, anyway = true) }, Modifier.fillMaxWidth(), ButtonKind.Secondary)
       LwButton("Cancel", ::close, Modifier.fillMaxWidth(), ButtonKind.Text)
     }) {
-      DialogText(if (why == NoCall.TheyAreAway) "$title doesn't have LinkWell open. Calls only work when you both do." else "Calls need the internet. A message is sent when you're connected again.")
+      DialogText(if (why == NoCall.TheyAreAway) "$title doesn't have LinkWell open. Calls only work when you both do." else "Calls need the internet. You can write a message now. Keep LinkWell open to send it.")
     }
   }
   if (askingForCall != null && noCall == null) {

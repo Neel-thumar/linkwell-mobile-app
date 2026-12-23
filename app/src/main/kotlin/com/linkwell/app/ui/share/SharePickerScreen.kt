@@ -30,6 +30,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.linkwell.app.SHARED_CUT
 import com.linkwell.app.ShareContent
 import com.linkwell.app.app
 import com.linkwell.app.data.db.updatePrefs
@@ -66,7 +67,7 @@ fun SharePickerScreen(content: ShareContent, back: () -> Unit, picked: (String) 
   val scope = rememberCoroutineScope()
   val once = remember { booleanArrayOf(false) }
   SharePickerContent(
-    content.text, content.forward, usable, faces, back,
+    content.text, content.forward, usable, faces, back, cut = content.cut,
     pick = { line ->
       if (!once[0]) {
         once[0] = true
@@ -89,7 +90,7 @@ private fun sendToOtherApp(context: Context, text: String) {
 /** [chats] null = still reading them. */
 @Composable
 internal fun SharePickerContent(
-  text: String, forward: Boolean, chats: List<ChatLine>?, faces: State<Map<String, Face>>, back: () -> Unit, pick: (ChatLine) -> Unit, otherApp: () -> Unit,
+  text: String, forward: Boolean, chats: List<ChatLine>?, faces: State<Map<String, Face>>, back: () -> Unit, pick: (ChatLine) -> Unit, otherApp: () -> Unit, cut: Boolean = false,
 ) = LwScreen(scroll = false, top = { LwTopBar(if (forward) "Forward to" else "Send to", back, subtitle = "You can change the text before you send it.") }) {
   var query by rememberSaveable { mutableStateOf("") }
   val shown = remember(chats, query) { chats?.named(query) }
@@ -99,6 +100,7 @@ internal fun SharePickerContent(
       text, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = c.ink,
       modifier = Modifier.fillMaxWidth().padding(bottom = Space.m).clip(Corners.card).background(c.sunken).padding(Space.l),
     )
+    if (cut) Text(SHARED_CUT, style = MaterialTheme.typography.bodyMedium, color = c.ink, modifier = Modifier.padding(bottom = Space.m))
     if (!chats.isNullOrEmpty()) SearchField(query, { query = it }, "Search")
   }
   LazyColumn(Modifier.weight(1f), contentPadding = listPadding()) {

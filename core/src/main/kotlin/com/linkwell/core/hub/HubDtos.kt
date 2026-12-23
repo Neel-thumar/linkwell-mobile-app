@@ -11,7 +11,8 @@ import kotlinx.serialization.json.JsonElement
 
 @Serializable data class AccountSessionResponse(val account: AccountInfo, val csrfToken: String)
 
-@Serializable data class DeviceDto(val id: String, val name: String, val status: String = "active")
+/** [createdAt]: when it was added (ISO time); null when the hub does not say. */
+@Serializable data class DeviceDto(val id: String, val name: String, val status: String = "active", val createdAt: String? = null)
 
 @Serializable data class DeviceListResponse(val devices: List<DeviceDto>)
 

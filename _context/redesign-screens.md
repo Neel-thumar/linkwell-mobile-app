@@ -31,9 +31,9 @@ Unless its table says otherwise:
 ## Getting in, lock, AI chats
 Files: `auth/*`, `intro/*`, `lock/*`, `agent/*`, `common/Ui.kt`, `../MainActivity.kt`.
 
-**Start** `StartScreen(open)`: no top bar. `LinkWellMark` → `headlineLarge` "Private chats with people you know." → space → `ButtonStack`: Primary "I'm new" (SignUpKey), Secondary "I already use LinkWell" (SignInKey) → Text buttons "I have a code to scan" (scanner), "Talk to an AI agent without an account" (AgentRoomsKey). Buttons in the bottom third. The launch animation is skipped when `Motion.reduced`.
+**Start** `StartScreen(open)`: no top bar. `LinkWellMark` → `headlineLarge` "Private chats with people you know." → space → `ButtonStack`: Primary "I'm new" (SignUpKey), Secondary "I already use LinkWell" (SignInKey) → Text button "Scan a code"; below a hairline the small `LwLink` "Use an AI chat only" (AgentRoomsKey). Buttons in the bottom third. The launch animation is skipped when `Motion.reduced`.
 
-**Sign up** `SignUpScreen(open, back)`: two steps in one screen, back goes to step 1 first. Step 1: `PageIntro`, `LwField` "Sign-up link" with Paste; the link is read for its server. Step 2: username, password (`password = true`), notice "Write your password down…", Primary "Create account". Errors in the field they belong to.
+**Sign up** `SignUpScreen(open, back)`: two steps in one screen, back goes to step 1 first. Step 1: `PageIntro`, `LwField` "Sign-up link" with Paste; the link is read for its server. Step 2: username, password (`password = true`), notice "Write your password down…", Primary "Create account" (never disabled: an empty field is marked). Errors in the field they belong to.
 
 **Sign in** `SignInScreen(open, back)`: block 1 Primary "Scan from my other phone" + "Best: your chats open right away" (`onPhone` → `container.pair`, then `WorkingPane("Opening your chats")`). Block 2 under a hairline "Use my password": two fields, the locked-chats warning **above** the button, Secondary "Sign in". "Advanced" row reveals the server address. Unauthorized → "That username or password isn't right." under the password.
 
@@ -45,7 +45,7 @@ Files: `auth/*`, `intro/*`, `lock/*`, `agent/*`, `common/Ui.kt`, `../MainActivit
 
 **Lock** `LockGate`: mark, "LinkWell is locked", Primary "Unlock"; asks by itself once. Words from the spec.
 
-**AI chats** `AgentRoomsScreen`: rows `LwRow` with `Avatar(kind = Agent)`, status and "Ends …"; ⋮ on each row (Remove); bottom Primary "Start an AI chat"; row "Join with a code or link". Start: optional topic → `NumberedSteps` with "Copy invitation" → waiting. **AI chat** `AgentRoomScreen`: `ChatTopBar` (squared avatar), always visible line "The server can read AI chats · Ends tomorrow at 14:05" with "Keep longer", bubbles (longer answers of the AI laid out by `MarkdownText`) and composer from the components, ⋮: invite, end, remove. **Join** `AgentJoinScreen(link, back, joined)`: `closes`, preview, name, Primary "Join".
+**AI chats** `AgentRoomsScreen`: rows `LwRow` with `Avatar(kind = Agent)`, status and "Ends …"; ⋮ on each row (Remove); bottom Primary "Start an AI chat"; row "Join with a code or link". Start: optional topic → `NumberedSteps` with "Copy invitation" → waiting. **AI chat** `AgentRoomScreen`: `ChatTopBar` (squared avatar), always visible line "Not private: LinkWell can read AI chats · Ends tomorrow at 14:05" with "Keep longer" (large text: one short line, Keep longer is in ⋮), bubbles (longer answers of the AI laid out by `MarkdownText`) and composer from the components, ⋮: invite, end, remove. **Join** `AgentJoinScreen(link, back, joined)`: `closes`, preview, name, Primary "Join".
 
 | State | |
 |---|---|
@@ -56,14 +56,14 @@ Files: `auth/*`, `intro/*`, `lock/*`, `agent/*`, `common/Ui.kt`, `../MainActivit
 ## Home, new chat, codes
 Files: `chats/*`, `qr/*`, `share/*`.
 
-**Home** `ChatListScreen(open, archived, back)`, top to bottom: `HomeTopBar("Chats")` with my photo → YouKey; `SearchField`; `ConnectionLine(connection.line, refreshNow)`; at most one `Notice` (update, or "Open LinkWell to get messages" after the first chat); `FilterToggle`s Unread and Groups from 10 chats; rows "AI chats · 1 active" and "Archived" when not empty; `ChatListRow`s; `FloatingAction("New chat")`. Pull to refresh → `sync.refreshAndWait()`, then "Checked just now". Pictures: `HomePreviews.kt`.
+**Home** `ChatListScreen(open, archived, back)`, top to bottom: `HomeTopBar("Chats")` with "You" and my photo → YouKey; `SearchField`; `ConnectionLine(connection.line, refreshNow)`; at most one `Notice` (update, "Open LinkWell to get messages" after the first chat, or "Your chats are only on this phone" from three chats); `FilterToggle`s Unread and Groups from 10 chats; rows "AI chats · 1 active" and "Archived" when not empty; `ChatListRow`s; `FloatingAction("New chat")`. Pull to refresh → `sync.refreshAndWait()`, then "Checked just now". Pictures: `HomePreviews.kt`.
 - Waiting row: title "New chat", `waiting = true`, tap → `ChatCodeKey(chatId)`. Draft shows even without messages.
 - Long-press: `LwSheet` titled with the name: pin, mark unread, rename for me, archive, chat info.
 - New chat sheet: three `SheetRow`s with details, hairline, "Connect something else" which swaps the sheet to "AI agent" (AgentRoomsKey) and "Computer" (ComputerSetupKey). My code and New group go through the account gate; scanning does so on Start chat.
 - Search results: `SectionTitle` "People and groups", then "Messages"; tap → `ChatKey(id, focus)`.
 - Archived: `LwTopBar("Archived")`, the same list, no floating button.
 
-**Join question** `JoinChatScreen(link, open, back, joined)`: `closes`; signed in: avatar, "Chat with Priya?" or "Join Goa trip?", Primary "Start chat" (through the account gate). Signed out: "Priya wants to chat with you. First, set up your account." with the two ways in. Already a member: `joined` at once. Own code, used, approval needed, other server: `PageIntro` with the sentence and one button.
+**Join question** `JoinChatScreen(link, open, back, joined)`: `closes`; signed in: avatar, "Chat with Priya?" or "Join Goa trip?", Primary "Start chat" (through the account gate). Signed out: "Priya wants to chat with you" and `accountFirst` with the two ways in. Already a member: `joined` at once. Own code, used, approval needed, other server: `PageIntro` with the sentence and one button.
 
 **Codes** `MyCodeScreen`, `ChatCodeScreen`, `PhoneCodeScreen`: `closes`; `PageIntro` → `CodeFrame` (spinner inside until ready) → what to tell the other person → live line. Brightness up while visible. Person: `directCode()` + `watchJoins`, on join haptic, "Priya joined", then `joined`. Group: count with Primary "Done" → `openChat`. A direct chat's `ChatCodeScreen` behaves like Person. Phone: countdown to `PhoneCode.expiresAt`, then "Make a new code". Offline: the frame holds the network sentence and "Try again".
 
@@ -83,14 +83,14 @@ Files: `chat/ChatScreen.kt`, `ChatMenu.kt`, `ChatItems.kt`, `MessageBubble.kt`, 
 
 **Chat** `ChatScreen(chatId, focus, open, back)`: `ChatTopBar` (tap → ChatInfoKey; video, call, ⋮) → messages on the wallpaper → floating composer. Pictures: `ChatPreviews.kt`.
 - Use `ChatWindow`, `enterChat`/`leaveChat`; open at `UnreadStart` with `UnreadDivider`.
-- Bubble: `Bubble { BubbleText(richText, mine, above = { SenderName; BubbleQuote }) { BubbleMeta } }`. With a photo: `Bubble(flush = true)`, `MediaFrame`, then `BubbleText(modifier = Modifier.fillMaxWidth())` so the time sits right. `BubbleNote` for "Will send when connected" and "Not sent. Tap to try again".
+- Bubble: `Bubble { BubbleText(richText, mine, above = { SenderName; BubbleQuote }) { BubbleMeta } }`. With a photo: `Bubble(flush = true)`, `MediaFrame`, then `BubbleText(modifier = Modifier.fillMaxWidth())` so the time sits right. `BubbleNote` for "Not sent yet. Keep LinkWell open to send it." and "Not sent. Tap to try again".
 - A photo, file or voice message on its way: percent ring and X (`engine.uploads`, `cancelUpload`); one that waits has only the X. Too late: "Already sent".
-- Composer: `ComposerButton(Add)` → plain sheet (photos, file); `ComposerField` with the camera in it while empty; right button is mic, or send when there is text. Voice: `RecordingBar`. Reply and edit: `ComposerContext`. Computer chats: `CommandBar` above.
+- Composer: `ComposerButton(Add)` → plain sheet (photos, file); `ComposerField` with the camera in it while empty; right button is mic, or send when there is text. Voice: `RecordingBar`; hold the mic (letting go stops) or tap it. Back with a recording asks "Delete recording?". Reply and edit: `ComposerContext`. Computer chats: `CommandBar` above.
 - ⋮: Search, Photos and files, Add people (group, ChatCodeKey), Wallpaper, Chat info, Leave (never for an owner). Search swaps the top bar for `FindBar`.
 - Long-press: `ReactionPicker`, then rows reply, star, copy, forward (`shareKey(text, forward = true)`), edit, delete. Delete → `DeleteMessageDialog`; "only for me" → `deleteWithUndo` + `offerUndo`.
 - Swipe right to reply, `Motion.settle()` back, haptic at the threshold.
 
-**Unlock sheet**: `ComposerPanel("This phone can't open this chat yet.", action = "Unlock")` → three choices of 4.9: `rememberCodeScanner(onChat = joinChat)`, `rememberCodeScanner(onPhone = unlockFromPhone)`, "Type a chat key" → `ChatPrivacyKey(chatId, enterKey = true)`. Re-check through `hasKey(chatId)`.
+**Unlock sheet**: `ComposerPanel("This phone can't open this chat yet.", action = "Unlock")` → three choices of 4.9: `rememberCodeScanner(onChat = joinChat)`, `rememberCodeScanner(onPhone = unlockFromPhone)`, link "Type a chat key" → `ChatPrivacyKey(chatId, enterKey = true)`. Re-check through `hasKey(chatId)`.
 
 **Send preview** `SendPreviewScreen(chatId, content, back, sent)`: `closes`; photos in `Removable`, or `FileTile`; caption field; Primary "Send". Opened with `sendPreviewKey(chatId, SendContent(...))`. Prepare in `AppScope`, then `sent()`.
 
@@ -105,10 +105,10 @@ Files: `chat/ChatScreen.kt`, `ChatMenu.kt`, `ChatItems.kt`, `MessageBubble.kt`, 
 ## Chat info, key, media, calls
 Files: `chat/ChatInfoScreen.kt`, `ChatPrivacyScreen.kt`, `InfoPreviews.kt`, `WallpaperScreen.kt`, `Wallpapers.kt`, `MediaFilesScreen.kt`, `PhotoViewerScreen.kt`, `StarredScreen.kt`, `ChatExport.kt`, `calls/*`.
 
-**Chat info** `ChatInfoScreen(chatId, open, back, closeChat)`: hero avatar and name (rename), presence → "Show code" (every chat I may invite to) → Photos and files, Starred, Wallpaper → people (group; ⋮ on a row: remove) → "Set up the computer again" when `flows.computerOf` finds one → Privacy (one plain sentence, ChatPrivacyKey) → Save a copy, Delete messages from this phone → exactly one of Leave, Delete for everyone, Remove from this phone by `chatExit` (none while null). After it: `closeChat`.
+**Chat info** `ChatInfoScreen(chatId, open, back, closeChat)`: hero avatar and name (rename), presence → "Show code", in a group "Add people" (every chat I may invite to) → Photos and files, Starred, Wallpaper → people (group; ⋮ on a row: remove) → "Set up the computer again" when `flows.computerOf` finds one → Privacy (one plain sentence, ChatPrivacyKey) → Save a copy, Delete messages from this phone → exactly one of Leave, End this chat, Remove from this phone by `chatExit` (none while null). After it: `closeChat`.
 **Privacy** `ChatPrivacyScreen(chatId, enterKey, open, back)`: what is private and what the server sees; "Advanced" reveals show, copy (sensitive clipboard), enter (`mono` field), key history, "Make a new chat key" → `ChatCodeKey(chatId, justMade = true)`; on servers with `key-id` only for the chat's owner while connected, because a key others cannot recognise as current locks people out. The key hides again when leaving.
 **Photos and files**: `FilterToggle`s Photos, Files; grid with 2 dp gaps, plain rows. **Viewer**: black, pinch, save, share. **Starred**: messages with chat name and date; tap → `ChatKey(id, focus)`. **Wallpaper**: preview strip with two bubbles, plain swatches; new defaults fit paper and leaf, stored names must still load.
-**Call** `CallOverlay`: `CallColors.background`; `CallHeader`; `CallControls` (Mute, Camera, Speaker); End alone, bottom centre; incoming: Decline and Answer. One line of why before the first microphone request. Unreachable: "Send a message". Refused camera: go on with voice.
+**Call** `CallOverlay`: `CallColors.background`; `CallHeader`; `CallControls` (Mute, Camera, Speaker); End alone, bottom centre; incoming: Decline and Answer. One line of why before the first microphone request. Unreachable: "Send a message" (puts "I tried to call you" into an empty composer). Refused camera: go on with voice.
 
 | State | |
 |---|---|
@@ -120,7 +120,7 @@ Files: `chat/ChatInfoScreen.kt`, `ChatPrivacyScreen.kt`, `InfoPreviews.kt`, `Wal
 Files: `settings/*`, `common/Markdown.kt`, `chat/ControlCards.kt`, `chat/ControlBar.kt`.
 
 **You** `YouScreen`: `LwTopBar("You")`, photo and name (tap: change, remove) → `SettingSection`s: Add another phone, My phones, Starred messages, AI chats · Look and text size, Privacy and lock, Photos and storage · Help, Advanced, About and updates · Sign out (danger, opens).
-**Add another phone**: three `NumberedSteps`, what comes over, Primary "Show code" (account gate) → PhoneCodeKey. **My phones**: `flows.devices()` and app sessions; computers get their own icon; "Sign out this phone" says exactly what stops (core API, Lost phone); needs the account gate.
+**Add another phone**: three `NumberedSteps`, what comes over, Primary "Show code" (account gate) → PhoneCodeKey. **My phones**: `flows.devices()` and app sessions; computers get their own icon; "Sign out this phone" says in two lines what stops, the rest under "More" (core API, Lost phone); needs the account gate.
 **Look**: `ChoiceDialog` for theme and text size with a live bubble sample, wallpaper, Enter key sends. **Privacy and lock**: lock, delay, hide in screenshots, what LinkWell can see. **Storage**: auto-download, total, chats sorted by size, delete per chat with scope, "Save my chats". **Advanced**: server address, connect a computer, encryption facts. **About and updates** `UpdateScreen(back)`.
 **Help** `HelpScreen(topic, back)`: five questions that open in place; `topic` starts open.
 **Sign out** `SignOutScreen`: counts from `localCounts()`, unsent messages named, Secondary "Add another phone first" and "Save my chats", then Danger "Sign out and delete"; the offline sentence.

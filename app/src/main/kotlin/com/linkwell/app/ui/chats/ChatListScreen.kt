@@ -52,9 +52,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.NavKey
+import com.linkwell.app.AddPhoneKey
 import com.linkwell.app.AgentRoomsKey
 import com.linkwell.app.ArchivedKey
 import com.linkwell.app.ChatCodeKey
@@ -66,6 +68,7 @@ import com.linkwell.app.NewGroupKey
 import com.linkwell.app.UpdateKey
 import com.linkwell.app.YouKey
 import com.linkwell.app.app
+import com.linkwell.app.messageKey
 import com.linkwell.app.ui.auth.rememberAccountGate
 import com.linkwell.app.ui.common.line
 import com.linkwell.app.ui.common.rememberRunner
@@ -101,6 +104,8 @@ import com.linkwell.app.ui.theme.Space
 import com.linkwell.app.update.UpdateState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -138,15 +143,16 @@ fun ChatListScreen(open: (NavKey) -> Unit, archived: Boolean = false, back: () -
       value = Hits(query, model.search(query))
     }
     val connection = sync.connection.collectAsStateWithLifecycle()
+    val freshness = rememberFreshness(sync.lastChecked)
     LaunchedEffect(model) { withContext(Dispatchers.IO) { model.shortcuts.collect { ChatShortcuts.update(context, it) } } }
     BackHandler(query.isNotEmpty()) { query = "" }
     val showCode = { withAccount { open(MyCodeKey) } }
 
     HomeContent(
-      state, faces, { connection.value.line }, query, hits, rememberHomeNote(state, open), checking, snackbar,
+      state, faces, { homeLine(connection.value.line, freshness.value) }, query, hits, rememberHomeNote(state, model, open), checking, snackbar,
       HomeEvents(
         you = { open(YouKey) }, query = { query = it }, tryNow = sync::refreshNow, tap = tap, press = { pressed = it.id },
-        hit = { open(ChatKey(it.chatId, focus = it.localId)) }, newChat = { starting = true }, showCode = showCode, scan = scan,
+        hit = { open(messageKey(it.chatId, it.localId)) }, newChat = { starting = true }, showCode = showCode, scan = scan, group = { withAccount { open(NewGroupKey) } },
         aiChats = { open(AgentRoomsKey) }, archive = { open(ArchivedKey) },
         check = {
           scope.launch {
@@ -183,17 +189,24 @@ internal class Hits(val query: String, val list: List<HitLine>)
 internal class HomeNote(val title: String?, val text: String, val icon: @Composable () -> Painter, val action: String?, val onAction: () -> Unit, val onClose: () -> Unit)
 
 @Composable
-private fun rememberHomeNote(state: HomeState, open: (NavKey) -> Unit): HomeNote? {
+private fun rememberHomeNote(state: HomeState, model: HomeModel, open: (NavKey) -> Unit): HomeNote? {
   val context = LocalContext.current
   val updates = context.app.updates
   val update by updates.state.collectAsStateWithLifecycle()
   val dismissed by updates.dismissed.collectAsStateWithLifecycle()
   val notes = remember { HomeNotes.get(context) }
   val alertsClosed by notes.alertsClosed.collectAsStateWithLifecycle()
+  val backupClosed by notes.backupClosed.collectAsStateWithLifecycle()
+  val real = state.chats.count { !it.waiting && !it.gone }
+  // Only once the other notes are out of the way, and only when it is true: asks the server for my other phones.
+  val onlyHere by produceState(false, alertsClosed && !backupClosed && real >= BACKUP_NOTE_FROM) {
+    value = alertsClosed && !backupClosed && real >= BACKUP_NOTE_FROM && model.isMyOnlyPhone()
+  }
   val release = (update as? UpdateState.Available)?.release?.takeIf { it.version != dismissed }
   return when {
-    release != null -> HomeNote(null, "LinkWell ${release.version} is ready to install.", { LwIcons.Download }, "See what's new", { open(UpdateKey) }) { updates.dismiss(release.version) }
-    !alertsClosed && state.chats.any { !it.waiting && !it.gone } -> alertsNote { notes.closeAlerts() }
+    release != null -> HomeNote(null, "Version ${release.version} is available.", { LwIcons.Download }, "See what's new", { open(UpdateKey) }) { updates.dismiss(release.version) }
+    !alertsClosed && real > 0 -> alertsNote { notes.closeAlerts() }
+    onlyHere && !backupClosed -> backupNote({ open(AddPhoneKey) }) { notes.closeBackup() }
     else -> null
   }
 }
@@ -201,9 +214,43 @@ private fun rememberHomeNote(state: HomeState, open: (NavKey) -> Unit): HomeNote
 internal fun alertsNote(close: () -> Unit) =
   HomeNote("Open LinkWell to get messages", "It can't alert you yet when a message arrives.", { LwIcons.AlertsOff }, null, {}, close)
 
+private const val BACKUP_NOTE_FROM = 3
+
+internal fun backupNote(addPhone: () -> Unit, close: () -> Unit) = HomeNote(
+  "Your chats are only on this phone", "If you lose it, they are hard to get back. Add another phone, or save a copy under You, Photos and storage.",
+  { LwIcons.Devices }, "Add another phone", addPhone, close,
+)
+
+/** What the line under the search field says: trouble first, then whether the list is fresh. */
+internal fun homeLine(link: ConnectionState, freshness: ConnectionState): ConnectionState = if (link != ConnectionState.Fine) link else freshness
+
+private const val LONG_AWAY_MS = 5 * 60_000L
+internal fun wasAwayLong(lastChecked: Long?, now: Long): Boolean = lastChecked == null || now - lastChecked > LONG_AWAY_MS
+
+/** Coming back after a while: Checking at once, UpToDate for a moment when it is done, Fine otherwise. */
+@Composable
+private fun rememberFreshness(lastChecked: StateFlow<Long?>): State<ConnectionState> {
+  val state = remember { mutableStateOf(ConnectionState.Fine) }
+  val scope = rememberCoroutineScope()
+  LifecycleStartEffect(lastChecked) {
+    val now = System.currentTimeMillis()
+    val job = if (!wasAwayLong(lastChecked.value, now)) null else {
+      state.value = ConnectionState.Checking
+      scope.launch {
+        lastChecked.first { it != null && it >= now }
+        state.value = ConnectionState.UpToDate
+        delay(2_500)
+        state.value = ConnectionState.Fine
+      }
+    }
+    onStopOrDispose { job?.cancel(); state.value = ConnectionState.Fine }
+  }
+  return state
+}
+
 internal class HomeEvents(
   val you: () -> Unit = {}, val query: (String) -> Unit = {}, val tryNow: () -> Unit = {}, val tap: (ChatLine) -> Unit = {}, val press: (ChatLine) -> Unit = {},
-  val hit: (HitLine) -> Unit = {}, val newChat: () -> Unit = {}, val showCode: () -> Unit = {}, val scan: () -> Unit = {}, val aiChats: () -> Unit = {},
+  val hit: (HitLine) -> Unit = {}, val newChat: () -> Unit = {}, val showCode: () -> Unit = {}, val scan: () -> Unit = {}, val group: () -> Unit = {}, val aiChats: () -> Unit = {},
   val archive: () -> Unit = {}, val check: () -> Unit = {},
 )
 
@@ -256,7 +303,7 @@ private fun NoChats(state: HomeState, on: HomeEvents) {
         ButtonStack {
           LwButton("Show my code", on.showCode, Modifier.fillMaxWidth(), icon = LwIcons.QrCode)
           LwButton("Scan a code", on.scan, Modifier.fillMaxWidth(), ButtonKind.Secondary, LwIcons.Scan)
-          LwButton("New group or something else", on.newChat, Modifier.fillMaxWidth(), ButtonKind.Text)
+          LwButton("New group", on.group, Modifier.fillMaxWidth(), ButtonKind.Text)
         }
       }
     }
@@ -316,7 +363,7 @@ private fun Results(people: List<ChatLine>, query: String, hits: Hits?, faces: S
     }
     // Only when this very text was looked for, so the sentence does not flash while typing.
     if (people.isEmpty() && found.isEmpty() && hits?.query == query) item(key = "none", contentType = "words") {
-      Words("Nothing found on this phone. Older messages may not have been downloaded.")
+      Words("Nothing found. LinkWell looked through the names, messages and file names on this phone. Messages that are not on it can't be searched.")
     }
   }
 }

@@ -17,8 +17,8 @@ class ChatInfoTest {
   @Test fun `only leaving promises that messages stay on this phone`() {
     fun body(e: ChatExit) = exitWords(e, "Goa trip", true, 12).body
     assertTrue("stay on this phone" in body(ChatExit.LEAVE))
-    assertFalse("stay" in body(ChatExit.DELETE_FOR_EVERYONE))
-    assertTrue("disappears from this phone" in body(ChatExit.DELETE_FOR_EVERYONE))
+    assertTrue("Others keep their messages" in body(ChatExit.DELETE_FOR_EVERYONE))
+    assertTrue("disappears from your phone" in body(ChatExit.DELETE_FOR_EVERYONE))
     assertTrue("12 messages are deleted from this phone" in body(ChatExit.REMOVE_FROM_PHONE))
   }
 
@@ -65,11 +65,11 @@ class ChatInfoTest {
   }
 
   @Test fun `starred rows say who, where and what`() {
-    fun hit(sender: String, mine: Boolean, body: String) = SearchHit("1", "c", "Goa trip", sender, mine, body, "2026-12-19T14:05:00Z")
-    assertEquals("ravi · Goa trip", starredRow(hit("ravi", false, "hi"), false, null).title)
-    assertEquals("You", starredRow(hit("neel", true, "hi"), true, null).title)
-    assertEquals("Photo · hi", starredRow(hit("ravi", false, "hi"), true, "Photo").text)
-    assertEquals("Voice message", starredRow(hit("ravi", false, ""), true, "Voice message").text)
+    fun hit(sender: String, mine: Boolean, body: String, mime: String? = null) = SearchHit("1", "c", "Goa trip", sender, mine, body, "2026-12-19T14:05:00Z", mime, null)
+    assertEquals("ravi · Goa trip", starredRow(hit("ravi", false, "hi"), false).title)
+    assertEquals("You", starredRow(hit("neel", true, "hi"), true).title)
+    assertEquals("Photo · hi", starredRow(hit("ravi", false, "hi", "image/jpeg"), true).text)
+    assertEquals("Voice message", starredRow(hit("ravi", false, "", "audio/mp4"), true).text)
   }
 
   @Test fun `file kinds are short endings`() {

@@ -54,7 +54,7 @@ import kotlinx.coroutines.launch
 
 // Words and parts shared by the AI chat screens. The code says "agent room" (the hub's name), the person only sees "AI chat".
 
-internal const val SERVER_READS = "The server can read AI chats"
+internal const val SERVER_READS = "Not private: LinkWell can read AI chats"
 
 internal fun aiChatTitle(purpose: String?, agentName: String?): String =
   purpose?.takeIf { it.isNotBlank() } ?: agentName?.takeIf { it.isNotBlank() } ?: "AI chat"
@@ -99,6 +99,7 @@ internal sealed interface PastedLink {
 }
 
 internal fun readPastedLink(text: String): PastedLink {
+  if (text.isBlank()) return PastedLink.Wrong("Paste the link here first.")
   AgentLinks.parse(text)?.let { return PastedLink.Open(it) }
   // Maybe a whole message was pasted.
   Regex("""(?:https?|linkwell)://\S+""").findAll(text).firstNotNullOfOrNull { AgentLinks.parse(it.value.trimEnd('.', ',', ')')) }?.let { return PastedLink.Open(it) }
@@ -113,7 +114,7 @@ internal fun ColumnScope.StartForm(busy: Boolean, problem: String?, defaultName:
   var topic by remember { mutableStateOf("") }
   var name by remember { mutableStateOf(defaultName) }
   Column(Modifier.padding(horizontal = Space.gutter), verticalArrangement = Arrangement.spacedBy(Space.l)) {
-    Text("You get an invitation to paste into your AI app. An AI chat ends after a day, or later if you want.", style = MaterialTheme.typography.bodyLarge, color = LinkWellTheme.colors.inkSoft)
+    Text("You get an invitation to paste into your AI app. It ends after one day. You can keep it longer.", style = MaterialTheme.typography.bodyLarge, color = LinkWellTheme.colors.inkSoft)
     LwField(topic, { topic = it }, "Topic (optional)", placeholder = "Plan my trip", enabled = !busy, maxLength = 200, imeAction = ImeAction.Next, capitalization = KeyboardCapitalization.Sentences)
     LwField(name, { name = it }, "Your name (optional)", help = "The AI agent sees it.", enabled = !busy, maxLength = 60, capitalization = KeyboardCapitalization.Words)
   }
@@ -134,10 +135,10 @@ internal fun ColumnScope.JoinForm(scan: () -> Unit, opened: (AgentLink) -> Unit)
   SheetRow("Scan a code", LwIcons.Scan, detail = "The LinkWell website or your AI agent shows one", onClick = scan)
   Column(Modifier.padding(horizontal = Space.gutter).padding(top = Space.l), verticalArrangement = Arrangement.spacedBy(Space.l)) {
     LwField(
-      text, { text = it; problem = null }, "Or paste a link", error = problem, keyboardType = KeyboardType.Uri, onDone = { if (text.isNotBlank()) go() },
+      text, { text = it; problem = null }, "Or paste a link", error = problem, keyboardType = KeyboardType.Uri, onDone = ::go,
       trailing = { LwButton("Paste", paste, kind = ButtonKind.Text, icon = LwIcons.Paste) },
     )
-    LwButton("Continue", ::go, Modifier.fillMaxWidth(), enabled = text.isNotBlank())
+    LwButton("Continue", ::go, Modifier.fillMaxWidth())
   }
 }
 

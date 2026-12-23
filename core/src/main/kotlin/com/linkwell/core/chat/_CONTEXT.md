@@ -39,6 +39,7 @@ Verified: 2026-12-23
 - 2026-12-23 `ChatKeys.settle`: a new key made here is pending until the hub names it.
 - 2026-12-23 A message is sent again by itself only when its request surely never left, because the hub has no idempotency key for chat messages and a second copy cannot be taken back.
 - 2026-12-23 `sendControl` is never queued, because a command that runs an hour later could surprise.
+- 2026-12-23 `retry` refuses commands; `sendControlAgain` looks for the first one, then replaces the failed row with a new command (fresh id and `ts`), because the script calls an old `ts` stale and ignores a known id. No `trace` of the old row stays: if it arrives late after all, the chat shows both, since both ran.
 - 2026-12-23 Delete for me leaves an empty hidden row with the hub id, because sync would otherwise fetch the message again.
 
 ## Lessons

@@ -15,12 +15,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavKey
-import com.linkwell.app.ChatKey
 import com.linkwell.app.app
-import com.linkwell.app.data.db.ChatDao
 import com.linkwell.app.data.db.SearchHit
 import com.linkwell.app.data.db.StarredEntity
-import com.linkwell.app.data.db.toModel
+import com.linkwell.app.messageKey
 import com.linkwell.app.ui.common.AppScope
 import com.linkwell.app.ui.common.shortTime
 import com.linkwell.app.ui.components.Avatar
@@ -42,28 +40,24 @@ import kotlinx.coroutines.launch
 /** One starred message as it is listed. [title]: who said it, and in which chat when the list has several. */
 internal data class StarredRow(val localId: String, val chatId: String, val sender: String, val title: String, val text: String, val time: String)
 
-internal fun starredRow(hit: SearchHit, oneChat: Boolean, media: String?): StarredRow {
+internal fun starredRow(hit: SearchHit, oneChat: Boolean): StarredRow {
   val who = if (hit.mine) "You" else hit.senderName
   return StarredRow(
     hit.localId, hit.chatId, hit.senderName, if (oneChat || who == hit.chatTitle) who else "$who · ${hit.chatTitle}",
-    listOfNotNull(media, hit.body.takeIf { it.isNotBlank() }).joinToString(" · ").ifEmpty { "Message" }, shortTime(hit.createdAt),
+    listOfNotNull(hit.media, hit.body.takeIf { it.isNotBlank() }).joinToString(" · ").ifEmpty { "Message" }, shortTime(hit.createdAt),
   )
 }
-
-/** What a photo, voice message or file was, by message. */
-private suspend fun mediaWords(dao: ChatDao, hits: List<SearchHit>): Map<String, String> =
-  hits.map { it.localId }.chunked(900).flatMap { dao.attachmentsOf(it) }.associate { it.messageLocalId to it.toModel().preview }
 
 /** Starred messages of one chat ([chatId]) or of every chat (null). Tap to jump to the message. */
 @Composable
 fun StarredScreen(chatId: String?, open: (NavKey) -> Unit, back: () -> Unit) {
   val dao = LocalContext.current.app.container.db.chats()
   val list by remember(chatId) {
-    dao.starred(chatId).map { hits -> mediaWords(dao, hits).let { media -> hits.map { starredRow(it, chatId != null, media[it.localId]) } } }.flowOn(Dispatchers.Default)
+    dao.starred(chatId).map { hits -> hits.map { starredRow(it, chatId != null) } }.flowOn(Dispatchers.Default)
   }.collectAsStateWithLifecycle(null)
   val snackbar = remember { SnackbarHostState() }
   val scope = rememberCoroutineScope()
-  StarredContent(list, snackbar, back, onOpen = { open(ChatKey(it.chatId, focus = it.localId)) }, onUnstar = { row ->
+  StarredContent(list, snackbar, back, onOpen = { open(messageKey(it.chatId, it.localId)) }, onUnstar = { row ->
     AppScope.launch { dao.unstar(row.localId) }
     scope.launch { if (snackbar.offerUndo("Star removed")) AppScope.launch { dao.star(StarredEntity(row.localId, row.chatId, System.currentTimeMillis())) } }
   })

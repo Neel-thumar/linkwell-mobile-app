@@ -14,6 +14,7 @@ import com.linkwell.app.app
 import com.linkwell.app.data.db.ChatDao
 import com.linkwell.app.data.db.toModel
 import com.linkwell.app.data.writeChat
+import com.linkwell.app.ui.common.openOr
 import com.linkwell.app.ui.common.rememberRunner
 import com.linkwell.core.chat.Attachment
 import com.linkwell.core.chat.ChatMessage
@@ -59,6 +60,8 @@ fun rememberChatExporter(snackbar: SnackbarHostState): (String) -> Unit {
   }
   return { chatId ->
     pending = chatId
-    scope.launch { launcher.launch(exportFileName(withContext(Dispatchers.IO) { titleOf(dao, chatId) })) }
+    scope.launch {
+      launcher.openOr(exportFileName(withContext(Dispatchers.IO) { titleOf(dao, chatId) })) { words -> pending = null; scope.launch { snackbar.showSnackbar(words) } }
+    }
   }
 }

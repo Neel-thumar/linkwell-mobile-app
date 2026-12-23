@@ -47,6 +47,8 @@ private val found = Hits("sta", listOf(
 @Preview(widthDp = 360, heightDp = 860) @Composable fun ListLight() = LinkWellTheme(false, true) { Home(note = alertsNote {}) }
 @Preview(widthDp = 360, heightDp = 860) @Composable fun ListDark() = LinkWellTheme(true, true) { Home(connection = ConnectionState.CannotConnect) }
 @Preview(widthDp = 360, heightDp = 860, fontScale = 2f) @Composable fun ListBig() = LinkWellTheme(false, true) { Home(connection = ConnectionState.NoInternet) }
+@Preview(widthDp = 360, heightDp = 860) @Composable fun BackLight() = LinkWellTheme(false, true) { Home(connection = ConnectionState.Checking, note = backupNote({}) {}) }
+@Preview(widthDp = 360, heightDp = 860, fontScale = 2f) @Composable fun BackBigDark() = LinkWellTheme(true, true) { Home(connection = ConnectionState.UpToDate, note = backupNote({}) {}) }
 @Preview(widthDp = 360, heightDp = 720) @Composable fun EmptyLight() = LinkWellTheme(false, true) { Home(HomeState(emptyList(), emptiness = Emptiness.Certain)) }
 @Preview(widthDp = 360, heightDp = 720, fontScale = 2f) @Composable fun EmptyBigDark() = LinkWellTheme(true, true) { Home(HomeState(emptyList(), emptiness = Emptiness.Certain)) }
 @Preview(widthDp = 360, heightDp = 720) @Composable fun FirstSync() = LinkWellTheme(false, true) { Home(HomeState(emptyList()), ConnectionState.WakingUp) }

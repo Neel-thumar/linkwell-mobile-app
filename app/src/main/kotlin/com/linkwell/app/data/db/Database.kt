@@ -159,15 +159,41 @@ data class SearchHit(
   val chatTitle: String,
   val senderName: String,
   val mine: Boolean,
+  /** The text, or the caption of a file ("" without one). */
   val body: String,
   val createdAt: String,
-)
+  /** Type and name of the message's file; null for text. */
+  val mime: String? = null,
+  val fileName: String? = null,
+) {
+  val kind: HitKind get() = when {
+    mime == null -> HitKind.TEXT
+    mime.startsWith("image/") -> HitKind.PHOTO
+    mime.startsWith("video/") -> HitKind.VIDEO
+    mime.startsWith("audio/") -> HitKind.AUDIO
+    else -> HitKind.FILE
+  }
+  /** What the file is called on screen, as in core Attachment.preview; null for text. */
+  val media: String? get() = when (kind) {
+    HitKind.TEXT -> null
+    HitKind.PHOTO -> "Photo"
+    HitKind.VIDEO -> "Video"
+    HitKind.AUDIO -> "Voice message"
+    HitKind.FILE -> fileName.orEmpty().ifBlank { "File" }
+  }
+}
+
+enum class HitKind { TEXT, PHOTO, VIDEO, AUDIO, FILE }
 
 /** Messages and space per chat, for the storage screen. */
 data class ChatUsage(val chatId: String, val title: String, val direct: Boolean, val messages: Int, val bytes: Long)
 
 /** First unread message of a chat and how many there are. */
 data class UnreadStart(val localId: String, val count: Int)
+
+/** Messages whose file name contains :q. Names the app makes up (photos, voice messages) are never shown, so they don't count. */
+private const val NAMED = "SELECT f.messageLocalId FROM attachments f WHERE f.name LIKE '%' || :q || '%' ESCAPE '!' " +
+  "AND f.name != 'Voice message.m4a' AND NOT (f.mime = 'image/jpeg' AND f.name GLOB 'IMG_????????_??????.jpg')"
 
 @Dao
 interface ChatDao {
@@ -212,9 +238,11 @@ interface ChatDao {
 
   // Search: plain LIKE over local history (small enough on a phone; FTS if it ever gets slow).
   @Query(
-    """SELECT m.localId, m.chatId, COALESCE(p.customName, c.title) AS chatTitle, m.senderName, m.mine, m.body, m.createdAt
-    FROM messages m JOIN chats c ON c.id = m.chatId LEFT JOIN chat_prefs p ON p.chatId = m.chatId
-    WHERE m.hidden = 0 AND m.deleted = 0 AND m.content = 'TEXT' AND m.body LIKE '%' || :q || '%' ESCAPE '!'
+    """SELECT m.localId, m.chatId, COALESCE(p.customName, c.title) AS chatTitle, m.senderName, m.mine, COALESCE(m.body, '') AS body, m.createdAt,
+      a.mime, a.name AS fileName
+    FROM messages m JOIN chats c ON c.id = m.chatId LEFT JOIN chat_prefs p ON p.chatId = m.chatId LEFT JOIN attachments a ON a.messageLocalId = m.localId
+    WHERE m.hidden = 0 AND m.deleted = 0 AND m.content IN ('TEXT', 'MEDIA')
+      AND (m.body LIKE '%' || :q || '%' ESCAPE '!' OR (m.content = 'MEDIA' AND m.localId IN ($NAMED)))
     ORDER BY m.createdAt DESC LIMIT 100""",
   )
   suspend fun search(q: String): List<SearchHit>
@@ -239,8 +267,10 @@ interface ChatDao {
   @Query("DELETE FROM starred WHERE localId = :localId") suspend fun unstar(localId: String)
   @Query("SELECT localId FROM starred WHERE chatId = :chatId") fun starredIds(chatId: String): Flow<List<String>>
   @Query(
-    """SELECT m.localId, m.chatId, COALESCE(p.customName, c.title) AS chatTitle, m.senderName, m.mine, COALESCE(m.body, '') AS body, m.createdAt
+    """SELECT m.localId, m.chatId, COALESCE(p.customName, c.title) AS chatTitle, m.senderName, m.mine, COALESCE(m.body, '') AS body, m.createdAt,
+      a.mime, a.name AS fileName
     FROM starred s JOIN messages m ON m.localId = s.localId JOIN chats c ON c.id = m.chatId LEFT JOIN chat_prefs p ON p.chatId = m.chatId
+      LEFT JOIN attachments a ON a.messageLocalId = m.localId
     WHERE m.hidden = 0 AND m.deleted = 0 AND (:chatId IS NULL OR m.chatId = :chatId)
     ORDER BY s.starredAt DESC""",
   )
@@ -298,7 +328,8 @@ interface ChatDao {
   /** Search inside one chat, newest first ([searchInChat] escapes the text). */
   @Query(
     """SELECT localId FROM messages WHERE chatId = :chatId AND hidden = 0 AND deleted = 0 AND content IN ('TEXT', 'MEDIA')
-      AND body LIKE '%' || :q || '%' ESCAPE '!' ORDER BY COALESCE(cursor, 9223372036854775807) DESC, createdAt DESC LIMIT 500""",
+      AND (body LIKE '%' || :q || '%' ESCAPE '!' OR (content = 'MEDIA' AND localId IN ($NAMED AND f.chatId = :chatId)))
+    ORDER BY COALESCE(cursor, 9223372036854775807) DESC, createdAt DESC LIMIT 500""",
   )
   suspend fun searchChat(chatId: String, q: String): List<String>
 
@@ -374,13 +405,13 @@ abstract class AppDatabase : RoomDatabase() {
   }
 }
 
-/** Searches message text; [query] is matched literally (no SQL wildcards). */
+/** Searches text, captions and file names of all chats, newest first; [query] is matched literally (no SQL wildcards). */
 suspend fun ChatDao.searchText(query: String): List<SearchHit> {
   val q = query.trim()
   return if (q.isEmpty()) emptyList() else search(literal(q))
 }
 
-/** Local ids of the messages of one chat that contain [query], newest first. Covers all stored history, not only what is on screen. */
+/** Local ids of the messages of one chat whose text, caption or file name contains [query], newest first. Covers all stored history, not only what is on screen. */
 suspend fun ChatDao.searchInChat(chatId: String, query: String): List<String> {
   val q = query.trim()
   return if (q.isEmpty()) emptyList() else searchChat(chatId, literal(q))

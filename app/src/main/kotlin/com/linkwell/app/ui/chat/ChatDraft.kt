@@ -106,6 +106,13 @@ internal fun mergeDrafts(typed: String, found: String): String = when {
   else -> typed + "\n" + found
 }
 
+/** Puts [text] into the composer of [chatId], unless something is written there already. Never sends it. */
+internal suspend fun suggestDraft(container: AppContainer, session: Session, chatId: String, text: String) {
+  if (withContext(Dispatchers.Main) { Drafts.of(container, session, chatId).text }.isBlank()) {
+    container.db.chats().updatePrefs(chatId) { if (it.draft.isNullOrBlank()) it.copy(draft = text) else it }
+  }
+}
+
 /** The drafts of this process, for the signed-in session only. */
 internal object Drafts {
   private var owner: Session? = null

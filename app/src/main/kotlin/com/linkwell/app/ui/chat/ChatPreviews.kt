@@ -121,8 +121,8 @@ fun WaitingAndHint() = Row {
 
 @Composable private fun Composers() = Column {
   Write(); Write("See you there"); Write(edit = EditOf("4", "I booked two seats", "I booked three seats")); Write(edit = EditOf("4", "I booked two seats", "I booked three seats", saving = true))
-  VoiceComposer(false, { 7_000 }, {}, {})
-  RecordingBar("0:07", running = true, {}, {})
+  VoiceComposer(false, false, { 7_000 }, {}, {})
+  RecordingBar("0:03", running = true, holding = true, onDelete = {}, onSend = {}); RecordingBar("0:07", running = true, onDelete = {}, onSend = {})
   NoComposer(NoWriting.Locked, true) {}; NoComposer(NoWriting.Gone, false) {}
 }
 @Preview(widthDp = 720) @Composable fun ComposersBoth() = Row { for (d in listOf(false, true)) LinkWellTheme(d, true) { Box(Modifier.weight(1f)) { Composers() } } }
@@ -130,7 +130,7 @@ fun WaitingAndHint() = Row {
 
 private val can = messageCan(talk[3], null, canWrite = true, protocol = true, starred = false)
 @Composable private fun Sheets() = Column(Modifier.background(LinkWellTheme.colors.raised)) {
-  SheetBody(null) { MessageActionRows(messageWords(talk[3]), can, "👍", {}, {}) }
+  SheetBody(null) { MessageActionRows(messageWords(talk[3]), "Read", can, "👍", {}, {}) }
   SheetBody("Unlock this chat") { UnlockRows("Priya Shah", {}, {}, {}) }
   SheetBody(null) { AttachRows({}, {}) }
 }

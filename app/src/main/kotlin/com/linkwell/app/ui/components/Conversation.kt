@@ -150,7 +150,7 @@ fun BubbleMeta(time: String, mine: Boolean, modifier: Modifier = Modifier, statu
   }
 }
 
-/** Under a bubble: "Not sent. Tap to try again", "Will send when connected". Sits on the chat background. */
+/** Under a bubble: "Not sent. Tap to try again", "Not sent yet. …". Sits on the chat background. */
 @Composable
 fun BubbleNote(text: String, danger: Boolean = false, modifier: Modifier = Modifier) = Text(
   text, style = MaterialTheme.typography.labelMedium, color = if (danger) LinkWellTheme.colors.danger else LinkWellTheme.colors.inkSoft,
@@ -348,11 +348,11 @@ fun ComposerPanel(text: String, modifier: Modifier = Modifier, icon: Painter = L
   }
 }
 
-/** The composer while a voice message is recorded, or waits after the recording had to stop ([running] false): bin, time, send. [time]: "0:07". */
+/** The composer while a voice message is recorded, or waits after the recording had to stop ([running] false): bin, time, send. [holding]: the finger is still on the mic. [time]: "0:07". */
 @Composable
-fun RecordingBar(time: String, running: Boolean, onDelete: () -> Unit, onSend: () -> Unit, modifier: Modifier = Modifier) {
+fun RecordingBar(time: String, running: Boolean, holding: Boolean = false, onDelete: () -> Unit, onSend: () -> Unit, modifier: Modifier = Modifier) {
   val c = LinkWellTheme.colors
-  val words = if (running) "Recording" else "Not sent yet"
+  val words = if (holding) "Let go to stop" else if (running) "Recording" else "Not sent yet"
   @Composable fun Time() = Text(time, style = MaterialTheme.typography.bodyLarge, color = c.ink, modifier = Modifier.clearAndSetSemantics {})
   ComposerArea(modifier) {
     ComposerButton(LwIcons.Delete, "Delete recording", onDelete)

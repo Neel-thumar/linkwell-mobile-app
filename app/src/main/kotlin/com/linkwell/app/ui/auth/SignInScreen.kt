@@ -23,6 +23,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.linkwell.app.app
+import com.linkwell.app.ui.common.TAP_YOU
 import com.linkwell.app.ui.components.ButtonKind
 import com.linkwell.app.ui.components.LwButton
 import com.linkwell.app.ui.components.LwField
@@ -54,7 +55,7 @@ fun SignInScreen(back: () -> Unit) {
     onChat = { code ->
       // When its question is already waiting under this page nothing would seem to happen, so say it.
       container.pendingChatCode.value = code
-      scope.launch { snackbar.showSnackbar("That is a friend's code. It is kept until you have signed in.") }
+      scope.launch { snackbar.showSnackbar("That is a friend's code. Sign in first: we keep the code for up to 7 days.") }
     },
   )
   SignInContent(form, snackbar, back, scan) { form.submit(container) }
@@ -69,7 +70,7 @@ internal fun SignInContent(form: SignInForm, snackbar: SnackbarHostState?, back:
     Column(Modifier.padding(horizontal = Space.gutter).padding(top = Space.m, bottom = Space.l), verticalArrangement = Arrangement.spacedBy(Space.m)) {
       LwButton("Scan from my other phone", scan, Modifier.fillMaxWidth(), icon = LwIcons.Scan, enabled = !form.busy)
       Text("Best: your chats open right away.", style = MaterialTheme.typography.bodyLarge, color = c.ink)
-      Text("On your other phone, tap your photo, then Add another phone.", style = MaterialTheme.typography.bodyMedium, color = c.inkSoft)
+      Text("On your other phone, $TAP_YOU, then Add another phone.", style = MaterialTheme.typography.bodyMedium, color = c.inkSoft)
     }
     form.pairProblem?.let { Notice(it, kind = NoticeKind.Danger, icon = LwIcons.Error) }
     HorizontalDivider(Modifier.padding(horizontal = Space.gutter, vertical = Space.s), color = c.line)
@@ -77,14 +78,14 @@ internal fun SignInContent(form: SignInForm, snackbar: SnackbarHostState?, back:
       Text("Use my password", style = MaterialTheme.typography.titleLarge, color = c.ink, modifier = Modifier.semantics { heading() })
       LwField(
         form.username, form::typeUsername, "Username", Modifier.testTag("username").semantics { contentType = ContentType.Username },
-        enabled = !form.busy, keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next, maxLength = 64,
+        enabled = !form.busy, error = form.nameProblem, keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next, maxLength = 64,
       )
       LwField(
         form.password, form::typePassword, "Password", Modifier.testTag("password").semantics { contentType = ContentType.Password },
         password = true, enabled = !form.busy, error = form.problem, onDone = submit,
       )
-      Text("Your chats appear, but stay locked until you scan a code.", style = MaterialTheme.typography.bodyLarge, color = c.ink)
-      LwButton("Sign in", submit, Modifier.fillMaxWidth().testTag("signIn"), ButtonKind.Secondary, enabled = form.ready && !form.busy, busy = signingIn)
+      Text("Your chats stay locked. To open each one, someone in that chat has to show you its code.", style = MaterialTheme.typography.bodyLarge, color = c.ink)
+      LwButton("Sign in", submit, Modifier.fillMaxWidth().testTag("signIn"), ButtonKind.Secondary, enabled = !form.busy, busy = signingIn)
     }
     SlowNote(signingIn, Modifier.padding(horizontal = Space.gutter))
     if (!form.advanced) SettingItem("Advanced", LwIcons.Advanced, Modifier.padding(top = Space.s), opens = true) { form.advanced = true }

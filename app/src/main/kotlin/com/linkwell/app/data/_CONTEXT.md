@@ -14,6 +14,11 @@ Verified: 2026-12-23
 - Does: `IdentityRepository` (load/save `Identity`: server, deviceId, deviceName, token, username, appToken, password), `SecureChatKeys` (core `ChatKeys`, entries `chatkey:<chatId>` = newest key, `chatkeyold:<chatId>` = older keys joined by commas, so past messages stay readable after a key change).
 - `SecureChatKeys` keeps keys in memory (`forget` on sign-out), `version` counts key changes, `saveOlder` adds a key for reading only. `SecureInvites` (core `InviteStore`): the last chat code per chat.
 - Careful: saving an identity with an app token writes `password` as null, which deletes a stored password.
+### [HeldChatCode.kt](./HeldChatCode.kt)
+- Does: keeps `AppContainer.pendingChatCode` in the SecureStore (entry `heldcode`, with the scan time) for at most 7 days. `keep` saves every change; `load` at start. Used by [AppContainer](../AppContainer.kt); tested in [HeldThingsTest](../../../../../../test/kotlin/com/linkwell/app/data/HeldThingsTest.kt).
+- Careful: an entry that cannot be decrypted now is left alone. Never log the link.
+### [AgentDrafts.kt](./AgentDrafts.kt)
+- Does: unsent text per AI chat (plain prefs `agentdrafts`, Compose state). Used by [AppContainer](../AppContainer.kt); [RoomAgentStore](./db/AgentDb.kt) removes a draft with its room; `clear` on sign-out. Same test file.
 ### [PhoneOwner.kt](./PhoneOwner.kt)
 - Does: `PhoneOwner` (plain prefs `owner`: server, device id and name, username of whoever's data is here; also the "erasing" mark of a sign-out), `UnreadableSignIn`, `PhoneHasChatsException`, `SavedLeftovers` (core `LeftoverStore`, prefs `leftovers`). No secrets in either. Used by [AppContainer](../AppContainer.kt); tested in [PhoneOwnerTest](../../../../../../test/kotlin/com/linkwell/app/data/PhoneOwnerTest.kt).
 - Careful: the mark is written before the first thing is erased and removed last, so a cut-off sign-out is finished at the next start instead of looking like an unreadable sign-in.
@@ -36,6 +41,10 @@ Verified: 2026-12-23
 - Does: the last `/capabilities` answer per server (prefs `hubs`), so a cold start offline still knows that files can be shared. Used by [AppContainer](../AppContainer.kt).
 ### [WallpaperFiles.kt](./WallpaperFiles.kt)
 - Does: deletes the user's wallpaper pictures with their chat (unless still used elsewhere) and all of them on sign-out. Used by [AppContainer](../AppContainer.kt); pictures are written by [WallpaperScreen](../ui/chat/WallpaperScreen.kt).
+
+## Decisions
+- 2026-12-23 A waiting chat code is stored encrypted for up to 7 days, because a newcomer who leaves to fetch a sign-up link lost it when Android ended the app; it is the same kind of secret as the chat keys here (replaces 2026-12-23 memory only).
+- 2026-12-23 AI chat drafts are plain preferences: the messages of those chats and the drafts of other chats are plain in the database too, and a table would need a migration.
 
 ## Lessons
 - 2026-12-23 The Android Keystore can answer "no such key" in a bad moment; generating the key again then destroys everything encrypted with it.

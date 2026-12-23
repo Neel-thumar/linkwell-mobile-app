@@ -205,9 +205,9 @@ internal fun JoinContent(
           },
         )
         if (state.noKey) Notice("This link can't open the messages by itself. Ask ${state.name} to show you the chat's code in LinkWell.")
-      } else PageIntro(if (state.group == null) "${state.name} wants to chat with you" else "${state.name} invites you to ${state.group}", SETUP)
+      } else PageIntro(if (state.group == null) "${state.name} wants to chat with you" else "${state.name} invites you to ${state.group}", accountFirst(state.name))
     }
-    Join.AskSetup -> PageIntro("Someone wants to chat with you", SETUP)
+    Join.AskSetup -> PageIntro("Someone wants to chat with you", accountFirst(null))
     Join.Own -> PageIntro("This is your own code", "Your friend needs to scan it.")
     Join.Used -> PageIntro("This code doesn't work", USED_CODE)
     Join.OtherLinkWell -> PageIntro("This code doesn't fit", OTHER_LINKWELL)
@@ -216,4 +216,6 @@ internal fun JoinContent(
   }
 }
 
-private const val SETUP = "First, set up your account. We keep the code until then."
+/** Their code is no way into LinkWell, and [name] cannot make the link that is: say who can, or they ask each other in circles. */
+internal fun accountFirst(name: String?) =
+  "You need a LinkWell account first. New people need a sign-up link from the person who runs LinkWell. ${name ?: "Your friend"} can ask for one for you.\n\nWe keep this code for up to 7 days."

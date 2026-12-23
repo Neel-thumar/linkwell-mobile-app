@@ -117,15 +117,19 @@ internal fun ColumnScope.ChatRowActions(
   if (line.gone) SheetRow("Remove from this phone", LwIcons.Delete, danger = true, onClick = remove)
 }
 
-/** Whether "Open LinkWell to get messages" was closed. About the phone, not the account, so it stays after signing out. */
+/** Which of the home notes were closed. About the phone, not the account, so it stays after signing out. */
 internal class HomeNotes private constructor(context: Context) {
   private val sp = context.getSharedPreferences("home_notes", Context.MODE_PRIVATE)
   private val _alertsClosed = MutableStateFlow(sp.getBoolean(ALERTS, false))
   val alertsClosed: StateFlow<Boolean> = _alertsClosed.asStateFlow()
+  private val _backupClosed = MutableStateFlow(sp.getBoolean(BACKUP, false))
+  val backupClosed: StateFlow<Boolean> = _backupClosed.asStateFlow()
+  fun closeBackup() { sp.edit().putBoolean(BACKUP, true).apply(); _backupClosed.value = true }
   fun closeAlerts() { sp.edit().putBoolean(ALERTS, true).apply(); _alertsClosed.value = true }
 
   companion object {
     private const val ALERTS = "alerts_closed"
+    private const val BACKUP = "backup_closed"
     @Volatile private var one: HomeNotes? = null
     fun get(context: Context): HomeNotes = one ?: synchronized(this) { one ?: HomeNotes(context.applicationContext).also { one = it } }
   }

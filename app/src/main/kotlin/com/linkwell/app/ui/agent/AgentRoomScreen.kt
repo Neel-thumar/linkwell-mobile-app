@@ -28,7 +28,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -37,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -99,9 +99,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Unsent text per AI chat, while the app runs. */
-internal object AiDrafts { val texts = mutableStateMapOf<String, String>() }
-
 /**
  * One AI chat: messages, plus its controls (keep longer, invite or change the AI agent, end, remove). That the server can read it and
  * when it ends stay in sight. Waits for new messages at the hub only while this screen is visible. Spec 4.12.
@@ -111,6 +108,7 @@ fun AgentRoomScreen(key: String, back: () -> Unit) {
   val context = LocalContext.current
   val container = context.app.container
   val agents = container.agents
+  val drafts = container.agentDrafts
   val dao = container.db.agents()
   val room by remember(key) { dao.roomFlow(key).map { it?.toModel() } }.collectAsStateWithLifecycle(null)
   val messages by remember(key) { val same = SameMessages(); dao.messagesFlow(key).map(same::of).flowOn(Dispatchers.Default) }.collectAsStateWithLifecycle(null)
@@ -132,6 +130,8 @@ fun AgentRoomScreen(key: String, back: () -> Unit) {
     val made: AgentInviteResponse = agents.newAgentLink(key, replace)
     withContext(Dispatchers.Main) { container.freshAgentInvite = key to made; invite = made; copied = false }
   }
+
+  fun keepLonger() = runner.run(tag = "keep", onDone = { snackbar.showSnackbar("This AI chat now stays for one more day from now.") }) { agents.extend(key) }
 
   val joined = room?.peerJoined == true
   LaunchedEffect(joined) {
@@ -167,24 +167,24 @@ fun AgentRoomScreen(key: String, back: () -> Unit) {
   }
 
   AgentRoomContent(
-    room, messages, now, snackbar, draft = AiDrafts.texts[key].orEmpty(), enterSends = enterSends, back = back, onDraft = { AiDrafts.texts[key] = it },
+    room, messages, now, snackbar, draft = drafts[key], enterSends = enterSends, back = back, onDraft = { drafts[key] = it },
     send = {
-      val text = AiDrafts.texts[key].orEmpty().trim()
-      AiDrafts.texts.remove(key)
+      val text = drafts[key].trim()
+      drafts[key] = ""
       // A message that was not sent stays in the chat and says so. Refused before that (the chat just ended): give the text back.
       AppScope.launch {
-        try { agents.send(key, text) } catch (_: IllegalArgumentException) { withContext(Dispatchers.Main) { AiDrafts.texts[key] = text } } catch (_: Exception) {}
+        try { agents.send(key, text) } catch (_: IllegalArgumentException) { withContext(Dispatchers.Main) { drafts[key] = text } } catch (_: Exception) {}
       }
     },
     retry = { m -> AppScope.launch { runCatching { agents.retry(m.localId) }.onFailure { e -> scope.launch { snackbar.showSnackbar(friendlyError(e)) } } } },
     copyMessage = { m -> copy("Message", m.text); scope.launch { snackbar.showSnackbar("Message copied") } },
     keeping = runner.isBusy("keep"), working = runner.busy,
-    keepLonger = {
-      runner.run(tag = "keep", onDone = { snackbar.showSnackbar("This AI chat now stays for one more day from now.") }) { agents.extend(key) }
-    },
+    keepLonger = ::keepLonger,
     menu = { close ->
       val r = room
       if (r != null && !r.ended) {
+        // At large text the strip under the title has no room for its button.
+        if (r.extendable && isLargeText) LwMenuItem("Keep longer", LwIcons.Timer) { close(); keepLonger() }
         if (r.peerJoined) LwMenuItem("Invite another AI agent", LwIcons.Agent) { close(); ask = Ask.Replace }
         else LwMenuItem("Invite your AI agent", LwIcons.Agent) { close(); inviting = true }
       }
@@ -272,23 +272,19 @@ internal fun AgentRoomContent(
 @Composable
 private fun FactsLine(room: AgentRoom, now: Instant, keeping: Boolean, working: Boolean, keepLonger: () -> Unit) {
   val c = LinkWellTheme.colors
-  @Composable fun Facts(modifier: Modifier) = Text(
-    if (room.ended) "$SERVER_READS." else "$SERVER_READS · ${endsWords(room.expiresAt, now)}",
-    style = MaterialTheme.typography.bodyMedium, color = c.inkSoft, modifier = modifier.padding(vertical = Space.s),
-  )
+  val ends = endsWords(room.expiresAt, now)
   val button = !room.ended && room.extendable
-  @Composable fun KeepLonger() = LwButton("Keep longer", keepLonger, kind = ButtonKind.Text, busy = keeping, enabled = !working)
   Column(Modifier.background(c.paper)) {
-    // Side by side the two would squeeze each other at large text.
-    if (isLargeText) Column {
-      Facts(Modifier.padding(horizontal = Space.gutter))
-      if (button) Box(Modifier.padding(start = Space.s)) { KeepLonger() }
-    } else Row(
+    // At large text two lines at most, or half of the screen would be gone; Keep longer is in the menu then.
+    if (isLargeText) Text(
+      if (room.ended) "Not private" else "Not private · $ends", style = MaterialTheme.typography.bodySmall, color = c.inkSoft,
+      modifier = Modifier.padding(horizontal = Space.gutter, vertical = Space.xs).semantics { contentDescription = "$SERVER_READS. ${if (room.ended) "" else ends}" },
+    ) else Row(
       Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = Space.gutter, end = if (button) Space.s else Space.gutter),
       verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s),
     ) {
-      Facts(Modifier.weight(1f))
-      if (button) KeepLonger()
+      Text(if (room.ended) "$SERVER_READS." else "$SERVER_READS · $ends", style = MaterialTheme.typography.bodyMedium, color = c.inkSoft, modifier = Modifier.weight(1f).padding(vertical = Space.s))
+      if (button) LwButton("Keep longer", keepLonger, kind = ButtonKind.Text, busy = keeping, enabled = !working)
     }
     HorizontalDivider(color = c.line)
   }

@@ -67,15 +67,21 @@ import com.linkwell.app.ui.settings.YouScreen
 import com.linkwell.app.ui.share.SharePickerScreen
 import com.linkwell.app.ui.share.joinDraft
 import com.linkwell.app.ui.theme.Motion
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.withContext
 
 /** The moves a screen can make. Screens get only the ones they need, as lambdas. */
 private class Navigator(private val stack: NavBackStack<NavKey>) {
   /** Opens a screen; a double tap does not open it twice. */
-  fun open(key: NavKey) { if (stack.lastOrNull() != key) stack.add(key) }
-  /** Never empties the stack: the root's own back leaves the app. */
+  fun open(key: NavKey) { if (!same(stack.lastOrNull(), key)) stack.add(key) }
+  private fun same(a: NavKey?, b: NavKey) = a == b || (a is ChatKey && b is ChatKey && a.copy(visit = 0) == b.copy(visit = 0))
+  /** Android's own back. Never empties the stack: the root's own back leaves the app. */
   fun back() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
-  /** The present screen is finished; [key] takes its place, so back does not return to it. */
-  fun replace(key: NavKey) { if (stack.size > 1) stack.removeAt(stack.lastIndex); open(key) }
+  /** What a screen calls to leave itself. Says nothing about the screen under it, so the second half of a double tap goes nowhere. */
+  fun leave(from: NavKey): () -> Unit = { if (stack.lastOrNull() == from) back() }
+  /** The screen [from] is finished; [key] takes its place, so back does not return to it. */
+  fun replace(from: NavKey, key: NavKey) { if (stack.lastOrNull() == from) { back(); open(key) } }
   fun home() { while (stack.size > 1) stack.removeAt(stack.lastIndex) }
   /** A chat, straight above the home screen. */
   fun chat(chatId: String) {
@@ -145,39 +151,43 @@ private fun FromOutside(stack: NavBackStack<NavKey>, go: Navigator, signedIn: Bo
   LaunchedEffect(agentLink) { if (agentLink != null && AgentJoinKey !in stack) go.open(AgentJoinKey) }
   LaunchedEffect(chatCode) { if (chatCode != null && JoinChatKey !in stack) go.open(JoinChatKey) }
   if (!signedIn) return
-  val share by container.pendingShare.collectAsStateWithLifecycle()
-  val openChat by container.pendingOpenChat.collectAsStateWithLifecycle()
-  LaunchedEffect(share, openChat) {
-    val text = share
-    val chatId = openChat
-    if (text == null && chatId == null) return@LaunchedEffect
-    container.pendingShare.value = null
-    container.pendingOpenChat.value = null
-    if (chatId != null && container.store.chat(chatId) != null) {
-      if (text != null) container.db.chats().updatePrefs(chatId) { it.copy(draft = joinDraft(it.draft, text)) }
-      go.chat(chatId)
-    } else if (text != null) {
-      go.open(shareKey(text, forward = false))
+  // One after the other, and what waits is taken away only once it is done: clearing it first would lose it when this is cut off (the lock).
+  LaunchedEffect(Unit) {
+    combine(container.pendingShare, container.pendingOpenChat) { _, _ -> }.collect {
+      val text = container.pendingShare.value
+      val chatId = container.pendingOpenChat.value
+      if (text == null && chatId == null) return@collect
+      val known = chatId != null && container.store.chat(chatId) != null
+      withContext(NonCancellable) {
+        val short = text?.let(::shortened)
+        if (known && short != null) {
+          container.db.chats().updatePrefs(chatId) { it.copy(draft = joinDraft(it.draft, short)) }
+          if (short.length < text.length) ArrivalNote.leave(chatId, SHARED_CUT)
+        } else if (short != null) go.open(shareKey(short, forward = false, cut = short.length < text.length))
+        if (known) go.chat(chatId)
+        if (text != null) container.pendingShare.compareAndSet(text, null)
+        if (chatId != null) container.pendingOpenChat.compareAndSet(chatId, null)
+      }
     }
   }
 }
 
 private fun EntryProviderScope<NavKey>.signedOutEntries(go: Navigator) {
   entry<StartKey> { StartScreen(open = go::open) }
-  entry<SignUpKey> { SignUpScreen(open = go::open, back = go::back) }
-  entry<SignInKey> { SignInScreen(back = go::back) }
+  entry<SignUpKey> { k -> SignUpScreen(open = go::open, back = go.leave(k)) }
+  entry<SignInKey> { k -> SignInScreen(back = go.leave(k)) }
 }
 
 /** Signed in or out: the question about a scanned chat code. */
 private fun EntryProviderScope<NavKey>.connectEntries(go: Navigator) {
-  entry<JoinChatKey> {
+  entry<JoinChatKey> { k ->
     val container = LocalContext.current.app.container
     val link by container.pendingChatCode.collectAsStateWithLifecycle()
     // The code is forgotten when the person says no, or has joined; it stays while they set up an account.
     val code = latest(link)
-    if (code == null) Gone(go) else JoinChatScreen(
+    if (code == null) Gone(go, k) else JoinChatScreen(
       code, open = go::open,
-      back = { container.pendingChatCode.value = null; go.back() },
+      back = { container.pendingChatCode.value = null; go.leave(k)() },
       joined = { chatId -> container.pendingChatCode.value = null; go.chat(chatId) },
     )
   }
@@ -185,57 +195,57 @@ private fun EntryProviderScope<NavKey>.connectEntries(go: Navigator) {
 
 private fun EntryProviderScope<NavKey>.homeEntries(go: Navigator) {
   entry<ChatsKey> { ChatListScreen(open = go::open) }
-  entry<ArchivedKey> { ChatListScreen(open = go::open, archived = true, back = go::back) }
-  entry<NewGroupKey> { NewGroupScreen(back = go::back, created = { chatId -> go.replace(ChatCodeKey(chatId, justMade = true)) }) }
-  entry<MyCodeKey> { MyCodeScreen(back = go::back, joined = go::chat) }
-  entry<ChatCodeKey> { k -> ChatCodeScreen(k.chatId, back = { if (k.justMade) go.chat(k.chatId) else go.back() }, openChat = { go.chat(k.chatId) }) }
-  entry<PhoneCodeKey> { PhoneCodeScreen(back = go::back) }
+  entry<ArchivedKey> { k -> ChatListScreen(open = go::open, archived = true, back = go.leave(k)) }
+  entry<NewGroupKey> { k -> NewGroupScreen(back = go.leave(k), created = { chatId -> go.replace(k, ChatCodeKey(chatId, justMade = true)) }) }
+  entry<MyCodeKey> { k -> MyCodeScreen(back = go.leave(k), joined = go::chat) }
+  entry<ChatCodeKey> { k -> ChatCodeScreen(k.chatId, back = { if (k.justMade) go.chat(k.chatId) else go.leave(k)() }, openChat = { go.chat(k.chatId) }) }
+  entry<PhoneCodeKey> { k -> PhoneCodeScreen(back = go.leave(k)) }
   entry<ShareKey> { k ->
     val content = remember(k) { Handoff.get(k.ticket) as? ShareContent }
-    if (content == null) Gone(go) else SharePickerScreen(content, back = go::back, picked = go::chat)
+    if (content == null) Gone(go, k) else SharePickerScreen(content, back = go.leave(k), picked = go::chat)
   }
 }
 
 private fun EntryProviderScope<NavKey>.chatEntries(go: Navigator) {
-  entry<ChatKey> { k -> ChatScreen(k.chatId, k.focus, open = go::open, back = go::back) }
+  entry<ChatKey> { k -> ChatScreen(k.chatId, k.focus, open = go::open, back = go.leave(k)) }
   entry<SendPreviewKey> { k ->
     val content = remember(k) { Handoff.get(k.ticket) as? SendContent }
-    if (content == null) Gone(go) else SendPreviewScreen(k.chatId, content, back = go::back, sent = go::back)
+    if (content == null) Gone(go, k) else SendPreviewScreen(k.chatId, content, back = go.leave(k), sent = go.leave(k))
   }
-  entry<ChatInfoKey> { k -> ChatInfoScreen(k.chatId, open = go::open, back = go::back, closeChat = go::home) }
-  entry<ChatPrivacyKey> { k -> ChatPrivacyScreen(k.chatId, k.enterKey, open = go::open, back = go::back) }
-  entry<MediaKey> { k -> PhotoViewerScreen(k.chatId, k.localId, back = go::back) }
-  entry<MediaFilesKey> { k -> MediaFilesScreen(k.chatId, open = go::open, back = go::back) }
-  entry<StarredKey> { k -> StarredScreen(k.chatId, open = go::open, back = go::back) }
-  entry<WallpaperKey> { k -> WallpaperScreen(k.chatId, back = go::back) }
+  entry<ChatInfoKey> { k -> ChatInfoScreen(k.chatId, open = go::open, back = go.leave(k), closeChat = go::home) }
+  entry<ChatPrivacyKey> { k -> ChatPrivacyScreen(k.chatId, k.enterKey, open = go::open, back = go.leave(k)) }
+  entry<MediaKey> { k -> PhotoViewerScreen(k.chatId, k.localId, back = go.leave(k)) }
+  entry<MediaFilesKey> { k -> MediaFilesScreen(k.chatId, open = go::open, back = go.leave(k)) }
+  entry<StarredKey> { k -> StarredScreen(k.chatId, open = go::open, back = go.leave(k)) }
+  entry<WallpaperKey> { k -> WallpaperScreen(k.chatId, back = go.leave(k)) }
 }
 
 private fun EntryProviderScope<NavKey>.youEntries(go: Navigator) {
-  entry<YouKey> { YouScreen(open = go::open, back = go::back) }
-  entry<AddPhoneKey> { AddPhoneScreen(open = go::open, back = go::back) }
-  entry<PhonesKey> { PhonesScreen(open = go::open, back = go::back) }
-  entry<LookKey> { LookScreen(open = go::open, back = go::back) }
-  entry<PrivacyKey> { PrivacyScreen(back = go::back) }
-  entry<StorageKey> { StorageScreen(open = go::open, back = go::back) }
-  entry<AdvancedKey> { AdvancedScreen(open = go::open, back = go::back) }
-  entry<HelpKey> { k -> HelpScreen(k.topic, back = go::back) }
-  entry<UpdateKey> { UpdateScreen(back = go::back) }
+  entry<YouKey> { k -> YouScreen(open = go::open, back = go.leave(k)) }
+  entry<AddPhoneKey> { k -> AddPhoneScreen(open = go::open, back = go.leave(k)) }
+  entry<PhonesKey> { k -> PhonesScreen(open = go::open, back = go.leave(k)) }
+  entry<LookKey> { k -> LookScreen(open = go::open, back = go.leave(k)) }
+  entry<PrivacyKey> { k -> PrivacyScreen(back = go.leave(k)) }
+  entry<StorageKey> { k -> StorageScreen(open = go::open, back = go.leave(k)) }
+  entry<AdvancedKey> { k -> AdvancedScreen(open = go::open, back = go.leave(k)) }
+  entry<HelpKey> { k -> HelpScreen(k.topic, back = go.leave(k)) }
+  entry<UpdateKey> { k -> UpdateScreen(back = go.leave(k)) }
   // Signing out empties the session, which switches to the signed-out stack by itself.
-  entry<SignOutKey> { SignOutScreen(open = go::open, back = go::back) }
-  entry<ComputerSetupKey> { k -> ComputerSetupScreen(k.chatId, back = go::back, openChat = go::chat) }
+  entry<SignOutKey> { k -> SignOutScreen(open = go::open, back = go.leave(k)) }
+  entry<ComputerSetupKey> { k -> ComputerSetupScreen(k.chatId, back = go.leave(k), openChat = go::chat) }
 }
 
 /** AI chats: the same screens signed in and signed out. */
 private fun EntryProviderScope<NavKey>.agentEntries(go: Navigator) {
-  entry<AgentRoomsKey> { AgentRoomsScreen(open = go::open, back = go::back) }
-  entry<AgentRoomKey> { k -> AgentRoomScreen(k.key, back = go::back) }
-  entry<AgentJoinKey> {
+  entry<AgentRoomsKey> { k -> AgentRoomsScreen(open = go::open, back = go.leave(k)) }
+  entry<AgentRoomKey> { k -> AgentRoomScreen(k.key, back = go.leave(k)) }
+  entry<AgentJoinKey> { k ->
     val container = LocalContext.current.app.container
     val link by container.pendingAgentLink.collectAsStateWithLifecycle()
     val one = latest(link)
-    if (one == null) Gone(go) else AgentJoinScreen(
-      one, back = { container.pendingAgentLink.value = null; go.back() },
-      joined = { roomKey -> container.pendingAgentLink.value = null; go.replace(AgentRoomKey(roomKey)) },
+    if (one == null) Gone(go, k) else AgentJoinScreen(
+      one, back = { container.pendingAgentLink.value = null; go.leave(k)() },
+      joined = { roomKey -> container.pendingAgentLink.value = null; go.replace(k, AgentRoomKey(roomKey)) },
     )
   }
 }
@@ -250,7 +260,7 @@ private fun <T : Any> latest(link: T?): T? {
 
 /** The content of this screen was only in memory and Android ended the app since: step back instead of showing an empty page. */
 @Composable
-private fun Gone(go: Navigator) = LaunchedEffect(Unit) { go.back() }
+private fun Gone(go: Navigator, k: NavKey) = LaunchedEffect(Unit) { go.leave(k)() }
 
 /** A short slide with a fade; the reverse on the way back. Nothing moves with reduced motion. */
 @Composable

@@ -58,7 +58,7 @@ class MainActivity : ComponentActivity() {
     if (intent.action == Intent.ACTION_SEND && intent.type?.startsWith("text/") == true) {
       val text = listOfNotNull(intent.getStringExtra(Intent.EXTRA_SUBJECT), intent.getStringExtra(Intent.EXTRA_TEXT))
         .filter { it.isNotBlank() }.distinct().joinToString("\n")
-      if (text.isNotBlank()) c.pendingShare.value = text.take(4000)
+      if (text.isNotBlank()) c.pendingShare.value = text
     }
     if (chatId != null) c.pendingOpenChat.value = chatId
     // Agent room phone link (App Link https://<hub>/agent-connect/phone#lwl_..., or linkwell://agent-connect?...).

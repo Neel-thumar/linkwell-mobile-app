@@ -51,7 +51,7 @@ fun UpdateScreen(back: () -> Unit) {
   LifecycleResumeEffect(Unit) { canInstall = updates.canInstall(); onPauseOrDispose { } }
   fun say(text: String) { scope.launch { snackbar.showSnackbar(text) } }
   fun start(intent: () -> Intent) {
-    if (runCatching { context.startActivity(intent()) }.isFailure) say("Your phone couldn't open that page. You can also get the update from the release page.")
+    if (runCatching { context.startActivity(intent()) }.isFailure) say("Your phone couldn't open that page. You can also get the update on the web.")
   }
   UpdateContent(
     updates.currentVersion, state, canInstall, { sizeText(context, it) }, snackbar,
@@ -78,7 +78,9 @@ internal fun UpdateContent(
     Text(
       when (state) {
         is UpdateState.UpToDate -> "You have the newest version"
-        is UpdateState.Available, is UpdateState.Downloading, is UpdateState.Ready -> "A newer version is ready to get"
+        is UpdateState.Available -> "Version ${state.release.version} is available"
+        is UpdateState.Downloading -> "Version ${state.release.version} is available"
+        is UpdateState.Ready -> "Version ${state.release.version} is ready to install"
         UpdateState.Checking -> "Checking…"
         else -> "This is the version on your phone"
       },
@@ -113,7 +115,7 @@ private fun updateActions(
       LwButton("Check for updates", onCheck, wide, ButtonKind.Secondary, LwIcons.Refresh, busy = state == UpdateState.Checking, busyText = "Checking")
     is UpdateState.Available -> {
       LwButton("Download update", { onDownload(state.release) }, wide, icon = LwIcons.Download)
-      LwButton("Open the release page", { onPage(state.release) }, wide, ButtonKind.Text)
+      LwButton("See it on the web", { onPage(state.release) }, wide, ButtonKind.Text)
     }
     is UpdateState.Downloading -> {
       Text("Downloading, ${(state.progress * 100).toInt()}%", style = MaterialTheme.typography.labelLarge, color = LinkWellTheme.colors.ink)
@@ -124,7 +126,7 @@ private fun updateActions(
       else LwButton("Allow updates", onAllow, wide, icon = LwIcons.Shield)
     is UpdateState.Failed -> {
       LwButton("Try again", { state.release?.let(onDownload) ?: onCheck() }, wide, icon = LwIcons.Refresh)
-      state.release?.let { LwButton("Open the release page", { onPage(it) }, wide, ButtonKind.Text) }
+      state.release?.let { LwButton("See it on the web", { onPage(it) }, wide, ButtonKind.Text) }
     }
   }
 }

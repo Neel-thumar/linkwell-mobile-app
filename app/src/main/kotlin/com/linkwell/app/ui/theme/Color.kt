@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 
 // LinkWell palette: "marigold and leaf". Why: see _context/design-system.md.
 // Every colour the UI uses is a role in [LwColors]. Screens never write a hex value.
@@ -145,3 +146,6 @@ fun stableIndex(key: String, size: Int): Int = (key.hashCode() and 0x7fffffff) %
 object LinkWellTheme {
   val colors: LwColors @Composable @ReadOnlyComposable get() = LocalLwColors.current
 }
+
+/** The part of a voice message that was not heard yet, on a bubble: seen on the bubble, and well apart from the part that was. */
+fun LwColors.voiceTrack(mine: Boolean): Color = if (mine) lerp(this.mine, onMine, 0.52f) else lerp(theirs, onTheirs, 0.46f)

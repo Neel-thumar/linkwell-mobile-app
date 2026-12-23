@@ -36,8 +36,8 @@ private fun message(body: String?, mine: Boolean = false, state: SendState = Sen
   ChatMessage("x", "x", "c", 1, "d", "My computer", mine, body, Content.CONTROL, createdAt = Instant.now().toString(), state = state)
 
 @Composable
-private fun Card(c: Control, body: String? = null, mine: Boolean = false, state: SendState = SendState.SENT, answered: Set<String> = emptySet()) =
-  ControlRow(message(body, mine, state), c, answered, { _, _ -> }, { _, _ -> }, { _, _ -> }, {})
+private fun Card(c: Control, body: String? = null, mine: Boolean = false, state: SendState = SendState.SENT, answered: Set<String> = emptySet(), dangerous: Boolean = false) =
+  ControlRow(message(body, mine, state), c, answered, { _, _ -> }, { _, _ -> }, { _, _ -> }, dangerous) {}
 
 @Composable
 private fun Both(content: @Composable () -> Unit) = Row {
@@ -55,14 +55,14 @@ private fun Both(content: @Composable () -> Unit) = Row {
   Card(Control.Cmd("2", "wipe", null), "▶ wipe /tmp", mine = true, state = SendState.FAILED)
 }
 @Composable private fun Questions() {
-  Card(Control.Confirm("m1", null, null, "Delete 41 files in /tmp?", "Delete them", "Keep them", 60))
+  Card(Control.Confirm("m1", null, null, "Delete 41 files in /tmp?", "Delete them", "Keep them", 60), dangerous = true)
   Card(Control.Confirm("m2", null, null, "Restart now?", "Yes", "No", 60), answered = setOf("m2"))
   Card(Control.Menu("m3", "Music", listOf(Button("Play", "play", null), Button("Pause", "pause", null), Button("Next song", "next", null))))
   Card(Control.Form("m4", null, "Say something", "echo", listOf(arg("text", "Text", required = true), arg("voice", "Voice", "choice", choices = listOf("Calm", "Loud")), arg("twice", "Say it twice", "bool"))))
 }
 @Composable private fun Bar() {
-  CommandBar(hello, "", { _, _, _ -> }, {}, {})
-  CommandBar(hello, "/s", { _, _, _ -> }, {}, {})
+  CommandBar(hello, "", { _, _ -> }, {}, {})
+  CommandBar(hello, "/s", { _, _ -> }, {}, {})
   Column(Modifier.background(LinkWellTheme.colors.raised).padding(top = Space.l)) { SheetBody("What My computer can do") { CommandList(hello, {}, {}, {}) } }
 }
 

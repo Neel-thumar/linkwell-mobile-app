@@ -29,6 +29,7 @@ class AuthFormsTest {
     for (t in listOf("", "hello", "https://hub.example/signup", "https://hub.example/join#abc", "linkwell://join?v=1&t=abc")) assertNull(t, readSignUpLink(t, usual))
     assertTrue(signUpLinkProblem("linkwell://join?v=1&t=abc").contains("for a chat"))
     assertFalse(signUpLinkProblem("hello").contains("for a chat"))
+    assertTrue(signUpLinkProblem(" ").startsWith("Paste"))
   }
 
   @Test fun checksNameAndPasswordFirst() {
@@ -58,9 +59,9 @@ class AuthFormsTest {
 
   @Test fun passwordForTheKnownAccount() {
     val form = PasswordForm(me)
-    assertFalse(form.askName); assertFalse(form.ready)
+    assertFalse(form.askName); assertFalse(form.starting()); assertEquals(NO_PASSWORD, form.problem); assertNull(form.nameProblem)
     form.typePassword("x")
-    assertTrue(form.ready); assertNull(form.otherName)
+    assertTrue(form.starting()); assertNull(form.otherName)
     form.failed(HubException.Unauthorized("RAW"))
     // Refused: the stored name could be wrong too, so it can be changed now; what was typed stays.
     assertEquals(WRONG_PASSWORD, form.problem); assertTrue(form.askName); assertEquals("x", form.password); assertNull(form.otherName)
@@ -71,13 +72,24 @@ class AuthFormsTest {
   @Test fun phoneFromAWebLinkAsksForTheName() {
     val form = PasswordForm(me.copy(username = me.deviceName))
     form.typePassword("x")
-    assertTrue(form.askName); assertFalse(form.ready)
+    assertTrue(form.askName); assertFalse(form.starting()); assertEquals(NO_USERNAME, form.nameProblem)
     form.typeName("priya")
-    assertTrue(form.ready); assertEquals("priya", form.otherName)
+    assertNull(form.nameProblem); assertTrue(form.starting()); assertEquals("priya", form.otherName)
   }
 
   @Test fun anotherAccountIsToldWhoseChatsTheseAre() {
     assertTrue(passwordProblem(DifferentAccountException(), "priya").endsWith("belong to priya."))
     assertTrue(passwordProblem(DifferentAccountException(), null).contains("another one"))
+  }
+
+  @Test fun emptyFieldsAreMarkedOneByOne() {
+    val form = SignInForm()
+    assertFalse(form.complete()); assertEquals(NO_USERNAME, form.nameProblem); assertEquals(NO_PASSWORD, form.problem)
+    form.typeUsername("priya")
+    assertNull(form.nameProblem)
+    assertFalse(form.complete()); assertNull(form.nameProblem)
+    form.typePassword("x")
+    assertTrue(form.complete())
+    assertNotNull(checkSignUp("", "").username); assertNotNull(checkSignUp("", "").password)
   }
 }

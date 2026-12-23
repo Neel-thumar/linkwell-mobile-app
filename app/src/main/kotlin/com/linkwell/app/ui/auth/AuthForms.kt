@@ -48,16 +48,23 @@ internal class SignInForm : PairForm() {
   var advanced by mutableStateOf(false)
   var problem by mutableStateOf<String?>(null)
     private set
+  var nameProblem by mutableStateOf<String?>(null)
+    private set
   var serverProblem by mutableStateOf<String?>(null)
     private set
 
-  val ready: Boolean get() = username.isNotBlank() && password.isNotEmpty()
-  fun typeUsername(v: String) { username = v; problem = null }
+  /** Marks what is still empty. */
+  fun complete(): Boolean {
+    nameProblem = NO_USERNAME.takeIf { username.isBlank() }
+    problem = NO_PASSWORD.takeIf { password.isEmpty() }
+    return nameProblem == null && problem == null
+  }
+  fun typeUsername(v: String) { username = v; nameProblem = null; problem = null }
   fun typePassword(v: String) { password = v; problem = null }
   fun typeServer(v: String) { server = v.trim(); serverProblem = null }
 
   fun submit(container: AppContainer) {
-    if (busy || !ready) return
+    if (busy || !complete()) return
     problem = null; pairProblem = null; serverProblem = null
     if (!looksLikeServer(server)) { advanced = true; serverProblem = "This isn't a server address."; return }
     val ownServer = server.trimEnd('/') != BuildConfig.DEFAULT_HUB_URL.trimEnd('/')
@@ -94,8 +101,9 @@ internal fun readSignUpLink(text: String, defaultServer: String): SignUpLink? {
 }
 
 internal fun signUpLinkProblem(text: String): String =
-  if (QrLink.parse(text) != null) "This link is for a chat, not for a new account. Ask for a sign-up link."
-  else "This isn't a sign-up link. Ask the person who told you about LinkWell."
+  if (text.isBlank()) "Paste your sign-up link here first."
+  else if (QrLink.parse(text) != null) "This link is for a chat, not for a new account. Ask for a sign-up link."
+  else "This isn't a sign-up link. The person who runs LinkWell can send you one."
 
 /** What the hub accepts (hub: packages/application accounts.ts); it checks again, this only answers sooner. */
 private val USERNAME = Regex("^[a-z0-9][a-z0-9._-]{2,31}$")
@@ -107,7 +115,7 @@ internal const val PASSWORD_RULE = "Use 12 characters or more. A short sentence 
 internal data class SignUpProblems(val link: String? = null, val username: String? = null, val password: String? = null, val page: String? = null)
 
 internal fun checkSignUp(username: String, password: String) = SignUpProblems(
-  username = USERNAME_RULE.takeIf { !USERNAME.matches(username) },
+  username = if (username.isEmpty()) "Choose a username first." else USERNAME_RULE.takeIf { !USERNAME.matches(username) },
   password = PASSWORD_RULE.takeIf { password.codePointCount(0, password.length) < MIN_PASSWORD },
 )
 
@@ -140,7 +148,6 @@ internal class SignUpForm : WorkModel() {
   /** An earlier try broke off somewhere: the account may exist already, and the link be used up. */
   private var mayExist = false
 
-  val ready: Boolean get() = username.isNotBlank() && password.isNotEmpty()
   /** Named on the page when it is not the usual one: this is where the password goes. */
   val otherServer: String? get() = read?.server?.takeIf { it.trimEnd('/') != BuildConfig.DEFAULT_HUB_URL.trimEnd('/') }?.substringAfter("://")
 

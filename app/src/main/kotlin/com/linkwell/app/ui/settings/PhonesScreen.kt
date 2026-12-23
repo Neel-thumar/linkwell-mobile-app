@@ -1,5 +1,6 @@
 package com.linkwell.app.ui.settings
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -20,10 +21,14 @@ import com.linkwell.app.AddPhoneKey
 import com.linkwell.app.Session
 import com.linkwell.app.app
 import com.linkwell.app.ui.auth.rememberAccountGate
+import com.linkwell.app.ui.common.dayOf
 import com.linkwell.app.ui.common.friendlyError
 import com.linkwell.app.ui.common.rememberRunner
 import com.linkwell.app.ui.common.shortTime
 import com.linkwell.app.ui.components.*
+import com.linkwell.app.ui.components.ConfirmButtons
+import com.linkwell.app.ui.components.DialogText
+import com.linkwell.app.ui.components.LwDialog
 import com.linkwell.app.ui.theme.*
 import com.linkwell.core.hub.HubException
 import kotlinx.coroutines.CancellationException
@@ -66,7 +71,7 @@ fun PhonesScreen(open: (NavKey) -> Unit, back: () -> Unit) {
   )
   asking?.let { phone ->
     val known = (state as? PhonesState.Ready)?.signInsKnown == true
-    ConfirmDialog("Sign out ${phone.name}?", signOutText(phone, known), "Sign out", { asking = null }) {
+    LwDialog("Sign out ${phone.name}?", { asking = null }, buttons = { ConfirmButtons("Sign out", true, null, {}, { asking = null }, onConfirm = {
       runner.run(
         onDone = { reload++; scope.launch { snackbar.showSnackbar("${phone.name} is signed out") } }, tag = phone,
         onError = { e ->
@@ -77,8 +82,17 @@ fun PhonesScreen(open: (NavKey) -> Unit, back: () -> Unit) {
           e is HalfSignedOut
         },
       ) { signOutPhone(session, phone) }
-    }
+    }) }) { SignOutBody(signOutWords(phone, known)) }
   }
+}
+
+/** Two lines, and the rest behind "More". */
+@Composable
+internal fun SignOutBody(words: SignOutWords, startsOpen: Boolean = false) {
+  var more by remember { mutableStateOf(startsOpen) }
+  DialogText(words.short)
+  if (more) Box(Modifier.padding(top = Space.m)) { DialogText(words.more) }
+  else LwButton("More", { more = true }, Modifier.padding(horizontal = Space.m), ButtonKind.Text)
 }
 
 private suspend fun loadPhones(session: Session): PhonesState.Ready {
@@ -145,4 +159,4 @@ private fun phoneDetail(p: MyPhone): String = when {
   p.kind == PhoneKind.Computer -> "Computer"
   p.lastUsed != null -> "Last used " + shortTime(p.lastUsed)
   else -> "Phone"
-}
+} + p.added?.let { " · added " + dayOf(it) }.orEmpty()

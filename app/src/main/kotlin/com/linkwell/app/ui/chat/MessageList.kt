@@ -45,6 +45,7 @@ import com.linkwell.core.chat.Content
 import com.linkwell.core.chat.Peers
 import com.linkwell.core.chat.SendState
 import com.linkwell.core.chat.call
+import com.linkwell.core.control.Control
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
@@ -58,6 +59,8 @@ data class ListLook(
   val group: Boolean = false, val canReply: Boolean = false, val readUpTo: Long = 0, val textScale: Float = 1f,
   val starred: Set<String> = emptySet(), val reactions: Map<String, Reactions> = emptyMap(), val highlight: String? = null, val flash: String? = null,
   val busy: Map<String, String> = emptyMap(), val older: Older = Older.Idle,
+  /** Commands of mine that the computer calls dangerous. */
+  val dangerous: Set<String> = emptySet(),
   /** The other person's name, to tell once when the first message will be seen. Null in groups and with computers. */
   val otherName: String? = null,
 )
@@ -113,7 +116,7 @@ private fun Message(item: ChatItem.Msg, rows: Rows, look: ListLook, events: Mess
   when (m.content) {
     Content.SYSTEM -> ChatNote(m.body.orEmpty(), modifier, icon = remember(m.raw) { m.call }?.let { if (it.video) LwIcons.Videocam else LwIcons.Call })
     Content.CONTROL -> item.control?.let { control ->
-      Box(modifier) { ControlRow(m, control, rows.answered, events.command, events.confirm, events.form) { events.tap(m) } }
+      Box(modifier) { ControlRow(m, control, rows.answered, events.command, events.confirm, events.form, dangerous = (control as? Control.Confirm)?.re in look.dangerous) { events.tap(m) } }
     }
     else -> {
       val read = m.mine && m.cursor.let { it != null && it <= look.readUpTo }

@@ -29,6 +29,8 @@ class ThemeContrastTest {
     text("onTheirs", c.onTheirs, c.theirs); text("onTheirsSoft", c.onTheirsSoft, c.theirs)
     text("onTheirsSoft inset", c.onTheirsSoft, c.theirsInset); text("accent on theirs", c.accent, c.theirs)
     text("accent on theirsInset", c.accent, c.theirsInset); text("danger on theirs", c.danger, c.theirs)
+    edge("voice track on mine", c.voiceTrack(true), c.mine); edge("voice track on theirs", c.voiceTrack(false), c.theirs)
+    add(Triple("heard apart from unheard, mine", c.onMine to c.voiceTrack(true), 2f)); add(Triple("heard apart from unheard, theirs", c.onTheirs to c.voiceTrack(false), 2f))
     text("onDangerSoft", c.onDangerSoft, c.dangerSoft)
     text("onInverse", c.onInverse, c.inverse); text("inverseAccent", c.inverseAccent, c.inverse)
     c.people.forEachIndexed { i, p ->

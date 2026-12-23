@@ -124,7 +124,11 @@ enum class ConnectionState(val text: String?) {
   Connecting("Connecting…"),
   WakingUp("LinkWell is waking up. This can take a minute."),
   CannotConnect("Can't connect right now. Trying again…"),
-  NoInternet("No internet. You can still read your chats."),
+  NoInternet("No internet. You can still read and write. Keep LinkWell open to send."),
+  /** Back after a longer time: said at once, so an old list is not taken for the newest state. */
+  Checking("Checking for new messages…"),
+  /** For a moment after [Checking]. */
+  UpToDate("Up to date"),
 }
 
 /** One quiet line under the search field. Pushes the list down gently, never covers it. */
@@ -142,6 +146,7 @@ fun ConnectionLine(state: ConnectionState, onTryNow: () -> Unit, modifier: Modif
       when (last) {
         ConnectionState.NoInternet -> Icon(LwIcons.WifiOff, null, Modifier.size(Sizes.iconSmall), tint = c.inkSoft)
         ConnectionState.CannotConnect -> Icon(LwIcons.CloudOff, null, Modifier.size(Sizes.iconSmall), tint = c.inkSoft)
+        ConnectionState.UpToDate -> Icon(LwIcons.CheckCircle, null, Modifier.size(Sizes.iconSmall), tint = c.accent)
         else -> Spinner(18.dp, c.inkSoft)
       }
       Text(last.text.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = c.inkSoft, modifier = Modifier.weight(1f).padding(vertical = Space.s))

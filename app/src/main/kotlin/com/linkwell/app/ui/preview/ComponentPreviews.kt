@@ -75,7 +75,7 @@ internal fun Both(content: @Composable ColumnScope.() -> Unit) = Row {
 @Composable private fun Feedback() = Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
   ConnectionState.entries.forEach { ConnectionLine(it, {}) }
   Notice("It can't alert you yet when a message arrives.", title = "Open LinkWell to get messages", icon = LwIcons.AlertsOff, onClose = {})
-  Notice("The server can read AI chats.", kind = NoticeKind.Danger, icon = LwIcons.LockOpen, action = "Keep longer")
+  Notice("Not private: LinkWell can read AI chats.", kind = NoticeKind.Danger, icon = LwIcons.LockOpen, action = "Keep longer")
   NumberedSteps(listOf(Step("Open LinkWell on your new phone."), Step("Tap “I already use LinkWell”.", "Then tap “Scan from my other phone”."), Step("Point it at the code on this phone.")), done = 1, modifier = Modifier.padding(vertical = Space.m))
   SkeletonRows(2)
 }

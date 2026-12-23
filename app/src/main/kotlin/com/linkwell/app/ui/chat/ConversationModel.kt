@@ -1,5 +1,6 @@
 package com.linkwell.app.ui.chat
 
+import android.os.SystemClock
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -106,7 +107,7 @@ internal fun reactionsOf(all: List<ReactionEntity>, me: String, pending: Map<Str
 data class Jump(val key: String, val top: Boolean = false, val flash: Boolean = true)
 
 enum class Older { Idle, Loading, Failed }
-enum class Recording { Off, Running, /** Stopped by leaving the chat or a call; can still be sent. */ Held }
+enum class Recording { Off, Running, /** Stopped by letting go of the mic, leaving the chat or a call; can still be sent. */ Held }
 
 /**
  * Everything behind one open chat that must outlive rotation and a visit to another screen: the window of messages, where reading
@@ -227,7 +228,9 @@ internal class ConversationModel(app: LinkWellApp, val session: Session, val cha
 
   private suspend fun learnAbout() {
     canLeave = runCatching { container.chatExit(chatId) }.getOrNull() == ChatExit.LEAVE
-    if (dao.chat(chatId)?.direct != false) return
+    val stored = dao.chat(chatId)?.toModel()
+    if (stored?.direct != false) return
+    if (computerHere == null && helloNow() == null) runCatching { withContext(Dispatchers.IO) { session.flows.computerOf(stored) } }.onSuccess { computerHere = it != null }
     runCatching { withContext(Dispatchers.IO) { session.hub.members(chatId) } }.onSuccess { l ->
       val me = session.identity.username
       members = l.map { it.username }.let { names -> names.filter { it != me } + if (me in names) listOf("You") else emptyList() }
@@ -361,6 +364,7 @@ internal class ConversationModel(app: LinkWellApp, val session: Session, val cha
     }
   }
 
+  /** Not for commands to a computer: [sendControlAgain]. */
   fun retry(m: ChatMessage) { work({ it is HubException.Network }) { session.engine.retry(m.localId) } }
 
   // ---- messages ----
@@ -431,7 +435,13 @@ internal class ConversationModel(app: LinkWellApp, val session: Session, val cha
   private var heldMs by mutableLongStateOf(0)
   val recordedMs: Long get() = if (recording == Recording.Held) heldMs else recorder.elapsedMs
 
+  /** The finger is still on the mic: letting go stops the recording. */
+  var holding by mutableStateOf(false)
+    private set
+  private var pressedAt = 0L
+
   fun startRecording() {
+    if (recording != Recording.Off) return
     VoicePlayer.stop()
     try {
       recorder.start()
@@ -439,6 +449,22 @@ internal class ConversationModel(app: LinkWellApp, val session: Session, val cha
     } catch (e: Exception) {
       say("The microphone isn't available right now. Another app may be using it.")
     }
+  }
+
+  /** A finger went down on the mic. Recording starts at once, so nothing is lost of what a person says who holds it as in other apps. */
+  fun pressMic() {
+    startRecording()
+    if (recording == Recording.Running) { holding = true; pressedAt = SystemClock.elapsedRealtime() }
+  }
+
+  /** The finger is up: after a short tap the recording goes on, after a longer press it stops and waits to be sent. */
+  fun letGoOfMic() {
+    if (!holding) return
+    holding = false
+    // Already sent, deleted or stopped by a call.
+    if (recording != Recording.Running || !wasHeld(SystemClock.elapsedRealtime() - pressedAt)) return
+    holdRecording()
+    if (recording == Recording.Off) say(TOO_SHORT)
   }
 
   /** Android turns the microphone off for an app that is not on screen: keep what was said. */
@@ -449,13 +475,13 @@ internal class ConversationModel(app: LinkWellApp, val session: Session, val cha
     recording = if (recorded == null) Recording.Off else Recording.Held
   }
 
-  fun dropRecording() { recorder.cancel(); recorded?.drop(); recorded = null; recording = Recording.Off }
+  fun dropRecording() { holding = false; recorder.cancel(); recorded?.drop(); recorded = null; recording = Recording.Off }
 
   fun sendRecording() {
     val r = recorded ?: recorder.finish()
     recorded = null
     recording = Recording.Off
-    if (r == null) { say("Too short. Tap the mic, speak, then tap send."); return }
+    if (r == null) { say(TOO_SHORT); return }
     val reply = draft.reply?.serverId
     draft.reply = null
     wroteSince = true
@@ -466,6 +492,25 @@ internal class ConversationModel(app: LinkWellApp, val session: Session, val cha
 
   /** Commands are never kept for later: one that runs an hour afterwards could surprise. */
   fun sendControl(kind: String, d: JsonObject) { wroteSince = true; work { session.engine.sendControl(chatId, kind, d) } }
+
+  /** A failed command, tap or form once more, as a new one. For a command the phone's lock was asked before, as the first time. */
+  fun sendControlAgain(m: ChatMessage) { wroteSince = true; work { session.engine.sendControlAgain(m.localId) } }
+
+  /** What waits for the phone's lock. Here and not in the screen, which Android may rebuild while its PIN page is open. */
+  private var afterLock: (() -> Unit)? = null
+  fun waitForLock(action: () -> Unit) { afterLock = action }
+  fun lockAnswered(yes: Boolean) {
+    val action = afterLock ?: return
+    afterLock = null
+    if (yes) action() else say("Not sent: the lock was not confirmed.")
+  }
+
+  /** My computer is in this chat, even if it has not said yet what it can do. */
+  private var computerHere: Boolean? = null
+  /** The computer's list of actions, read now if need be. */
+  suspend fun helloNow(): Control.Hello? = hello.value ?: (ControlCodec.parseRaw(dao.latestHello(chatId).first()) as? Control.Hello)
+  /** A command typed now would go out as plain text, past the lock. */
+  suspend fun tooEarlyForCommands(): Boolean = computerHere == true && helloNow() == null
 
   // ---- unlocking ----
 
@@ -513,6 +558,11 @@ internal class ConversationModel(app: LinkWellApp, val session: Session, val cha
     private const val BIG = 500
   }
 }
+
+private const val TOO_SHORT = "Too short. Hold the mic while you speak, or tap it and tap send when you're done."
+
+/** Long enough on the mic to mean "record while I hold". */
+internal fun wasHeld(ms: Long): Boolean = ms >= 400
 
 internal fun unlockError(e: Throwable): String = when (e) {
   is DifferentAccountException -> "That phone uses another account."

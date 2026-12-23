@@ -65,6 +65,8 @@ fun ControlRow(
   onCmd: (String, JsonObject?) -> Unit,
   onTap: (Control.Confirm, String) -> Unit,
   onSubmit: (Control.Form, JsonObject) -> Unit,
+  /** What the computer asks about is dangerous. */
+  dangerous: Boolean = false,
   onRetry: () -> Unit,
 ) {
   val c = LinkWellTheme.colors
@@ -77,7 +79,7 @@ fun ControlRow(
       ) {
         when (control) {
           is Control.Reply -> ReplyCard(control, onCmd)
-          is Control.Confirm -> ConfirmCard(control, m, control.id in answered, onTap)
+          is Control.Confirm -> ConfirmCard(control, m, control.id in answered, dangerous, onTap)
           is Control.Menu -> MenuCard(control, onCmd)
           is Control.Form -> FormCard(control, control.id in answered, onSubmit)
           is Control.Job -> JobCard(control, onCmd)
@@ -148,7 +150,7 @@ private fun ReplyCard(r: Control.Reply, onCmd: (String, JsonObject?) -> Unit) {
 }
 
 @Composable
-private fun ConfirmCard(card: Control.Confirm, m: ChatMessage, answeredAlready: Boolean, onTap: (Control.Confirm, String) -> Unit) {
+private fun ConfirmCard(card: Control.Confirm, m: ChatMessage, answeredAlready: Boolean, dangerous: Boolean, onTap: (Control.Confirm, String) -> Unit) {
   val sentAt = remember(m.createdAt) { runCatching { Instant.parse(m.createdAt).toEpochMilli() }.getOrDefault(System.currentTimeMillis()) }
   var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
   var tapped by remember { mutableStateOf(false) }
@@ -160,9 +162,9 @@ private fun ConfirmCard(card: Control.Confirm, m: ChatMessage, answeredAlready: 
     done -> CardNote("Answered")
     expired -> CardNote("Too late to answer. Send the action again.")
     else -> {
-      // Both quiet: neither answer is suggested.
+      // Neither answer is suggested; a dangerous one looks like it.
       ButtonStack {
-        LwButton(card.yes, { tapped = true; onTap(card, "yes") }, Modifier.fillMaxWidth(), ButtonKind.Secondary)
+        LwButton(card.yes, { tapped = true; onTap(card, "yes") }, Modifier.fillMaxWidth(), if (dangerous) ButtonKind.Danger else ButtonKind.Secondary)
         LwButton(card.no, { tapped = true; onTap(card, "no") }, Modifier.fillMaxWidth(), ButtonKind.Secondary)
       }
       CardNote("Answer within ${((sentAt + card.ttlSeconds * 1000L - now) / 1000).coerceAtLeast(0)} s")

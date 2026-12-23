@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.tooling.preview.Preview
@@ -26,12 +27,14 @@ private val fromWeb = me.copy(username = me.deviceName)
 @Preview(widthDp = 360, heightDp = 760, fontScale = 2f) @Composable fun StartBig() = LinkWellTheme(false, true) { Start() }
 @Preview(widthDp = 360, heightDp = 760) @Composable fun StartOpening() = LinkWellTheme(false, true) { Start(pairing = true) }
 
-@Composable private fun SignIn(fill: SignInForm.() -> Unit = {}) = SignInContent(SignInForm().apply(fill), null, {}, {}, {})
+private fun signIn(fill: SignInForm.() -> Unit) = SignInForm().apply(fill)
+private fun signUp(fill: SignUpForm.() -> Unit) = SignUpForm().apply(fill)
+@Composable private fun SignIn(fill: SignInForm.() -> Unit = {}) = SignInContent(remember { signIn(fill) }, null, {}, {}, {})
 @Preview(widthDp = 360, heightDp = 860) @Composable fun SignInLight() = LinkWellTheme(false, true) { SignIn() }
 @Preview(widthDp = 360, heightDp = 860) @Composable fun SignInDark() = LinkWellTheme(true, true) { SignIn { typeUsername("priya"); typePassword("secret"); advanced = true } }
-@Preview(widthDp = 360, heightDp = 1700, fontScale = 2f) @Composable fun SignInBig() = LinkWellTheme(false, true) { SignIn { typeUsername("priya"); typePassword("secret") } }
+@Preview(widthDp = 360, heightDp = 1700, fontScale = 2f) @Composable fun SignInBig() = LinkWellTheme(false, true) { SignIn { complete() } }
 
-@Composable private fun SignUp(fill: SignUpForm.() -> Unit = {}) = SignUpContent(SignUpForm().apply(fill), null, {}, {}, {}, {})
+@Composable private fun SignUp(fill: SignUpForm.() -> Unit = {}) = SignUpContent(remember { signUp(fill) }, null, {}, {}, {}, {})
 private fun SignUpForm.second() { typeLink("https://example.org/signup#hubi_x"); next() }
 @Preview(widthDp = 360, heightDp = 700) @Composable fun SignUpLinkLight() = LinkWellTheme(false, true) { SignUp() }
 @Preview(widthDp = 360, heightDp = 700) @Composable fun SignUpLinkWrong() = LinkWellTheme(true, true) { SignUp { typeLink("hello there"); next() } }

@@ -38,8 +38,12 @@ import java.util.concurrent.ConcurrentHashMap
 @Serializable data class ShareKey(override val ticket: String) : NavKey, HasTicket
 
 // ---- A chat ----
-/** [focus]: local id of a message to scroll to and flash (from search or starred). */
-@Serializable data class ChatKey(val chatId: String, val focus: String? = null) : NavKey
+/**
+ * [focus]: local id of a message to scroll to and flash (from search or starred). [visit] makes each such visit a screen of its own:
+ * two equal keys would share one view model, and the second one would not jump. Make it with [messageKey].
+ */
+@Serializable data class ChatKey(val chatId: String, val focus: String? = null, val visit: Long = 0) : NavKey
+fun messageKey(chatId: String, localId: String) = ChatKey(chatId, localId, System.nanoTime())
 /** Picked photos or a file before sending; the ticket leads to a [SendContent]. */
 @Serializable data class SendPreviewKey(val chatId: String, override val ticket: String) : NavKey, HasTicket
 @Serializable data class ChatInfoKey(val chatId: String) : NavKey
@@ -63,7 +67,7 @@ import java.util.concurrent.ConcurrentHashMap
 @Serializable data object StorageKey : NavKey
 @Serializable data object AdvancedKey : NavKey
 @Serializable data class HelpKey(val topic: HelpTopic? = null) : NavKey
-@Serializable enum class HelpTopic { Alerts, Codes, LostPhone, Privacy, Calls }
+@Serializable enum class HelpTopic { Alerts, Codes, Ticks, LostPhone, Privacy, Calls }
 /** About LinkWell and updates. */
 @Serializable data object UpdateKey : NavKey
 @Serializable data object SignOutKey : NavKey
@@ -74,8 +78,7 @@ import java.util.concurrent.ConcurrentHashMap
 @Serializable data class AgentRoomKey(val key: String) : NavKey
 /** The question after opening an AI chat's phone link (it waits in AppContainer.pendingAgentLink). */
 @Serializable data object AgentJoinKey : NavKey
-/** "Connect a computer": name, then the numbered steps with the one-time code. */
-/** "Connect a computer". [chatId]: set up the computer of this chat again, instead of a new one. */
+/** "Connect a computer": name, then the numbered steps with the one-time code. [chatId]: set up the computer of this chat again, instead of a new one. */
 @Serializable data class ComputerSetupKey(val chatId: String? = null) : NavKey
 
 // ---- Handing content over without writing it down ----
@@ -94,9 +97,14 @@ object Handoff {
   fun keepOnly(tickets: Set<String>) { items.keys.retainAll(tickets) }
 }
 
-/** Text on its way to a chat. [forward]: from inside LinkWell; the picker then ends with "Another app". */
-class ShareContent(val text: String, val forward: Boolean)
-fun shareKey(text: String, forward: Boolean): ShareKey = ShareKey(Handoff.put(ShareContent(text, forward)))
+/** Text on its way to a chat. [forward]: from inside LinkWell; the picker then ends with "Another app". [cut]: it was longer. */
+class ShareContent(val text: String, val forward: Boolean, val cut: Boolean = false)
+fun shareKey(text: String, forward: Boolean, cut: Boolean = false): ShareKey = ShareKey(Handoff.put(ShareContent(text, forward, cut)))
+
+private const val MAX_SHARED = 4000
+const val SHARED_CUT = "The text was too long. Only its first $MAX_SHARED characters are here."
+/** The part of a text from another app that LinkWell takes. Never ends in half an emoji. */
+fun shortened(text: String): String = if (text.length <= MAX_SHARED) text else text.take(MAX_SHARED).let { if (it.last().isHighSurrogate()) it.dropLast(1) else it }
 
 /** What was picked in a chat, before the Send tap. [caption]: the draft so far. [replyTo]: server id of the message being answered. */
 class SendContent(val uris: List<android.net.Uri>, val photos: Boolean, val caption: String = "", val replyTo: String? = null)

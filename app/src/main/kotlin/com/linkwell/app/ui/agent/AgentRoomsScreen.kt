@@ -56,6 +56,7 @@ import kotlinx.coroutines.withContext
 @Composable
 fun AgentRoomsScreen(open: (NavKey) -> Unit, back: () -> Unit) {
   val container = LocalContext.current.app.container
+  val session by container.session.collectAsStateWithLifecycle()
   // Null until read, so an existing list never flashes "No AI chats yet".
   val rows by remember { container.db.agents().roomRows() }.collectAsStateWithLifecycle(null)
   val snackbar = remember { SnackbarHostState() }
@@ -78,7 +79,7 @@ fun AgentRoomsScreen(open: (NavKey) -> Unit, back: () -> Unit) {
   )
 
   if (starting) LwSheet(onDismiss = { starting = false }, title = "Start an AI chat") {
-    StartForm(runner.busy, startProblem, container.session.value?.identity?.username.orEmpty()) { topic, name ->
+    StartForm(runner.busy, startProblem, session?.identity?.username.orEmpty()) { topic, name ->
       startProblem = null
       val made = arrayOfNulls<String>(1)
       runner.run(
@@ -100,7 +101,6 @@ fun AgentRoomsScreen(open: (NavKey) -> Unit, back: () -> Unit) {
 }
 
 internal fun removeAiChat(container: AppContainer, key: String) {
-  AiDrafts.texts.remove(key)
   if (container.freshAgentInvite?.first == key) container.freshAgentInvite = null
   AppScope.launch { container.agents.forget(key) }
 }

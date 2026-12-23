@@ -8,6 +8,8 @@ import com.linkwell.app.data.db.ChatRow
 import com.linkwell.app.data.db.ended
 import com.linkwell.app.data.db.searchText
 import com.linkwell.app.sync.Connection
+import com.linkwell.app.ui.settings.PhoneKind
+import com.linkwell.app.ui.settings.myPhones
 import com.linkwell.core.chat.Content
 import com.linkwell.core.chat.Peers
 import java.time.Instant
@@ -116,7 +118,16 @@ class HomeModel(context: Context) : ViewModel() {
     all.filter { !it.gone && !it.archived && !it.readOnly && !(it.direct && it.hubTitle == me) }.take(4)
   }.distinctUntilChanged { a, b -> a.map { it.id to it.title } == b.map { it.id to it.title } }.flowOn(Dispatchers.Default)
 
-  /** Messages on this phone that contain [query], newest first. */
+  private var onlyPhone: Boolean? = null
+  /** No other phone has this account. False when that is not known: a phone added by code has a sister, and offline nobody can say. */
+  suspend fun isMyOnlyPhone(): Boolean = onlyPhone ?: withContext(Dispatchers.IO) {
+    val session = container.session.value ?: return@withContext false
+    if (!session.identity.canManage) return@withContext false
+    val devices = runCatching { session.flows.devices() }.getOrNull() ?: return@withContext false
+    myPhones(devices, emptyList(), session.identity.deviceId).none { !it.current && it.kind == PhoneKind.Phone }.also { onlyPhone = it }
+  }
+
+  /** Messages on this phone that contain [query] in their text, caption or file name, newest first. */
   suspend fun search(query: String): List<HitLine> = withContext(Dispatchers.Default) {
     val chats = state.value.all.orEmpty().associateBy { it.id }
     dao.searchText(query).map { hitLine(it, chats[it.chatId], query) }

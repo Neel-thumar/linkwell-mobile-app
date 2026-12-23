@@ -22,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,6 +36,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.linkwell.app.app
 import com.linkwell.app.data.db.updatePrefs
 import com.linkwell.app.ui.common.ImageTools
+import com.linkwell.app.ui.common.openOr
 import com.linkwell.app.ui.common.rememberRunner
 import com.linkwell.app.ui.components.Bubble
 import com.linkwell.app.ui.components.BubbleMeta
@@ -51,6 +53,7 @@ import com.linkwell.app.ui.theme.Sizes
 import com.linkwell.app.ui.theme.Space
 import java.io.File
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 
 /** Pick a chat background: a plain colour or a picture from the gallery, seen at once behind two sample bubbles. [chatId] null = the default for every chat that has none of its own. */
 @Composable
@@ -63,6 +66,7 @@ fun WallpaperScreen(chatId: String?, back: () -> Unit) {
   val own = if (chatId == null) default else prefs?.wallpaper
   val snackbar = remember { SnackbarHostState() }
   val runner = rememberRunner(snackbar)
+  val scope = rememberCoroutineScope()
 
   suspend fun set(spec: String?) {
     val before = if (chatId == null) container.prefs.defaultWallpaper.value else dao.prefs(chatId)?.wallpaper
@@ -84,7 +88,7 @@ fun WallpaperScreen(chatId: String?, back: () -> Unit) {
 
   WallpaperContent(
     current = own ?: default ?: Wallpapers.DEFAULT, oneChat = chatId != null, followsDefault = own == null, busy = runner.isBusy("photo"), snackbar = snackbar, back = back,
-    onPhoto = { pick.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }, onPick = { spec -> runner.run { set(spec) } },
+    onPhoto = { pick.openOr(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) { words -> scope.launch { snackbar.showSnackbar(words) } } }, onPick = { spec -> runner.run { set(spec) } },
   )
 }
 

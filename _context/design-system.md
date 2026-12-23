@@ -30,7 +30,7 @@ Typeface: Atkinson Hyperlegible Next and Mono (OFL, licence in `res/raw/atkinson
 |---|---|
 | A page | `LwScreen` (bar, insets, snackbar, bottom button; `scroll = false` + `listPadding()` for lazy lists), `PageIntro` for a page that asks one thing |
 | Bars | `LwTopBar`, `HomeTopBar`, `ChatTopBar`, `FindBar` |
-| Buttons | `LwButton`: at most one Primary per screen; Danger only deletes. `busy` while working. Several: `ButtonStack`, never side by side. `FloatingAction`, `LwIconButton` (needs a label), `FilterToggle` |
+| Buttons | `LwButton`: at most one Primary per screen; Danger only deletes. `busy` while working. Several: `ButtonStack`, never side by side. `FloatingAction`, `LwLink` for a way few people need, `LwIconButton` (needs a label), `FilterToggle` |
 | Input | `LwField` (`help`, `error` under it), `SearchField` |
 | Rows | `ChatListRow`; `LwRow` for other lists; `SettingSection` with `SettingItem`, `SettingSwitch`; `ChoiceRow` |
 | People | `PeerAvatar` (loads the photo), `Avatar(kind =)`, `CountBadge`. Colour key: the device id if known, else the name |
@@ -39,7 +39,7 @@ Typeface: Atkinson Hyperlegible Next and Mono (OFL, licence in `res/raw/atkinson
 | Telling | `EmptyState`, `Notice`, `ConnectionLine(sync state .line)`, `SlowNote(busy)`, `WorkingPane`, `SkeletonRows`, `NumberedSteps`, `offerUndo` |
 | Codes | `CodeFrame { QrCode(..) }`: always white |
 | Chat | `Bubble` + `BubbleText(above = quote or name) { BubbleMeta }`, `BubbleNote`, `BubbleQuote`, `ReactionStrip`, `ReactionPicker`, `DayDivider`, `UnreadDivider`, `ChatNote`, `JumpToLatest`; `ComposerArea` with `ComposerButton`, `ComposerField`, `ComposerContext`; `ComposerPanel` instead of a composer; `RecordingBar(running =)`; `MarkdownText(ink, soft, inset)` for laid-out text in a bubble |
-| Media | `MediaFrame`, `FileTile`, `VoiceBar` with a `Transfer` state and `onCancel` while sending; `Removable` in the send preview |
+| Media | `MediaFrame`, `FileTile`, `VoiceBar(meta = time and ticks)` with a `Transfer` state and `onCancel` while sending; `Removable` in the send preview |
 | Calls | `CallHeader`, `CallControls`, `CallButton`, colours `CallColors` in both themes |
 
 [ComponentPreviews](../app/src/main/kotlin/com/linkwell/app/ui/preview/ComponentPreviews.kt) shows all of them; every screen has its own `*Previews.kt`.
@@ -49,6 +49,7 @@ Typeface: Atkinson Hyperlegible Next and Mono (OFL, licence in `res/raw/atkinson
 - Every colour from `LwColors`, every icon from `LwIcons` ([fetch_icons.py](../tools/fetch_icons.py), Material Symbols Rounded). No inline hex, no material-icons-extended.
 - Colour never carries meaning alone: read is a double tick, danger has words, online is also a word.
 - Text wraps before it is cut; only names and previews may end in "…". At 150% text and more (`isLargeText`) times move under the text.
+- A button is not disabled because a field is empty: it marks the field (`error`). Send in a composer is the exception.
 - No Material dynamic colour: the app looks the same on every phone.
 - Things that touch (runs of bubbles) have tight corners; things that stand alone have full ones.
 
@@ -66,6 +67,8 @@ Typeface: Atkinson Hyperlegible Next and Mono (OFL, licence in `res/raw/atkinson
 - 2026-12-23 Secondary buttons have their own colour `control` (replaces 2026-12-23 filled with `sunken`), because on the chat background and on dark incoming bubbles `sunken` could not be seen.
 - 2026-12-23 Marigold and leaf, colour belongs to people, flat paper (replaces 2026-12-18 Iris violet gradient, glow and gradient avatars), because the gradient covered interface and people alike and looked like many other apps.
 - 2026-12-23 Atkinson Hyperlegible Next (replaces 2026-12-18 Inter), for readability and distinct key characters.
+- 2026-12-23 The slashed zero stays: Atkinson Hyperlegible Next has no plain one (no `zero` feature), and codes in Mono need the difference.
+- 2026-12-23 The unheard part of a voice message is `voiceTrack` (3:1 on the bubble), not the inset colour, which could not be seen.
 - 2026-12-23 Composer: attach left, camera inside the field, mic on the right which becomes send (replaces 2026-12-20 mic inside, camera outside), so the button under the thumb always sends something.
 
 ## Related

@@ -42,7 +42,7 @@ fun NewGroupScreen(back: () -> Unit, created: (chatId: String) -> Unit) {
   LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 
   fun create() {
-    if (name.isBlank() || runner.busy) return
+    if (runner.busy) return
     error = null
     var id = ""
     runner.run(onDone = { if (here[0]) created(id) }, onError = { error = groupError(it); true }) {
@@ -52,7 +52,7 @@ fun NewGroupScreen(back: () -> Unit, created: (chatId: String) -> Unit) {
       runCatching { s.engine.refreshChats() }
     }
   }
-  NewGroupContent(name, { name = it; error = null }, error, runner.busy, snackbar, back, focus) { withAccount { create() } }
+  NewGroupContent(name, { name = it; error = null }, error, runner.busy, snackbar, back, focus) { if (name.isBlank()) error = "Give your group a name first." else withAccount { create() } }
 }
 
 /** The hub answers 400 when I used the name before, also for a deleted group. */
@@ -67,7 +67,7 @@ internal fun NewGroupContent(
   name: String, onName: (String) -> Unit, error: String?, busy: Boolean, snackbar: SnackbarHostState?, back: () -> Unit, focus: FocusRequester? = null, create: () -> Unit,
 ) = LwScreen(title = "", back = back, snackbar = snackbar, bottom = {
   SlowNote(busy)
-  LwButton("Create group", create, Modifier.fillMaxWidth(), enabled = name.isNotBlank(), busy = busy)
+  LwButton("Create group", create, Modifier.fillMaxWidth(), busy = busy)
 }) {
   PageIntro("Name your group", "Next you get one code. Everyone who scans it can join.")
   LwField(

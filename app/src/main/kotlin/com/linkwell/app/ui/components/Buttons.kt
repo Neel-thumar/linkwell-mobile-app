@@ -3,6 +3,7 @@ package com.linkwell.app.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,15 +22,20 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.linkwell.app.ui.theme.Corners
@@ -37,6 +43,8 @@ import com.linkwell.app.ui.theme.Elevation
 import com.linkwell.app.ui.theme.LinkWellTheme
 import com.linkwell.app.ui.theme.Sizes
 import com.linkwell.app.ui.theme.Space
+import kotlin.math.ceil
+import kotlin.math.floor
 
 enum class ButtonKind {
   /** Marigold: the one next step of a screen. At most one per screen, never for deleting. */
@@ -91,10 +99,30 @@ fun LwButton(
       horizontalArrangement = Arrangement.spacedBy(Space.s, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,
     ) {
       if (busy) Spinner(Sizes.iconSmall, ink) else icon?.let { Icon(it, null, Modifier.size(Sizes.iconSmall)) }
-      Text(if (busy && busyText != null) busyText else text, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center, modifier = Modifier.weight(1f, fill = false))
+      SnugText(if (busy && busyText != null) busyText else text, MaterialTheme.typography.labelLarge, Modifier.weight(1f, fill = false))
     }
   }
 }
+
+/** Centred text, only as wide as its longest line: a wrapped text claims all the width it may have, and an icon beside it ends up at the edge. */
+@Composable
+private fun SnugText(text: String, style: TextStyle, modifier: Modifier) {
+  // Written while the text is measured and read right after, in the same pass.
+  val lines = remember { arrayOfNulls<TextLayoutResult>(1) }
+  Layout({ Text(text, style = style, textAlign = TextAlign.Center, onTextLayout = { lines[0] = it }) }, modifier) { parts, limits ->
+    val body = parts[0].measure(limits.copy(minWidth = 0, minHeight = 0))
+    val wrapped = lines[0]?.takeIf { it.lineCount > 1 }
+    val left = wrapped?.let { l -> floor((0 until l.lineCount).minOf(l::getLineLeft)).toInt() } ?: 0
+    val right = wrapped?.let { l -> ceil((0 until l.lineCount).maxOf(l::getLineRight)).toInt() } ?: body.width
+    layout((right - left).coerceIn(limits.minWidth, limits.maxWidth), body.height) { body.place(-left, 0) }
+  }
+}
+
+/** A small way to something few people need ("Type a chat key"): quieter than a text button, still easy to hit. */
+@Composable
+fun LwLink(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) = Box(
+  modifier.clip(Corners.control).clickable(role = Role.Button, onClick = onClick).heightIn(min = Space.target).padding(horizontal = Space.s), contentAlignment = Alignment.Center,
+) { Text(text, style = MaterialTheme.typography.bodyMedium.copy(textDecoration = TextDecoration.Underline), color = LinkWellTheme.colors.inkSoft, textAlign = TextAlign.Center) }
 
 /** Buttons under each other, full width, most important first. Use this instead of placing two side by side. */
 @Composable

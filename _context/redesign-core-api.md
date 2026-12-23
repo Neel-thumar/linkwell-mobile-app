@@ -2,7 +2,7 @@
 > Context note. Follows the Context Notes Protocol: read `AGENTS.md` in the project root before editing this file or the code it describes.
 
 Summary: What the redesigned screens call for the [core] items of the [redesign spec](./redesign-behaviour.md). Signatures are the contract; semantics say what the UI may rely on.
-Status: all of it is built and covered by JVM tests where it is logic; none of it was tried on a phone or against a running hub. Sections 13-16 are newer than the screens: the screens do not call them yet.
+Status: all of it is built and covered by JVM tests where it is logic; none of it was tried on a phone or against a running hub. Sections 18-19, the AI chat drafts in 17 and `DeviceDto.createdAt` are newer than the screens.
 Verified: 2026-12-23
 
 `container` = `context.app.container`, `sync` = `context.app.sync`, `engine` = `container.session.value!!.engine`, `flows` = `...session.value!!.flows`.
@@ -107,7 +107,10 @@ They do not count as unread.
 - One zip with a text file per chat. Use `CreateDocument("application/zip")` and `allChatsFileName()`. Does not close `out`. Say that the copy is not protected. Photos and files are named, not included; chat keys are never included.
 
 ## 11. Chat code before sign-in
-`container.pendingChatCode: MutableStateFlow<QrLink.Join?>`: memory only. Never put it in a navigation key or saved state.
+`container.pendingChatCode: MutableStateFlow<QrLink.Join?>`: read and set it as before; the container keeps it.
+- Survives the end of the app: every change is saved encrypted by itself, and the value is back before `container.session` can first be read. It goes when it is set to null, 7 days after it was scanned, and on sign-out.
+- So set it to null as soon as the code is used or declined, or the question comes back at every start. Just leaving the app is neither.
+- Still a secret: never in a navigation key, saved state, log, clipboard or share.
 `suspend fun AppContainer.previewChatCode(link: QrLink.Join): InvitePreview`: works signed out. `NotFound` = used or expired.
 After sign-in, if the flow holds a link, ask and call `joinChat`, then set it to null. `signOut()` clears it.
 
@@ -145,10 +148,25 @@ After sign-in, if the flow holds a link, ask and call `joinChat`, then set it to
 
 ## 17. AI chats
 `suspend fun AgentRooms.recover(key: String)`: marks messages whose sending was cut off by a kill as FAILED; `sync` does it too. Do not write `agent_messages` from a screen: a copy read a moment ago can overwrite a message that was just sent.
+`container.agentDrafts: AgentDrafts`: the unsent text of each AI chat, by room key; survives the end of the app. Replaces `AiDrafts.texts`.
+- `agentDrafts[key]: String` ("" when none; Compose sees changes), `agentDrafts[key] = text` (blank removes it). Any thread.
+- Cleared by itself with the chat (`agents.forget`) and on sign-out; text given back for a chat that is gone is ignored.
+
+## 18. Search
+`suspend fun ChatDao.searchText(query): List<SearchHit>` (home, newest 100) and `suspend fun ChatDao.searchInChat(chatId, query): List<String>` (local ids, newest 500): both cover text, captions and file names, never hidden, deleted or system rows. Signatures are unchanged.
+- `SearchHit` has two new fields, `mime: String?` and `fileName: String?`, and from them `hit.kind: HitKind` (`TEXT, PHOTO, VIDEO, AUDIO, FILE`) and `hit.media: String?`: "Photo", "Video", "Voice message" or the file name; null for text. `body` is the text or caption and is "" for a file without a caption, so a row needs `media`.
+- `dao.starred` fills them too: no extra `attachmentsOf` query is needed there.
+- Names the app makes up (`IMG_20261223_101500.jpg`, `Voice message.m4a`) are not searched: nobody sees them.
+
+## 19. A command that was not sent
+`suspend fun ChatEngine.sendControlAgain(localId: String): ChatMessage?`: for a FAILED row with `content == CONTROL`. Do the phone-lock check first, the same one as for the first send.
+- Looks first whether the command arrived after all: then the row becomes SENT and nothing is sent again. Else the failed row is replaced by a new one at the end of the chat, with a new local id, a fresh command id and the time of now.
+- Returns the row that counts now; null when there is nothing to send again (a second tap). Throws like `sendControl`: without a connection the failed row stays as it was, and if the new try fails, the new row is the FAILED one.
+- `engine.retry` refuses control rows with `IllegalArgumentException` ("Send the command again instead").
 
 ## Lost phone
 The hub already has what is needed, for the account session: `GET /api/v1/devices` and `POST /api/v1/devices/:id/disable` (read in the hub source, not tried against a running hub).
-- `suspend fun AccountFlows.devices(): List<DeviceDto>` (`status` is `active` or `disabled`) and `suspend fun AccountFlows.disableDevice(deviceId)`: that phone's token stops working at once; its owner can turn it on again by signing in there with the password.
+- `suspend fun AccountFlows.devices(): List<DeviceDto>` (`status` is `active` or `disabled`; `createdAt: String?` is when it was added, ISO time, null from an old hub) and `suspend fun AccountFlows.disableDevice(deviceId)`: that phone's token stops working at once; its owner can turn it on again by signing in there with the password.
 - This does **not** end that phone's account session. For a lost phone do both: `disableDevice` and `revokeAppSession`. The hub does not link the two, so the UI can only match them by name (both use the phone's name).
 - Hub wish: link a session to its device so one request signs a phone out fully. Not needed to ship.
 - Computers are devices too: the list includes scripts.

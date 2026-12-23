@@ -49,6 +49,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.linkwell.app.app
+import com.linkwell.app.ui.chat.suggestDraft
+import com.linkwell.app.ui.common.AppScope
 import com.linkwell.app.ui.common.clock
 import com.linkwell.app.ui.components.ButtonKind
 import com.linkwell.app.ui.components.ButtonStack
@@ -68,6 +70,7 @@ import com.linkwell.core.calls.CallEnd
 import com.linkwell.core.calls.CallState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import org.webrtc.EglBase
 import org.webrtc.RendererCommon
 import org.webrtc.SurfaceViewRenderer
@@ -214,7 +217,11 @@ fun CallOverlay() {
       message = {
         close()
         // The call usually started in that chat: it is still underneath.
-        if (chatId != null && container.openChatId.value != chatId) container.pendingOpenChat.value = chatId
+        if (chatId != null) AppScope.launch {
+          // The other person never learns of the call by itself.
+          runCatching { suggestDraft(container, session, chatId, TRIED_TO_CALL) }
+          if (container.openChatId.value != chatId) container.pendingOpenChat.value = chatId
+        }
       },
       close = ::close,
     ),
@@ -327,6 +334,8 @@ private fun runningTime(sinceMs: Long): String {
   LaunchedEffect(sinceMs) { while (true) { now = System.currentTimeMillis(); delay(1_000) } }
   return clock(now - sinceMs)
 }
+
+internal const val TRIED_TO_CALL = "I tried to call you"
 
 /** Calls that reached nobody, so writing is the next best thing. */
 internal fun nobodyThere(why: CallEnd, iCalled: Boolean) = iCalled && (why == CallEnd.OFFLINE || why == CallEnd.MISSED)

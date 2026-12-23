@@ -130,15 +130,19 @@ internal fun ComputerAgainContent(busy: Boolean, error: String?, snackbar: Snack
 }
 
 @Composable
-internal fun ComputerNameContent(name: String, onName: (String) -> Unit, busy: Boolean, error: String?, snackbar: SnackbarHostState? = null, onNext: () -> Unit, back: () -> Unit) = LwScreen(
-  title = "Connect a computer", back = back, snackbar = snackbar,
-  bottom = { SlowNote(busy); LwButton("Continue", onNext, Modifier.fillMaxWidth(), enabled = name.isNotBlank(), busy = busy) },
-) {
-  PageIntro("Control your computer from a chat", "You need a script on the computer that works with LinkWell. It gets its own private chat.")
-  LwField(
-    name, onName, "Name of the computer", Modifier.padding(horizontal = Space.gutter, vertical = Space.m), help = "The chat gets this name.", error = error, enabled = !busy,
-    maxLength = 60, onDone = { if (name.isNotBlank() && !busy) onNext() },
-  )
+internal fun ComputerNameContent(name: String, onName: (String) -> Unit, busy: Boolean, error: String?, snackbar: SnackbarHostState? = null, onNext: () -> Unit, back: () -> Unit) {
+  var asked by remember { mutableStateOf(false) }
+  fun next() { asked = true; if (name.isNotBlank() && !busy) onNext() }
+  LwScreen(
+    title = "Connect a computer", back = back, snackbar = snackbar,
+    bottom = { SlowNote(busy); LwButton("Continue", ::next, Modifier.fillMaxWidth(), busy = busy) },
+  ) {
+    PageIntro("Control your computer from a chat", "You need a script on the computer that works with LinkWell. It gets its own private chat.")
+    LwField(
+      name, onName, "Name of the computer", Modifier.padding(horizontal = Space.gutter, vertical = Space.m), help = "The chat gets this name.",
+      error = error ?: "Type a name first.".takeIf { asked && name.isBlank() }, enabled = !busy, maxLength = 60, onDone = ::next,
+    )
+  }
 }
 
 @Composable

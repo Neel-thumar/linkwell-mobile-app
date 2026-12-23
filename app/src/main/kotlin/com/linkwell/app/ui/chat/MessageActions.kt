@@ -1,6 +1,8 @@
 package com.linkwell.app.ui.chat
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -50,16 +52,19 @@ internal fun messageCan(m: ChatMessage, a: Attachment?, canWrite: Boolean, proto
 }
 
 @Composable
-internal fun MessageActionsSheet(words: String, can: MessageCan, myReaction: String?, onDismiss: () -> Unit, onReact: (String) -> Unit, onAction: (MessageAction) -> Unit) =
-  LwSheet(onDismiss) { MessageActionRows(words, can, myReaction, onReact, onAction) }
+internal fun MessageActionsSheet(words: String, state: String?, can: MessageCan, myReaction: String?, onDismiss: () -> Unit, onReact: (String) -> Unit, onAction: (MessageAction) -> Unit) =
+  LwSheet(onDismiss) { MessageActionRows(words, state, can, myReaction, onReact, onAction) }
 
 @Composable
-internal fun MessageActionRows(words: String, can: MessageCan, myReaction: String?, onReact: (String) -> Unit, onAction: (MessageAction) -> Unit) = Column {
+internal fun MessageActionRows(words: String, state: String?, can: MessageCan, myReaction: String?, onReact: (String) -> Unit, onAction: (MessageAction) -> Unit) = Column {
   // Which message this is about.
   Text(
     words, style = MaterialTheme.typography.bodyMedium, color = LinkWellTheme.colors.inkSoft, maxLines = 2, overflow = TextOverflow.Ellipsis,
-    modifier = Modifier.padding(horizontal = Space.gutter).padding(bottom = Space.m),
+    modifier = Modifier.padding(horizontal = Space.gutter),
   )
+  // What the ticks mean, in a word.
+  state?.let { Text(it, style = MaterialTheme.typography.titleSmall, color = LinkWellTheme.colors.ink, modifier = Modifier.padding(horizontal = Space.gutter).padding(top = Space.xs)) }
+  Spacer(Modifier.height(Space.m))
   if (can.react) ReactionPicker(QUICK_REACTIONS, myReaction, onReact, Modifier.padding(bottom = Space.s))
   can.actions.forEach { a ->
     if (a == MessageAction.Delete) HorizontalDivider(Modifier.padding(vertical = Space.xs), color = LinkWellTheme.colors.line)

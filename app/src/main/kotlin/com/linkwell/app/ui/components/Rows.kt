@@ -94,7 +94,7 @@ fun LwRow(
 
 /** What a chat's last line says about my own message. */
 enum class MessageStatus(val words: String) {
-  Sending("Sending"), WaitingToSend("Will send when connected"), Sent("Sent"), Read("Read"), Failed("Not sent"),
+  Sending("Sending"), WaitingToSend("Not sent yet"), Sent("Sent"), Read("Read"), Failed("Not sent"),
 }
 
 @Composable

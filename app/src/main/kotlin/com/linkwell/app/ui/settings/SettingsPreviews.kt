@@ -42,7 +42,7 @@ private fun Phones(content: @Composable () -> Unit) = Row {
 
 private val phones = PhonesState.Ready(
   listOf(
-    MyPhone("a", "Samsung SM-A546B", PhoneKind.Phone, current = true), MyPhone("b", "OPPO CPH2495", PhoneKind.Phone, sessionIds = listOf("s"), lastUsed = "2026-12-12T10:00:00Z"),
+    MyPhone("a", "Samsung SM-A546B", PhoneKind.Phone, current = true, added = "2026-10-21T10:00:00Z"), MyPhone("b", "OPPO CPH2495", PhoneKind.Phone, sessionIds = listOf("s"), lastUsed = "2026-12-12T10:00:00Z", added = "2026-11-03T10:00:00Z"),
     MyPhone("c", "Added phone", PhoneKind.Phone), MyPhone("d", "My computer", PhoneKind.Computer),
   ),
   true,
@@ -57,7 +57,7 @@ private val phones = PhonesState.Ready(
 @Preview(device = PHONE) @Composable fun PhonesDialog() = Phones {
   Surface(color = LinkWellTheme.colors.line) {
     val p = phones.phones[1]
-    Box(Modifier.padding(Space.m)) { DialogBody("Sign out ${p.name}?", { ConfirmButtons("Sign out", true, null, {}, {}, {}) }) { DialogText(signOutText(p.copy(sameName = true), true)) } }
+    Box(Modifier.padding(Space.m)) { DialogBody("Sign out ${p.name}?", { ConfirmButtons("Sign out", true, null, {}, {}, {}) }) { SignOutBody(signOutWords(p.copy(sameName = true), true)) } }
   }
 }
 

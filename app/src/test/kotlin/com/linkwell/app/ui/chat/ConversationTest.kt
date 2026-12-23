@@ -65,7 +65,7 @@ class ConversationTest {
   @Test fun `states and the line under a bubble`() {
     val waiting = msg("1", true, SendState.SENDING).copy(queued = true)
     assertEquals(MessageStatus.WaitingToSend, statusOf(waiting, false))
-    assertEquals("Will send when connected" to false, noteOf(waiting, null, null))
+    assertEquals(NOT_SENT_YET to false, noteOf(waiting, null, null))
     val failed = msg("1", true, SendState.FAILED)
     assertEquals(MessageStatus.Failed, statusOf(failed, false))
     assertEquals("Not sent. Tap to try again" to true, noteOf(failed, null, null))
@@ -102,7 +102,7 @@ class ConversationTest {
 
   @Test fun `top bar says the most important thing`() {
     fun line(c: Chat, key: Boolean? = true, waiting: Boolean = false, peers: List<Peer> = emptyList()) = chatHead(c, null, key, waiting, false, peers, null)
-    assertEquals("Private", line(chat).subtitle)
+    assertNull(line(chat).subtitle)
     assertEquals("Online", line(chat, peers = listOf(peer(true))).subtitle)
     assertEquals("Locked on this phone", line(chat, key = false, peers = listOf(peer(true))).subtitle)
     assertEquals("You're no longer in this chat", line(chat.copy(gone = true), key = false).subtitle)
@@ -125,4 +125,12 @@ class ConversationTest {
     assertEquals("That phone uses another account.", unlockError(DifferentAccountException()))
     assertFalse(unlockError(IllegalStateException("secret detail")).contains("secret"))
   }
+
+  @Test fun `ticks can be read as a word`() {
+    assertEquals("Sent", stateWords(msg("1", true), false)); assertEquals("Read", stateWords(msg("1", true), true))
+    assertEquals(NOT_SENT_YET, stateWords(msg("1", true, SendState.SENDING).copy(queued = true), false))
+    assertNull(stateWords(msg("1"), true))
+  }
+
+  @Test fun `a tap on the mic is not a hold`() { assertFalse(wasHeld(150)); assertTrue(wasHeld(400)) }
 }

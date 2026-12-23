@@ -29,6 +29,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.linkwell.app.HelpTopic
+import com.linkwell.app.ui.common.TAP_YOU
 import com.linkwell.app.ui.components.*
 import com.linkwell.app.ui.theme.*
 
@@ -40,19 +41,25 @@ private fun help(topic: HelpTopic): Pair<String, List<String>> = when (topic) {
     "Calls ring only while LinkWell is open, too.",
   )
   HelpTopic.Codes -> "How do I start a chat?" to listOf(
-    "Sit next to your friend. On the Chats page tap New chat. One of you taps “Show my code”, the other “Scan a code”.",
+    "Sit next to your friend. One of you taps “Show my code”, the other “Scan a code”. If you don't see these, tap “New chat” first.",
+    "Is your friend new? They need a sign-up link first. The person who runs LinkWell makes it. The code you scan is something else.",
     "There is no search for people: only someone who scans your code can chat with you.",
     "A code opens the chat, so don't send a picture of it to anyone. A code for one friend works once. A group's code works for everyone who scans it, until it runs out.",
   )
+  HelpTopic.Ticks -> "What do the ticks mean?" to listOf(
+    "A clock: your message is still on this phone. Keep LinkWell open to send it.",
+    "One tick: sent. Two ticks: read. In some other apps two ticks only mean that a message arrived; here they mean that it was read.",
+    "To see it in words, press and hold your message.",
+  )
   HelpTopic.LostPhone -> "I lost my phone. What now?" to listOf(
-    "On another phone with your account, open You, then My phones, and sign the lost phone out. It then stops getting and sending messages.",
+    "On another phone with your account, $TAP_YOU, then My phones, and sign the lost phone out. It then stops getting and sending messages.",
     "Chats already on the lost phone stay on it. LinkWell can't delete them from far away. The phone's own lock protects them.",
     "No other phone? Install LinkWell on a new one and sign in with your username and password. Then sign the lost phone out. Your chats stay locked on the new phone until someone in them shows you the chat's code.",
   )
   HelpTopic.Privacy -> "Who can read my messages?" to listOf(
     "In private chats, only the people in the chat. Messages, photos and files are locked on your phone and opened on theirs. This is called end-to-end encryption.",
     "LinkWell can still see who is in a chat with you and when you send something.",
-    "The server can read AI chats, and chats marked “Not private”.",
+    "LinkWell can read AI chats, and chats marked “Not private”.",
   )
   HelpTopic.Calls -> "Why doesn't a call work?" to listOf(
     "Both of you need LinkWell open on the screen. Send a message first and agree on a time.",
@@ -61,7 +68,7 @@ private fun help(topic: HelpTopic): Pair<String, List<String>> = when (topic) {
   )
 }
 
-/** Five short answers; [topic] starts open and in view. */
+/** Six short answers; [topic] starts open and in view. */
 @Composable
 fun HelpScreen(topic: HelpTopic?, back: () -> Unit) = LwScreen(title = "Help", back = back) {
   HelpTopic.entries.forEach { t -> Question(t, startsOpen = t == topic) }

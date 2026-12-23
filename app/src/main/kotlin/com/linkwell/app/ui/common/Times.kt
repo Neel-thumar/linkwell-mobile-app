@@ -27,6 +27,13 @@ fun shortTime(iso: String?): String {
   return z.format(dateFormat(when { days == 0L -> "HH:mm"; days in -6..6 -> "EEE"; z.year == today.year || days in 0..180 -> "d MMM"; else -> "d MMM yyyy" }))
 }
 
+/** "today", "yesterday", "12 Dec", "12 Dec 2025": a day inside a sentence. Empty when [iso] is no time. */
+fun dayOf(iso: String, now: Instant = Instant.now()): String {
+  val z = local(iso) ?: return ""
+  val today = now.atZone(z.zone).toLocalDate()
+  return when (ChronoUnit.DAYS.between(z.toLocalDate(), today)) { 0L -> "today"; 1L -> "yesterday"; else -> z.format(dateFormat(if (z.year == today.year) "d MMM" else "d MMM yyyy")) }
+}
+
 /** "14:05". */
 fun clockTime(iso: String): String = local(iso)?.format(dateFormat("HH:mm")).orEmpty()
 

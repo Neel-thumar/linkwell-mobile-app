@@ -12,7 +12,7 @@ Verified: 2026-12-20 (spec only)
 - Trust: the script accepts commands only from allow-listed sender device ids (hub `senderDeviceId`). The phone accepts control kinds only from the chat's script device.
 
 ## Phone to script
-- `cmd` d: `{id, cmd, args?, ts(ms), v}`. Script rejects `ts` older than 5 min (status `denied`, text "stale") and ignores a repeated `id` (re-sends the first reply).
+- `cmd` d: `{id, cmd, args?, ts(ms), v}`. Script rejects `ts` older than 5 min (status `denied`, text "stale") and ignores a repeated `id` (re-sends the first reply). So a failed command is sent again as a new one with a fresh `id` and `ts`: `ChatEngine.sendControlAgain` ([ChatEngine](../core/src/main/kotlin/com/linkwell/core/chat/ChatEngine.kt)).
 - `tap` d: `{id, ref, value}`: answer to a `confirm` (`value` "yes"|"no") or menu button.
 - `form` d: `{id, ref, values{}}`: values typed JSON (string, number, bool); script coerces or replies `status:error`.
 - `auth` is not a message: biometric happens on the phone before sending a `cmd` whose caps entry has `danger` or `needsAuth`.

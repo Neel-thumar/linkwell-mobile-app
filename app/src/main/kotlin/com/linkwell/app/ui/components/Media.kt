@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,6 +36,7 @@ import com.linkwell.app.ui.theme.Corners
 import com.linkwell.app.ui.theme.LinkWellTheme
 import com.linkwell.app.ui.theme.Sizes
 import com.linkwell.app.ui.theme.Space
+import com.linkwell.app.ui.theme.voiceTrack
 
 /** Where a photo, voice message or file is on its way. */
 sealed interface Transfer {
@@ -91,10 +93,10 @@ private fun ProgressDisc(progress: Float?, onCancel: (() -> Unit)?) = Box(
 }
 
 /** Colours inside a bubble. */
-private data class Inset(val fill: Color, val ink: Color, val soft: Color)
+private data class Inset(val fill: Color, val ink: Color, val soft: Color, val track: Color)
 
 @Composable
-private fun inset(mine: Boolean): Inset = LinkWellTheme.colors.let { if (mine) Inset(it.mineInset, it.onMine, it.onMineSoft) else Inset(it.theirsInset, it.onTheirs, it.onTheirsSoft) }
+private fun inset(mine: Boolean): Inset = LinkWellTheme.colors.let { if (mine) Inset(it.mineInset, it.onMine, it.onMineSoft, it.voiceTrack(true)) else Inset(it.theirsInset, it.onTheirs, it.onTheirsSoft, it.voiceTrack(false)) }
 
 /** The round button at the start of a file or voice message: what a tap does, or how far it is. */
 @Composable
@@ -119,16 +121,21 @@ private fun TransferButton(transfer: Transfer, ready: Painter, readyLabel: Strin
 
 /**
  * A voice message in a bubble. [progress] 0..1 of what was heard; [time] is the length, or the position while playing.
+ * [meta]: when it was sent and its ticks, beside the length.
  * My own can be heard while it is sent, so [onCancel] then has a button of its own at the end.
  */
 @Composable
-fun VoiceBar(mine: Boolean, transfer: Transfer, playing: Boolean, progress: Float, time: String, onTap: () -> Unit, modifier: Modifier = Modifier, onCancel: (() -> Unit)? = null) {
+fun VoiceBar(mine: Boolean, transfer: Transfer, playing: Boolean, progress: Float, time: String, onTap: () -> Unit, modifier: Modifier = Modifier, onCancel: (() -> Unit)? = null, meta: (@Composable () -> Unit)? = null) {
   val tone = inset(mine)
   Row(modifier.widthIn(min = 200.dp, max = 260.dp).padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.m)) {
     TransferButton(transfer, if (playing) LwIcons.Pause else LwIcons.Play, if (playing) "Pause voice message" else "Play voice message", tone, onTap, onCancel)
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-      LinearProgressIndicator({ progress.coerceIn(0f, 1f) }, Modifier.fillMaxWidth().height(6.dp).clip(Corners.round), color = tone.ink, trackColor = tone.fill, drawStopIndicator = {})
-      Text(if (transfer == Transfer.Expired) "No longer available" else time, style = MaterialTheme.typography.labelMedium, color = tone.soft)
+      LinearProgressIndicator({ progress.coerceIn(0f, 1f) }, Modifier.fillMaxWidth().height(6.dp).clip(Corners.round), color = tone.ink, trackColor = tone.track, drawStopIndicator = {})
+      // Wraps when both do not fit beside each other: large text, or while it plays.
+      FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
+        Text(if (transfer == Transfer.Expired) "No longer available" else time, style = MaterialTheme.typography.labelMedium, color = tone.soft)
+        meta?.invoke()
+      }
     }
     if (transfer == Transfer.Ready && onCancel != null) LwIconButton(LwIcons.Close, "Stop sending", onCancel, tint = tone.soft)
   }

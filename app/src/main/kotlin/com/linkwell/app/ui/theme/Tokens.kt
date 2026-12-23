@@ -53,7 +53,7 @@ object Sizes {
   val button = 52.dp
   val bubbleMax = 300.dp
   /** Room a floating button needs under the last list row. */
-  val fabClearance = 96.dp
+  val fabClearance = 104.dp
 }
 
 /** Corners. Controls 14, bubbles 18, sheets and dialogs 26. Round is for people, counts and the send button only. */

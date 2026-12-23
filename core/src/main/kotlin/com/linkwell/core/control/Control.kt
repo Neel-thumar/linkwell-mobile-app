@@ -2,6 +2,7 @@ package com.linkwell.core.control
 
 import com.linkwell.core.hub.HubJson
 import com.linkwell.core.protocol.Envelope
+import java.util.UUID
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -139,6 +140,15 @@ object ControlCodec {
   }
 
   fun formData(id: String, ref: String, values: JsonObject): JsonObject = buildJsonObject { put("id", id); put("ref", ref); put("values", values) }
+
+  /**
+   * [d] of a sent message as a new one: the script answers a repeated `id` with its first reply and refuses
+   * a `cmd` whose `ts` is older than five minutes.
+   */
+  fun again(kind: String, d: JsonObject, nowMs: Long): JsonObject = JsonObject(
+    d + ("id" to JsonPrimitive(kind.take(1) + UUID.randomUUID().toString().take(8))) +
+      (if (kind == ControlKind.CMD) mapOf("ts" to JsonPrimitive(nowMs)) else emptyMap()),
+  )
 
   /**
    * Turns typed text into typed args for [cap]: positional words fill the args in order, the last

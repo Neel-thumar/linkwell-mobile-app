@@ -98,11 +98,19 @@ internal fun statusOf(m: ChatMessage, read: Boolean): MessageStatus? = when {
   else -> MessageStatus.Sent
 }
 
+internal const val NOT_SENT_YET = "Not sent yet. Keep LinkWell open to send it."
+
+/** The ticks in words, for my own message. */
+internal fun stateWords(m: ChatMessage, read: Boolean): String? = when (val s = statusOf(m, read)) {
+  MessageStatus.WaitingToSend -> NOT_SENT_YET
+  else -> s?.words
+}
+
 /** The line under a bubble, and whether it is a failure. */
 internal fun noteOf(m: ChatMessage, busy: String?, hint: String?): Pair<String, Boolean>? = when {
   busy != null -> busy to false
   m.mine && m.state == SendState.FAILED -> "Not sent. Tap to try again" to true
-  m.mine && m.queued -> "Will send when connected" to false
+  m.mine && m.queued -> NOT_SENT_YET to false
   hint != null -> hint to false
   else -> null
 }
@@ -179,12 +187,12 @@ private fun ColumnScope.FileBody(m: ChatMessage, a: Attachment, sending: Sending
   val wide = Modifier.width(if (a.isImage) photoWidth(a) else 264.dp)
   when {
     a.isImage -> PhotoContent(a, if (m.mine) "Your photo" else "Photo from ${m.senderName}", sending, onTap)
-    a.isAudio -> Box(wide.padding(start = 6.dp, end = 9.dp, top = 4.dp)) { VoiceContent(a, m.mine, sending, onTap) }
+    a.isAudio -> Box(wide.padding(start = 6.dp, end = 9.dp, top = 4.dp)) { VoiceContent(a, m.mine, sending, meta.takeIf { m.body.isNullOrBlank() }, onTap) }
     else -> Box(wide) { FileContent(a, m.mine, sending, onTap) }
   }
   val caption = m.body?.takeIf { it.isNotBlank() }
   if (caption != null) Box(wide.then(beside).padding(top = 6.dp, bottom = 3.dp)) { BubbleText(linked(caption, highlight, m.mine), m.mine, Modifier.fillMaxWidth(), meta = meta) }
-  else Box(Modifier.align(Alignment.End).then(beside).padding(top = 3.dp, bottom = 1.dp)) { meta() }
+  else if (!a.isAudio) Box(Modifier.align(Alignment.End).then(beside).padding(top = 3.dp, bottom = 1.dp)) { meta() }
 }
 
 /** The text with links and search marks, made once per text. */

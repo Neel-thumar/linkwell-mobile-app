@@ -10,6 +10,7 @@ Verified: 2026-12-20
 - Does: `ControlKind`, `Control` (Hello, Reply, Confirm, Menu, Form, Job, and what the phone sends: Cmd, Tap, FormSubmit), `ControlCodec` (`parse`, `parseRaw`, `raw`, `summary`, builders `cmdData`/`tapData`/`formData`, `argsFromLine` typed positional args, `confirmExpired`, `collapseJobs`).
 - How: all fields live in envelope field `d` ([Envelope.data](../protocol/Envelope.kt)). Stored in a message as `Content.CONTROL` with `raw` = `{"k":kind,"d":{...}}` (k first so DAO queries can match `{"k":"hello"`) and `body` = a one-line summary. `hello` rows are hidden (the command list), the rest show as cards.
 - Careful: a `form` from the phone is a submit, from the script a form to fill: `parse(..., mine)` decides. Unknown fields are ignored. A message from any member is stored; trust is only enforced by the script (it accepts commands from allow-listed devices).
+- `ControlCodec.again`: the data of a sent message with a fresh id (and `ts` for `cmd`).
 - Used by: [MessageApplier](../chat/MessageApplier.kt), [ChatEngine.sendControl](../chat/ChatEngine.kt).
 - Tests: [ControlTest](../../../../../../test/kotlin/com/linkwell/core/ControlTest.kt) parses every line of the script's own fixtures (`core/src/test/resources/control-v1.jsonl`, a copy of `/home/neel/agent room/fixtures/control-v1.jsonl`; refresh it when the script changes).
 

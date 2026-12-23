@@ -50,17 +50,17 @@ fun SignUpScreen(open: (NavKey) -> Unit, back: () -> Unit) {
 internal fun SignUpContent(form: SignUpForm, snackbar: SnackbarHostState?, back: () -> Unit, paste: () -> Unit, haveAccount: () -> Unit, submit: () -> Unit) {
   val fields = Modifier.padding(horizontal = Space.gutter).padding(top = Space.m)
   if (form.step == 1) LwScreen(title = "Step 1 of 2", back = back, snackbar = snackbar, bottom = {
-    LwButton("Next", form::next, Modifier.fillMaxWidth(), enabled = form.link.isNotBlank())
+    LwButton("Next", form::next, Modifier.fillMaxWidth())
     LwButton("I already have an account", haveAccount, Modifier.fillMaxWidth(), ButtonKind.Text)
   }) {
-    PageIntro("Your sign-up link", "LinkWell is by invitation. Ask the person who told you about it for a sign-up link.")
+    PageIntro("Your sign-up link", "LinkWell is by invitation. The person who runs it makes the links. Your friend can ask them for one. This is not the code you scan.")
     LwField(
       form.link, form::typeLink, "Sign-up link", fields, error = form.problems.link, keyboardType = KeyboardType.Uri,
-      onDone = { if (form.link.isNotBlank()) form.next() }, trailing = { LwButton("Paste", paste, kind = ButtonKind.Text, icon = LwIcons.Paste) },
+      onDone = form::next, trailing = { LwButton("Paste", paste, kind = ButtonKind.Text, icon = LwIcons.Paste) },
     )
   } else LwScreen(title = "Step 2 of 2", back = back, snackbar = snackbar, bottom = {
     SlowNote(form.busy)
-    LwButton("Create account", submit, Modifier.fillMaxWidth().testTag("signIn"), enabled = form.ready, busy = form.busy)
+    LwButton("Create account", submit, Modifier.fillMaxWidth().testTag("signIn"), busy = form.busy)
   }) {
     PageIntro("Choose a username and password", form.otherServer?.let { "Your account will be at $it." })
     Column(fields, verticalArrangement = Arrangement.spacedBy(Space.l)) {
@@ -70,7 +70,7 @@ internal fun SignUpContent(form: SignUpForm, snackbar: SnackbarHostState?, back:
       )
       LwField(
         form.password, form::typePassword, "Password", Modifier.testTag("password").semantics { contentType = ContentType.NewPassword },
-        help = PASSWORD_RULE, error = form.problems.password, password = true, enabled = !form.busy, onDone = { if (form.ready) submit() }, maxLength = 128,
+        help = PASSWORD_RULE, error = form.problems.password, password = true, enabled = !form.busy, onDone = submit, maxLength = 128,
       )
     }
     form.problems.page?.let { Notice(it, Modifier.padding(top = Space.s), kind = NoticeKind.Danger, icon = LwIcons.Error) }

@@ -40,7 +40,8 @@ internal class Sending(val waiting: Boolean, val progress: Float?, val cancel: (
 @Composable
 internal fun rememberSending(m: ChatMessage, uploads: StateFlow<Map<String, Float>>, stopping: Boolean, cancel: (ChatMessage) -> Unit): Sending? {
   if (!m.mine || m.state != SendState.SENDING) return null
-  val progress by remember(m.localId, uploads) { uploads.map { it[m.localId] }.distinctUntilChanged() }.collectAsStateWithLifecycle(uploads.value[m.localId])
+  val first = remember(m.localId, uploads) { uploads.value[m.localId] }
+  val progress by remember(m.localId, uploads) { uploads.map { it[m.localId] }.distinctUntilChanged() }.collectAsStateWithLifecycle(first)
   return Sending(m.queued, progress, if (stopping) null else ({ cancel(m) }))
 }
 
@@ -80,23 +81,23 @@ internal fun PhotoContent(a: Attachment, label: String, sending: Sending?, onTap
 
 /** Only the row that plays follows the player, which ticks several times a second. */
 @Composable
-internal fun VoiceContent(a: Attachment, mine: Boolean, sending: Sending?, onTap: () -> Unit) {
+internal fun VoiceContent(a: Attachment, mine: Boolean, sending: Sending?, meta: (@Composable () -> Unit)? = null, onTap: () -> Unit) {
   // My own recording can be heard while it is on its way.
   val transfer = if (mine && a.path != null && a.state != AttState.FAILED) Transfer.Ready else transferOf(a, sending)
-  val active by remember(a.messageLocalId) { VoicePlayer.state.map { it.id == a.messageLocalId }.distinctUntilChanged() }
-    .collectAsStateWithLifecycle(VoicePlayer.state.value.id == a.messageLocalId)
+  val first = remember(a.messageLocalId) { VoicePlayer.state.value.id == a.messageLocalId }
+  val active by remember(a.messageLocalId) { VoicePlayer.state.map { it.id == a.messageLocalId }.distinctUntilChanged() }.collectAsStateWithLifecycle(first)
   val cancel = sending?.cancel
-  if (active) PlayingVoice(a, mine, transfer, cancel, onTap)
-  else VoiceBar(mine, transfer, playing = false, progress = 0f, time = remember(a.durationMs) { clock(a.durationMs) }, onTap = onTap, onCancel = cancel)
+  if (active) PlayingVoice(a, mine, transfer, cancel, meta, onTap)
+  else VoiceBar(mine, transfer, playing = false, progress = 0f, time = remember(a.durationMs) { clock(a.durationMs) }, onTap = onTap, onCancel = cancel, meta = meta)
 }
 
 @Composable
-private fun PlayingVoice(a: Attachment, mine: Boolean, transfer: Transfer, cancel: (() -> Unit)?, onTap: () -> Unit) {
+private fun PlayingVoice(a: Attachment, mine: Boolean, transfer: Transfer, cancel: (() -> Unit)?, meta: (@Composable () -> Unit)?, onTap: () -> Unit) {
   val play by VoicePlayer.state.collectAsStateWithLifecycle()
   val total = if (play.durationMs > 0) play.durationMs else a.durationMs
   VoiceBar(
     mine, transfer, playing = play.playing, progress = if (total > 0) play.positionMs.toFloat() / total else 0f,
-    time = clock(play.positionMs) + " / " + clock(total), onTap = onTap, onCancel = cancel,
+    time = clock(play.positionMs) + " / " + clock(total), onTap = onTap, onCancel = cancel, meta = meta,
   )
 }
 

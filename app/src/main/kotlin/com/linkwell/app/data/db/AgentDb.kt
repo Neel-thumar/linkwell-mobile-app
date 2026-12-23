@@ -90,11 +90,12 @@ interface AgentDao {
   @Query("DELETE FROM agent_messages WHERE localId = :localId") suspend fun deleteMessage(localId: String)
 }
 
-class RoomAgentStore(private val dao: AgentDao) : AgentStore {
+/** [onRoomDeleted]: for what is kept about a room outside the database. */
+class RoomAgentStore(private val dao: AgentDao, private val onRoomDeleted: (key: String) -> Unit = {}) : AgentStore {
   override suspend fun rooms() = dao.rooms().map { it.toModel() }
   override suspend fun room(key: String) = dao.room(key)?.toModel()
   override suspend fun upsertRoom(room: AgentRoom) = dao.upsertRoom(room.toEntity())
-  override suspend fun deleteRoom(key: String) { dao.deleteMessages(key); dao.deleteRoom(key) }
+  override suspend fun deleteRoom(key: String) { dao.deleteMessages(key); dao.deleteRoom(key); onRoomDeleted(key) }
   override suspend fun messageByServerId(roomKey: String, serverId: String) = dao.byServerId(roomKey, serverId)?.toModel()
   override suspend fun messageByLocalId(localId: String) = dao.byLocalId(localId)?.toModel()
   override suspend fun upsertMessage(message: AgentMessage) = dao.upsertMessage(message.toEntity())

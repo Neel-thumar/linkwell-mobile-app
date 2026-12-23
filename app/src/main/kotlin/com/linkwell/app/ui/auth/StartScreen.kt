@@ -9,11 +9,13 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
@@ -30,6 +32,7 @@ import com.linkwell.app.ui.components.ButtonStack
 import com.linkwell.app.ui.components.LinkWellMark
 import com.linkwell.app.ui.components.LwButton
 import com.linkwell.app.ui.components.LwIcons
+import com.linkwell.app.ui.components.LwLink
 import com.linkwell.app.ui.components.LwScreen
 import com.linkwell.app.ui.components.Notice
 import com.linkwell.app.ui.components.NoticeKind
@@ -73,9 +76,10 @@ internal fun StartContent(pairing: Boolean, problem: String?, snackbar: Snackbar
             ButtonStack(Modifier.padding(horizontal = Space.gutter).padding(top = Space.s, bottom = Space.l)) {
               LwButton("I'm new", { open(SignUpKey) }, Modifier.fillMaxWidth())
               LwButton("I already use LinkWell", { open(SignInKey) }, Modifier.fillMaxWidth(), ButtonKind.Secondary)
-              LwButton("I have a code to scan", scan, Modifier.fillMaxWidth(), ButtonKind.Text)
-              LwButton("Talk to an AI agent without an account", { open(AgentRoomsKey) }, Modifier.fillMaxWidth(), ButtonKind.Text)
+              LwButton("Scan a code", scan, Modifier.fillMaxWidth(), ButtonKind.Text)
             }
+            HorizontalDivider(Modifier.padding(horizontal = Space.gutter), color = LinkWellTheme.colors.line)
+            LwLink("Use an AI chat only", { open(AgentRoomsKey) }, Modifier.align(Alignment.CenterHorizontally).padding(vertical = Space.xs))
           }
         }
       }

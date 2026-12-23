@@ -1,5 +1,6 @@
 package com.linkwell.app.ui.chats
 
+import com.linkwell.app.ui.components.ConnectionState
 import com.linkwell.app.data.db.ChatRow
 import com.linkwell.app.data.db.SearchHit
 import com.linkwell.app.ui.components.AvatarKind
@@ -96,10 +97,18 @@ class ChatLinesTest {
   @Test fun `a late match stays in the hit`() {
     val hit = SearchHit("l", "c", "priya", "priya", false, "x ".repeat(400) + "needle here", "t")
     assertTrue(hitLine(hit, null, "needle") { "" }.text.contains("needle"))
+    assertEquals("priya: Plan.pdf", hitLine(hit.copy(body = "", mime = "application/pdf", fileName = "Plan.pdf"), null, "plan") { "" }.text)
+    assertEquals("You: Photo · Goa", hitLine(hit.copy(body = "Goa", mine = true, mime = "image/png", fileName = "a.png"), null, "goa") { "" }.text)
   }
 
   @Test fun `shared text goes behind the draft`() {
     assertEquals("new", joinDraft(" ", "new"))
     assertEquals("old\nnew", joinDraft("old", "new"))
+  }
+
+  @Test fun `trouble is said before anything about freshness`() {
+    assertEquals(ConnectionState.NoInternet, homeLine(ConnectionState.NoInternet, ConnectionState.Checking))
+    assertEquals(ConnectionState.Checking, homeLine(ConnectionState.Fine, ConnectionState.Checking))
+    assertTrue(wasAwayLong(null, 0)); assertTrue(wasAwayLong(0, 6 * 60_000L)); assertFalse(wasAwayLong(0, 60_000L))
   }
 }

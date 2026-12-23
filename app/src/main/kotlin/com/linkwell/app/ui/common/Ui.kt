@@ -6,6 +6,7 @@ import android.content.ClipDescription
 import android.content.Context
 import android.os.PersistableBundle
 import android.text.format.Formatter
+import androidx.activity.result.ActivityResultLauncher
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -170,6 +171,14 @@ fun plural(n: Int, word: String): String = "$n $word" + if (n == 1) "" else "s"
 
 /** "2.4 MB", "340 kB". */
 fun sizeText(context: Context, bytes: Long): String = Formatter.formatShortFileSize(context, bytes)
+
+/** Opens a system picker. A phone without an app for it (cut-down Android versions) gets a sentence from [say] instead of a crash. */
+fun <I> ActivityResultLauncher<I>.openOr(input: I, say: (String) -> Unit) {
+  try { launch(input) } catch (_: ActivityNotFoundException) { say("This phone has no app for that.") }
+}
+
+/** The way to You, said the same everywhere. The button has this word on it. */
+const val TAP_YOU = "tap You at the top of Chats"
 
 /** For the clipboard. [secret]: keys and codes; Android then hides the text in its clipboard preview. */
 fun clipOf(label: String, text: String, secret: Boolean = false): ClipEntry {

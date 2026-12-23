@@ -50,9 +50,16 @@ fun answeredCards(messages: List<ChatMessage>): Set<String> = messages.filter { 
 /** The command a typed `/line` means, or null when it is not a command of this script. */
 fun parseSlash(hello: Control.Hello, draft: String): Pair<Cap, JsonObject>? {
   if (!draft.startsWith("/")) return null
-  val name = draft.drop(1).trim().substringBefore(' ')
+  val name = draft.drop(1).trim().takeWhile { !it.isWhitespace() }
   val cap = hello.caps.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: return null
   return cap to ControlCodec.argsFromLine(cap, draft.drop(1).trim().removePrefix(name).trim())
+}
+
+/** Ids of commands from this phone that the computer calls dangerous: a yes to a question about one of them is the risky answer. */
+internal fun dangerousCommands(messages: List<ChatMessage>, hello: Control.Hello?): Set<String> {
+  val names = hello?.caps?.filter { it.danger }?.map { it.name }?.toSet().orEmpty()
+  if (names.isEmpty()) return emptySet()
+  return messages.mapNotNull { m -> (if (m.mine && m.content == Content.CONTROL) ControlCodec.parseRaw(m.raw, mine = true) as? Control.Cmd else null)?.takeIf { it.cmd in names }?.id }.toSet()
 }
 
 /**
@@ -60,17 +67,17 @@ fun parseSlash(hello: Control.Hello, draft: String): Pair<Cap, JsonObject>? {
  * and "All actions" for the full list. Tapping runs the command; the computer asks for missing arguments with a form.
  */
 @Composable
-fun CommandBar(hello: Control.Hello, draft: String, onRun: (Cap?, String, JsonObject?) -> Unit, onFill: (String) -> Unit, onAll: () -> Unit) {
+fun CommandBar(hello: Control.Hello, draft: String, onRun: (String, JsonObject?) -> Unit, onFill: (String) -> Unit, onAll: () -> Unit) {
   val typing = draft.startsWith("/")
   // No item keys: names come from the computer and may repeat, which would crash the list.
   LazyRow(contentPadding = PaddingValues(horizontal = Space.s), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
     if (typing) {
       items(suggestions(hello, draft)) { cap ->
-        BarButton("/${cap.name}", MonoStyle) { if (cap.args.any { it.required }) onFill("/${cap.name} ") else onRun(cap, cap.name, null) }
+        BarButton("/${cap.name}", MonoStyle) { if (cap.args.any { it.required }) onFill("/${cap.name} ") else onRun(cap.name, null) }
       }
     } else {
       items(hello.menu.ifEmpty { hello.caps.filter { !it.gated }.take(8).map { Button(it.label, it.name, null) } }) { b ->
-        BarButton(b.label) { onRun(hello.caps.firstOrNull { it.name == b.cmd }, b.cmd, b.args) }
+        BarButton(b.label) { onRun(b.cmd, b.args) }
       }
       item { BarButton("All actions", onClick = onAll) }
     }
@@ -79,7 +86,7 @@ fun CommandBar(hello: Control.Hello, draft: String, onRun: (Cap?, String, JsonOb
 
 /** Commands that begin with what is typed; none once the command word is complete. */
 internal fun suggestions(hello: Control.Hello, draft: String): List<Cap> {
-  if (!draft.startsWith("/") || ' ' in draft) return emptyList()
+  if (!draft.startsWith("/") || draft.any(Char::isWhitespace)) return emptyList()
   val prefix = draft.drop(1).lowercase()
   return hello.caps.filter { it.name.lowercase().startsWith(prefix) }
 }

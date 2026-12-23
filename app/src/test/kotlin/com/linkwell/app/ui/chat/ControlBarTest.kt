@@ -48,4 +48,15 @@ class ControlBarTest {
     assertEquals(1, shown.size)
     assertEquals("Backup: done", shown.single().body)
   }
+
+  @Test fun `any white space ends the command word`() {
+    assertEquals(wipe, parseSlash(hello, "/wipe\n/tmp")?.first); assertEquals(wipe, parseSlash(hello, "/wipe\t/tmp")?.first)
+    assertEquals(emptyList<Cap>(), suggestions(hello, "/status\n"))
+  }
+
+  @Test fun `only commands the computer marks are dangerous`() {
+    fun cmd(id: String, name: String) = """{"k":"cmd","d":{"id":"$id","cmd":"$name","ts":1,"v":1}}"""
+    val list = listOf(sent(cmd("c1", "wipe"), true), sent(cmd("c2", "status"), true), sent(cmd("c3", "wipe"), false))
+    assertEquals(setOf("c1"), dangerousCommands(list, hello)); assertEquals(emptySet<String>(), dangerousCommands(list, null))
+  }
 }

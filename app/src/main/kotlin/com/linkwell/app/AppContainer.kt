@@ -128,9 +128,11 @@ class AppContainer(context: Context) {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   /** Profile photos (mine and my peers'), fetched through the current session. */
   val avatars = com.linkwell.app.data.AvatarCache(context) { _session.value?.hub }
+  /** Unsent text of the AI chats. */
+  val agentDrafts = com.linkwell.app.data.AgentDrafts(context.getSharedPreferences("agentdrafts", Context.MODE_PRIVATE))
   /** Agent rooms (no account needed; they work signed in or out). */
   val agents = com.linkwell.core.agent.AgentRooms(
-    com.linkwell.core.agent.OkHttpAgentApi(), com.linkwell.app.data.db.RoomAgentStore(db.agents()), com.linkwell.app.data.SecureAgentTokens(secure),
+    com.linkwell.core.agent.OkHttpAgentApi(), com.linkwell.app.data.db.RoomAgentStore(db.agents(), onRoomDeleted = agentDrafts::remove), com.linkwell.app.data.SecureAgentTokens(secure),
   )
   /** An agent-room phone link opened from outside (App Link, custom scheme). Holds a secret: memory only. */
   val pendingAgentLink = MutableStateFlow<com.linkwell.core.agent.AgentLink?>(null)
@@ -150,8 +152,12 @@ class AppContainer(context: Context) {
   /** Chat to open from outside (launcher shortcut, direct share). */
   val pendingOpenChat = MutableStateFlow<String?>(null)
 
-  /** A chat code scanned before signing in, offered afterwards. Holds secrets: memory only, never in saved state. */
+  /**
+   * A chat code waiting for its answer, also from before signing in. Set it to null once it is used or declined:
+   * until then [heldCode] keeps it, encrypted, over the end of the app. Holds secrets: never in saved state or a log.
+   */
   val pendingChatCode = MutableStateFlow<QrLink.Join?>(null)
+  private val heldCode = com.linkwell.app.data.HeldChatCode(secure)
 
   // Reading the identity (Keystore) and building the HTTP client (TLS) take tens of milliseconds: started
   // here on another thread while Android builds the first screen. Everything above must be ready by now.
@@ -159,6 +165,8 @@ class AppContainer(context: Context) {
     // A sign-out that was cut off is finished first.
     if (owner.erasing) runCatching { runBlocking { eraseStores() } }
     val id = if (owner.erasing) null else identities.load()
+    if (!owner.erasing) runCatching { agentDrafts.load(); heldCode.load()?.let { pendingChatCode.compareAndSet(null, it) } }
+    scope.launch { heldCode.keep(pendingChatCode) }
     if (id != null) owner.note(id)
     // Still erasing (it failed): nobody's data any more; the next start or sign-in goes on with it.
     val left = if (id != null || owner.erasing) null else runBlocking { owner.unreadable(identities.exists, db.chats().anyChat(), db.chats().myDeviceId()) }
@@ -543,6 +551,7 @@ class AppContainer(context: Context) {
   private suspend fun eraseStores() {
     owner.startErasing()
     prefs.setMyAvatarVersion(null)
+    agentDrafts.clear()
     avatars.clear()
     leftovers.clear()
     secure.clear()

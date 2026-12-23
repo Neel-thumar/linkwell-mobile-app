@@ -45,7 +45,7 @@ One home, no bottom bar. A tab bar spends permanent space on places used monthly
 
 ```
 Chats (home)
- ├ top: "Chats", search field, my photo → You
+ ├ top: "Chats", search field, "You" with my photo
  ├ rows that appear only when relevant: connection line, update note,
  │  "AI chats · 1 active", "Archived"
  ├ chat list → Chat → ⋮ dropdown · Chat info
@@ -59,7 +59,7 @@ You
 
 | Today | Decision | Reason |
 |---|---|---|
-| Header icons: agent, scan, settings | Replace with my photo → You | Unlabelled icons must be learned; labelled rows are recognised |
+| Header icons: agent, scan, settings | Replace with "You" and my photo | Unlabelled icons must be learned; labelled rows are recognised |
 | New sheet, 6 equal rows | 3 rows, then "Connect something else" (AI agent, computer) | Fewer unlike options to compare. General "choice overload" evidence is mixed; the case here is that 3 of 6 rows serve experts |
 | Agent rooms icon | "AI chats" in You and New; a home row only while one exists | Free for non-users, one tap for users. Still a separate list (owner decision 2026-12-19) |
 | My computer or script | "Connect a computer": New › Connect something else, and You › Advanced. Own computer icon, not a group | Kept complete for owner and tester |
@@ -78,10 +78,10 @@ Reach: primary actions (New chat, Send, Scan, Answer) sit in the bottom third; t
 
 ## 4. Target flows
 
-**4.1 First open.** One screen: "Private chats with people you know." Buttons: **I'm new**, **I already use LinkWell**. Small: "I have a code to scan", "Talk to an AI agent without an account".
-- *I'm new:* step 1, sign-up link with a Paste button and "LinkWell is by invitation. Ask the person who told you about it for a sign-up link." Step 2, username and password: "Write your password down. Only the person who runs LinkWell can reset it."
-- *I already use LinkWell:* first **Scan from my other phone** ("Best: your chats open right away"), then **Use my password** ("Your chats appear, but stay locked until you scan a code").
-- *Has a friend's chat code:* preview it (works signed out), keep it in memory only: "Priya wants to chat with you. First, set up your account." After sign-in show the join question straight away.
+**4.1 First open.** One screen: "Private chats with people you know." Buttons: **I'm new**, **I already use LinkWell**. Third: **Scan a code**. Small and set apart: "Use an AI chat only".
+- *I'm new:* step 1, sign-up link with a Paste button and "LinkWell is by invitation. The person who runs it makes the links. Your friend can ask them for one. This is not the code you scan." Step 2, username and password: "Write your password down. Only the person who runs LinkWell can reset it."
+- *I already use LinkWell:* first **Scan from my other phone** ("Best: your chats open right away"), then **Use my password** ("Your chats stay locked. To open each one, someone in that chat has to show you its code.").
+- *Has a friend's chat code:* preview it (works signed out), keep it encrypted on the phone until answered, 7 days at most: "Priya wants to chat with you", who can give out a sign-up link, and "We keep this code for up to 7 days." After sign-in show the join question straight away.
 - Then an empty home with two buttons: **Show my code**, **Scan a code**.
 
 **4.2 Start a chat.** New chat → **Show my code**.
@@ -104,7 +104,7 @@ Closing early leaves one "Waiting for your friend" row; tapping it shows the cod
 **4.8 Second phone.** You › Add another phone → three numbered steps → **Show code**. Show the 10-minute countdown; on expiry, **Make a new code**. New phone: "Opening your chats". It can then read and send. Its first try at New chat, Scan or Add another phone asks once: "Enter your password once to start new chats on this phone", which adds an app token to the existing identity **[core]**, without leaving the page. Say honestly that recent messages come over, not all history or photos.
 
 **4.9 Locked chat.** Never show the word key. A panel replaces the composer: "This phone can't open this chat yet", button **Unlock** → sheet:
-- "Priya, or anyone in this chat, opens it, taps the name, then **Show code**" → **Scan code**.
+- "On Priya's phone: open your chat, tap your name at the top, then Show code. Scan it here." → **Scan code**.
 - "My other phone has this chat": You › Add another phone › Show code, then scan here. If the username matches, import only keys this phone lacks, then unlock; do not redeem the pairing code. No wire change, but it leaves an unused device on the hub.
 - "Type a chat key" (Advanced).
 After any of these call `engine.unlock` and re-check `hasKey`. If some messages stay locked: "Some older messages can't be opened on this phone."
@@ -117,18 +117,19 @@ After any of these call `engine.unlock` and re-check `hasKey`. If some messages 
 | 3-10 s | "Connecting…" |
 | over 10 s with internet | "LinkWell is waking up. This can take a minute." |
 | over 75 s, or the server refuses | "Can't connect right now. Trying again…" + **Try now** |
-| no internet | "No internet. You can still read your chats." |
+| no internet | "No internet. You can still read and write. Keep LinkWell open to send." |
+| back after 5 minutes or more | at once "Checking for new messages…", then "Up to date" for 2.5 s; any trouble above wins |
 
 - Distinguish the last row with `ConnectivityManager` (needs `ACCESS_NETWORK_STATE`) **[core]**. Nielsen's limits set the timing: about 1 s keeps flow, about 10 s keeps attention ([source](https://www.nngroup.com/articles/website-response-times/)).
-- Messages written offline show the clock and "Will send when connected", and send in order on reconnect **[core]**. Auto-send only when the request surely never left; after a timeout keep "Not sent. Tap to try again", since a blind retry could send twice.
+- Messages written offline show the clock and "Not sent yet. Keep LinkWell open to send it.", and send in order on reconnect **[core]**. Auto-send only when the request surely never left; after a timeout keep "Not sent. Tap to try again", since a blind retry could send twice.
 - Pull down on the list to check now (`ForegroundSync.refreshNow` exists).
 
 **4.11 Sign out, and being signed out.** You › Sign out opens a page, not a dialog: what goes ("412 messages in 6 chats will be deleted from this phone"), what helps (**Add another phone first**, **Save my chats**), then **Sign out and delete**. If offline, add: "You're offline, so LinkWell may keep listing this phone as signed in."
 - Signed out by the server: "Please sign in again. Your chats are safe on this phone." Ask for the password in place; same server and username keeps the database and keys, and gets a new device **[core]**. Choosing another account goes through the page above. Until built, the dialog must state the deletion and offer export.
 
-**4.12 AI agent.** AI chats → **Start an AI chat** → optional topic → "1. Copy this invitation. 2. Paste it into your AI app. 3. Come back here." → **Copy invitation** (Share second) → "Waiting for your AI agent to join" → chat. Always visible: "The server can read AI chats" and "Ends tomorrow at 14:05" with **Keep longer**. End and Remove both live in ⋮. Joining is one row: "Join with a code or link".
+**4.12 AI agent.** AI chats → **Start an AI chat** → optional topic → "1. Copy this invitation. 2. Paste it into your AI app. 3. Come back here." → **Copy invitation** (Share second) → "Waiting for your AI agent to join" → chat. Always visible: "Not private: LinkWell can read AI chats" and "Ends tomorrow at 14:05" with **Keep longer**. End and Remove both live in ⋮. Joining is one row: "Join with a code or link".
 
-**4.13 Leave and delete.** Member: "Leave chat". Owner: "Delete chat for everyone" in Chat info; never show Leave to an owner. Message: one **Delete** → "Delete for everyone" / "Delete only for me" / Cancel. "Only for me" also offers Undo for 5 s; delay removing its file until then **[core]**.
+**4.13 Leave and delete.** Member: "Leave chat". Owner: "End this chat" (or group) in Chat info, with Archive offered instead; never show Leave to an owner. Message: one **Delete** → "Delete for everyone" / "Delete only for me" / Cancel. "Only for me" also offers Undo for 5 s; delay removing its file until then **[core]**.
 
 ## 5. Words
 
@@ -170,11 +171,14 @@ Copy rules: one idea per sentence, about 12 words; say what happened, then what 
 | Used or expired code | "This code was already used or is too old. Ask for a new one." |
 | Not our code | "This isn't a LinkWell code." |
 | Own code | "This is your own code. Your friend needs to scan it." |
+| Leaving with a recording | **Delete recording?** / "Your voice message isn't sent yet. If you leave this chat now, it is gone." / Delete recording · Keep it |
+| After three chats on the only phone, closable | **Your chats are only on this phone** / "If you lose it, they are hard to get back. Add another phone, or save a copy under You, Photos and storage." |
+| Any instruction that leads to You | "tap You at the top of Chats" (`TAP_YOU`) |
 | Unknown error | "Something went wrong. Please try again." |
 | File expired | "This file is no longer available. Ask {name} to send it again." |
 | Delete messages | **Delete all messages in this chat?** / "All {n} messages are deleted from this phone. Others keep theirs. You can't undo this." / Delete messages |
 | Leave group | **Leave {group}?** / "You won't get new messages. Old ones stay on this phone." / Leave |
-| Delete for everyone (chat) | **Delete this chat for everyone?** / "Nobody can write here again. It disappears from this phone. Others keep the messages they have." / Delete for everyone |
+| End chat (owner) | **End this chat?** / "Nobody can write here again. It disappears from your phone. Others keep their messages." / Archive it instead · Save a copy first · End chat |
 | Delete for everyone (message) | "It is removed from everyone's chat. Someone may have already read it." |
 | Remove person | **Remove {name}?** / "They get no new messages. They keep what they already have." / Remove |
 | Sign out | **Sign out of this phone?** / "Your messages and photos here will be deleted. LinkWell can't bring them all back." / Sign out and delete |
@@ -216,7 +220,7 @@ Copy rules: one idea per sentence, about 12 words; say what happened, then what 
 State 2026-12-23. `[x]` met by the code (read, and unit-tested or rendered where possible). `[~]` built, but only a phone or a running server can prove it. `[ ]` not met. Nothing was run on a phone.
 
 **All screens**
-- [x] No user-visible "hub", "device", "token", "script", "room", "pairing" outside Advanced and computer setup; "key" only there and in Privacy › Advanced. **Met; "Type a chat key" also stands in the Unlock sheet, marked Advanced, as 4.9 asks.**
+- [x] No user-visible "hub", "device", "token", "script", "room", "pairing" outside Advanced and computer setup; "key" only there and in Privacy › Advanced. **Met; "Type a chat key" also stands in the Unlock sheet, as a small link.**
 - [x] Every `Runner` action shows progress; a tap while busy is visibly disabled, not ignored. **Met.**
 - [x] No raw exception text reaches a snackbar; `friendlyError` ends in the generic string. **Met, FriendlyErrorTest.**
 - [x] QR content is never copyable, shareable or logged. **Met; only the computer setup copies its values, marked sensitive.**
@@ -225,13 +229,17 @@ State 2026-12-23. `[x]` met by the code (read, and unit-tested or rendered where
 **First open and sign-in**
 - [x] One welcome screen, two main choices; server address only under Advanced. **Met.**
 - [x] Password sign-in warns about locked chats before submitting. **Met.**
-- [~] A chat code scanned signed out leads to its join question after sign-in, and is never written to disk. **Needs a device: the code stays in memory and its question opens on the new stack; it is gone if Android ends the app before.**
+- [x] A newcomer with a friend's code learns who can give a sign-up link. **Met on the join question, sign-up step 1, the code screens and in Help.**
+- [x] A button never refuses silently: tapping it with something missing marks the field. **Met, AuthFormsTest. Send and dialog buttons stay disabled while empty.**
+- [~] A chat code scanned signed out leads to its join question after sign-in, also when Android ended the app before; it is stored only encrypted. **Needs a device: scan signed out, end the app, open it, sign in.**
 
 **Home**
-- [x] Top bar holds title, search and my photo only; New sheet has 3 rows plus "Connect something else". **Met.**
+- [x] Top bar holds title, search and "You" with my photo only; New sheet has 3 rows plus "Connect something else". **Met.**
 - [x] AI chats and Archived rows appear only when not empty; filters only from 10 chats. **Met.**
 - [x] Never two waiting chats made by Show my code; a waiting row never shows my own name or "say hi". **Met (`unusedWaitingChat`).**
 - [x] A draft shows even in a chat without messages (today `ChatListScreen.kt:428` hides it). **Met.**
+- [~] After a longer absence "Checking for new messages…" comes at once, then "Up to date". **Needs a device; rules tested.**
+- [x] At most one note at a time: update, alerts, only on this phone. **Met; the last asks the server whether another phone exists.**
 - [~] The five connection states of 4.10 are distinct, and none covers the list. **Needs a device: words and timing are in code; a sleeping server and flight mode not tried.**
 
 **Code screens**
@@ -244,14 +252,17 @@ State 2026-12-23. `[x]` met by the code (read, and unit-tested or rendered where
 - [x] Picked photos never send without a Send tap. **Met.**
 - [x] Message delete always asks for scope; "only for me" can be undone. **Met; Undo shows about 4 s instead of 5 s (see decisions in redesign screens).**
 - [~] Opens at the first unread message with a divider. **Needs a device: scroll place and jumps.**
-- [~] Offline text says "Will send when connected"; no message shows the clock after an app restart. **Needs a device: kill the app while sending. A queued message keeps its clock on purpose, because it is still sent.**
+- [~] Offline text says "Not sent yet. Keep LinkWell open to send it."; no message shows the clock after an app restart. **Needs a device: kill the app while sending. A queued message keeps its clock on purpose, because it is still sent.**
+- [~] Back with a recording asks first; holding the mic records and letting go stops, a tap records until send. **Needs a device: gesture and timing.**
+- [~] A dangerous computer command always asks for the phone's lock, also when it is tried again, on Android 8 and 9 through the keyguard page. **Needs a device and a script.**
+- [x] Ticks are explained in Help and as a word in the message's sheet. **Met.**
 - [x] Call and attach buttons follow `HubCapabilities`. **Met; call buttons are also hidden while a chat waits for its friend.**
 
 **Chat info**
 - [x] Has a "Show code" row in every chat I may invite to, two-person chats included (4.9 depends on it). **Met.**
 - [x] Privacy row is a plain sentence; key tools are behind Advanced and complete (show, copy, enter, change). **Met.**
 - [~] After a key change the code screen for members opens. **Needs a device: against a server.**
-- [x] Exactly one of Leave / Delete for everyone / Remove from this phone, matching my role. **Met, ChatInfoTest; offline and unknown it shows none and says why.**
+- [x] Exactly one of Leave / End this chat / Remove from this phone, matching my role. **Met, ChatInfoTest; offline and unknown it shows none and says why.**
 
 **You**
 - [x] At most 12 rows on the first level; Sign out is last and leads to a page with counts and safer options. **Met, 11 rows.**
@@ -273,6 +284,8 @@ State 2026-12-23. `[x]` met by the code (read, and unit-tested or rendered where
 ## Decisions
 - 2026-12-23 One home without a bottom bar, because only Chats is used daily.
 - 2026-12-23 Chat ⋮ keeps the dropdown form but drops starred, export and clear to Chat info (replaces the 2026-12-20 item list in [local chat features](./local-chat-features.md)), because nine equal items hid the common ones.
+- 2026-12-23 "End this chat" (replaces 2026-12-23 "Delete chat for everyone"), because other people keep their copies.
+- 2026-12-23 Words say that LinkWell must stay open to send, because there is no background work (owner's rule).
 - 2026-12-23 AI chats stay a separate list, shown on home only when one exists.
 
 ## Open items

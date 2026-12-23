@@ -13,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,9 +43,12 @@ import com.linkwell.app.ui.common.rememberRunner
 import com.linkwell.app.ui.components.Avatar
 import com.linkwell.app.ui.components.AvatarKind
 import com.linkwell.app.ui.components.ButtonKind
+import com.linkwell.app.ui.components.ConfirmButtons
 import com.linkwell.app.ui.components.ConfirmDialog
+import com.linkwell.app.ui.components.DialogText
 import com.linkwell.app.ui.components.InputDialog
 import com.linkwell.app.ui.components.LwButton
+import com.linkwell.app.ui.components.LwDialog
 import com.linkwell.app.ui.components.LwIconButton
 import com.linkwell.app.ui.components.LwIcons
 import com.linkwell.app.ui.components.LwMenu
@@ -90,7 +94,7 @@ internal data class InfoPerson(
 /** [people] null = loading, or could not be loaded ([peopleFailed]). */
 internal data class ChatInfoState(
   val title: String,
-  /** What others see, when I gave the chat my own name. */
+  /** What it is called without the name I gave it. */
   val realName: String? = null,
   val kind: AvatarKind = AvatarKind.Person,
   val group: Boolean = false,
@@ -155,6 +159,7 @@ fun ChatInfoScreen(chatId: String, open: (NavKey) -> Unit, back: () -> Unit, clo
 
   val snackbar = remember { SnackbarHostState() }
   val runner = rememberRunner(snackbar)
+  val scope = rememberCoroutineScope()
   val withAccount = rememberAccountGate(snackbar)
   val save = rememberChatExporter(snackbar)
   var ask by remember { mutableStateOf<Ask?>(null) }
@@ -198,6 +203,9 @@ fun ChatInfoScreen(chatId: String, open: (NavKey) -> Unit, back: () -> Unit, clo
     if (session.flows.canTryManage()) go() else withAccount { go() }
   }
 
+  fun setArchived(on: Boolean) { AppScope.launch { dao.updatePrefs(chatId) { it.copy(archived = on, pinnedAt = if (on) null else it.pinnedAt) } } }
+  fun say(text: String) { scope.launch { snackbar.showSnackbar(text) } }
+
   val c = chat
   if (c == null) { LwScreen(title = "Chat info", back = back) {}; return }
   val here = peers.inChat(chatId)
@@ -226,7 +234,7 @@ fun ChatInfoScreen(chatId: String, open: (NavKey) -> Unit, back: () -> Unit, clo
     setReadOnly = { p, on -> manage(p.accountId, { membersVersion++ }) { session.flows.setReadOnly(chatId, p.accountId, on) } },
     remove = { ask = Ask.Remove(it) },
     pin = { on -> AppScope.launch { dao.updatePrefs(chatId) { it.copy(pinnedAt = if (on) System.currentTimeMillis() else null) } } },
-    archive = { on -> AppScope.launch { dao.updatePrefs(chatId) { it.copy(archived = on, pinnedAt = if (on) null else it.pinnedAt) } } },
+    archive = ::setArchived,
     save = { save(chatId) }, clear = { ask = Ask.Clear }, exit = { exit?.let { ask = Ask.Exit(it) } },
   ))
 
@@ -251,7 +259,10 @@ fun ChatInfoScreen(chatId: String, open: (NavKey) -> Unit, back: () -> Unit, clo
     }
     is Ask.Exit -> exitWords(a.exit, state.title, state.group, count).let { w ->
       val losesCopy = a.exit != ChatExit.LEAVE && count > 0
-      ConfirmDialog(w.title, w.body, w.confirm, close, saferText = if (losesCopy) "Save a copy first" else null, onSafer = { save(chatId) }) {
+      val archive = a.exit == ChatExit.DELETE_FOR_EVERYONE && prefs?.archived != true
+      LwDialog(w.title, close, buttons = {
+        if (archive) LwButton("Archive it instead", { close(); setArchived(true); say("Moved to Archived") }, Modifier.fillMaxWidth(), ButtonKind.Secondary)
+        ConfirmButtons(w.confirm, true, if (losesCopy) "Save a copy first" else null, { save(chatId) }, close, onConfirm = {
         when (a.exit) {
           // The list learns of it with the next check too, so a failure there must not look like a failure to leave.
           ChatExit.LEAVE -> manage("exit", { finished = true }) { session.flows.leave(chatId); runCatching { session.engine.refreshChats() } }
@@ -262,7 +273,8 @@ fun ChatInfoScreen(chatId: String, open: (NavKey) -> Unit, back: () -> Unit, clo
           }
           ChatExit.REMOVE_FROM_PHONE -> runner.run(onDone = { finished = true }, tag = "exit") { container.deleteChatLocally(chatId) }
         }
-      }
+        })
+      }) { DialogText(w.body) }
     }
   }
 }
@@ -296,7 +308,7 @@ internal fun clearWords(messages: Int, title: String? = null) = Question(
 /** The words of a way out. They must say exactly what the code above does: only leaving keeps the messages on this phone. [messages] null: not counted. */
 internal fun exitWords(exit: ChatExit, title: String, group: Boolean, messages: Int?): Question = when (exit) {
   ChatExit.LEAVE -> Question(if (group) "Leave $title?" else "Leave the chat with $title?", "You won't get new messages. Old ones stay on this phone.", "Leave")
-  ChatExit.DELETE_FOR_EVERYONE -> Question("Delete this chat for everyone?", "Nobody can write here again. It disappears from this phone. Others keep the messages they have.", "Delete for everyone")
+  ChatExit.DELETE_FOR_EVERYONE -> (if (group) "group" else "chat").let { Question("End this $it?", "Nobody can write here again. It disappears from your phone. Others keep their messages.", "End $it") }
   ChatExit.REMOVE_FROM_PHONE -> Question(
     "Remove $title from this phone?",
     when (messages) {
@@ -317,7 +329,7 @@ internal fun ChatInfoContent(s: ChatInfoState, snackbar: SnackbarHostState, on: 
     else PeerAvatar(s.deviceId, s.photo, s.title, Sizes.avatarHero, kind = s.kind, online = s.online)
     Text(s.title, style = MaterialTheme.typography.headlineSmall, color = c.ink, textAlign = TextAlign.Center, modifier = Modifier.padding(top = Space.m).semantics { heading() })
     val lines = listOfNotNull(
-      s.realName?.let { "Others see \"$it\"" },
+      s.realName?.let { if (s.group) "The group's own name: $it" else "Their own name: $it" },
       when { s.gone -> "You're no longer in this chat"; s.waiting -> "Waiting for your friend to scan the code"; else -> listOfNotNull(s.people?.let { if (it.size == 1) "1 person" else "${it.size} people" }, s.presence).joinToString(" · ").ifEmpty { null } },
     )
     lines.forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.inkSoft, textAlign = TextAlign.Center) }
@@ -325,8 +337,8 @@ internal fun ChatInfoContent(s: ChatInfoState, snackbar: SnackbarHostState, on: 
   }
 
   if (s.canShowCode) SettingItem(
-    "Show code", LwIcons.QrCode, opens = true, onClick = on.showCode,
-    detail = when { s.group -> "Anyone who scans it can join, for 7 days"; s.waiting -> "Your friend scans it to start this chat"; else -> "If ${s.title} can't open this chat, they scan this. Show it to nobody else." },
+    if (s.group && s.kind != AvatarKind.Computer) "Add people" else "Show code", if (s.group && s.kind != AvatarKind.Computer) LwIcons.PersonAdd else LwIcons.QrCode, opens = true, onClick = on.showCode,
+    detail = when { s.group -> "Shows the group's code. Anyone who scans it can join, for 7 days"; s.waiting -> "Your friend scans it to start this chat"; else -> "If ${s.title} can't open this chat, they scan this. Show it to nobody else." },
   )
   if (s.hasComputer) SettingItem("Set up the computer again", LwIcons.Computer, detail = "Makes a new code for its script", opens = true, onClick = on.computer)
   SettingItem("Photos and files", LwIcons.Photos, opens = true, onClick = on.media)
@@ -359,10 +371,10 @@ internal fun ChatInfoContent(s: ChatInfoState, snackbar: SnackbarHostState, on: 
   Column(Modifier.padding(top = Space.l)) {
     when (s.exit) {
       ChatExit.LEAVE -> SettingItem(if (s.group) "Leave group" else "Leave chat", LwIcons.Logout, detail = "You stop getting messages", danger = true, busy = s.busy == "exit", onClick = on.exit)
-      ChatExit.DELETE_FOR_EVERYONE -> SettingItem(if (s.group) "Delete group for everyone" else "Delete chat for everyone", LwIcons.Delete, detail = "Nobody can write here again", danger = true, busy = s.busy == "exit", onClick = on.exit)
+      ChatExit.DELETE_FOR_EVERYONE -> SettingItem(if (s.group) "End this group" else "End this chat", LwIcons.Delete, detail = "Nobody can write here again. Others keep their messages.", danger = true, busy = s.busy == "exit", onClick = on.exit)
       ChatExit.REMOVE_FROM_PHONE -> SettingItem("Remove from this phone", LwIcons.Delete, detail = "Deletes the chat and its messages here", danger = true, busy = s.busy == "exit", onClick = on.exit)
       null -> if (s.exitUnknown) Text(
-        "To leave or delete this chat, connect to the internet first.", style = MaterialTheme.typography.bodySmall, color = c.inkSoft, modifier = Modifier.padding(horizontal = Space.gutter, vertical = Space.s),
+        "To leave or end this chat, connect to the internet first.", style = MaterialTheme.typography.bodySmall, color = c.inkSoft, modifier = Modifier.padding(horizontal = Space.gutter, vertical = Space.s),
       )
     }
     SlowNote(s.busy == "exit", Modifier.padding(horizontal = Space.gutter))

@@ -35,7 +35,7 @@ fun SignInAgainGate(useAnotherAccount: () -> Unit, hidden: Boolean) {
   val form = remember { PasswordForm(container.session.value?.identity) }
   if (hidden) return
   fun submit() {
-    form.starting()
+    if (!form.starting()) return
     // Success clears signedOutByHub, which takes this away.
     runner.run(onError = { form.failed(it); true }) { container.signInAgain(form.password, form.otherName) }
   }
@@ -54,6 +54,6 @@ internal fun ColumnScope.SignInAgainFields(form: PasswordForm, busy: Boolean, on
 internal fun ColumnScope.SignInAgainButtons(form: PasswordForm, busy: Boolean, onSubmit: () -> Unit, useAnotherAccount: () -> Unit) {
   // Beside the button, not among the fields: those may be scrolled away.
   SlowNote(busy)
-  LwButton("Sign in", onSubmit, Modifier.fillMaxWidth(), enabled = form.ready, busy = busy)
+  LwButton("Sign in", onSubmit, Modifier.fillMaxWidth(), busy = busy)
   LwButton("Use another account", useAnotherAccount, Modifier.fillMaxWidth(), ButtonKind.Text, enabled = !busy)
 }

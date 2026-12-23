@@ -47,8 +47,7 @@ fun rememberAccountGate(snackbar: SnackbarHostState): (action: () -> Unit) -> Un
       val focus = remember { FocusRequester() }
       LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
       PasswordOnce(form, runner.busy, focus) {
-        form.starting()
-        runner.run(
+        if (form.starting()) runner.run(
           onDone = { val action = waiting; waiting = null; action?.invoke() },
           onError = { e -> form.failed(e); if (waiting == null) scope.launch { snackbar.showSnackbar(passwordProblem(e, form.owner)) }; true },
         ) { container.addPassword(form.password, form.otherName) }
@@ -78,7 +77,7 @@ internal fun PasswordOnce(form: PasswordForm, busy: Boolean, focus: FocusRequest
       style = MaterialTheme.typography.bodyLarge, color = LinkWellTheme.colors.inkSoft,
     )
     PasswordFields(form, busy, onSubmit, Modifier.padding(vertical = Space.l), focus)
-    LwButton("Continue", onSubmit, Modifier.fillMaxWidth(), enabled = form.ready, busy = busy)
+    LwButton("Continue", onSubmit, Modifier.fillMaxWidth(), busy = busy)
     SlowNote(busy)
   }
 }
