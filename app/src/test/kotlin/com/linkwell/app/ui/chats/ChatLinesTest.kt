@@ -111,4 +111,14 @@ class ChatLinesTest {
     assertEquals(ConnectionState.Checking, homeLine(ConnectionState.Fine, ConnectionState.Checking))
     assertTrue(wasAwayLong(null, 0)); assertTrue(wasAwayLong(0, 6 * 60_000L)); assertFalse(wasAwayLong(0, 60_000L))
   }
+
+  @Test fun `a chat just made stands where a message of that moment would`() {
+    val old = empty.copy(id = "old", lastAt = "2026-12-23T10:00:00.000Z"); val newer = empty.copy(id = "newer", lastAt = "2026-12-23T12:00:00.000Z")
+    val made = empty.copy(id = "made", lastAt = null); val silent = empty.copy(id = "silent", lastAt = null)
+    val pinned = old.copy(id = "pinned", pinnedAt = 5); val gone = newer.copy(id = "gone", gone = true)
+    val rows = listOf(pinned, newer, old, made, silent, gone)
+    fun ids(since: Map<String, String>) = com.linkwell.app.data.inOrder(rows, since).map { it.id }
+    assertEquals(listOf("pinned", "newer", "made", "old", "silent", "gone"), ids(mapOf("made" to "2026-12-23T11:00:00Z")))
+    assertEquals(rows.map { it.id }, ids(emptyMap())); assertEquals(rows.map { it.id }, ids(mapOf("newer" to "2026-12-23T11:00:00Z")))
+  }
 }

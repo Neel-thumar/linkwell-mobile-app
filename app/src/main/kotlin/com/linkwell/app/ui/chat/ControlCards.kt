@@ -142,8 +142,10 @@ private fun ReplyCard(r: Control.Reply, onCmd: (String, JsonObject?) -> Unit) {
   val job = r.job
   val next = r.next
   val hasMore = r.more && job != null && next != null
-  if (r.text.isNotBlank() || hasMore) Actions {
-    if (r.text.isNotBlank()) CardAction("Copy") { scope.launch { clipboard.setClipEntry(clipOf("Output", r.text)) } }
+  // A word or two is quicker to read than to copy; a long press still selects it.
+  val copy = r.text.length > 40 || lines.size > 1
+  if (copy || hasMore) Actions {
+    if (copy) CardAction("Copy") { scope.launch { clipboard.setClipEntry(clipOf("Output", r.text)) } }
     if (long) CardAction(if (expanded) "Show less" else "Show ${lines.size - SHORT_LINES} more lines") { expanded = !expanded }
     if (hasMore) CardAction("Load more") { onCmd("log", JsonObject(mapOf("job" to JsonPrimitive(job.toLongOrNull() ?: 0), "offset" to JsonPrimitive(next)))) }
   }

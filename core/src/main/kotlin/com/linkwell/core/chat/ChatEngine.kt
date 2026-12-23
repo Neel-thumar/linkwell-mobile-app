@@ -979,15 +979,16 @@ class ChatEngine(
     val limit = caps.blobMaxBytes - FileCrypto.OVERHEAD
     require(bytes.size <= limit) { "That file is too big. The limit is ${limit / (1024 * 1024)} MB." }
     val localId = newLocalId()
+    val at = iso(Instant.now()) // before the file is saved: a small one must not overtake a big one picked earlier
     if (after != null) turns[localId] = after
-    return try { detached(localId) { startFile(chat, files, localId, bytes, meta, caption, replyTo) } } finally { turns -= localId }
+    return try { detached(localId) { startFile(chat, files, localId, at, bytes, meta, caption, replyTo) } } finally { turns -= localId }
   }
 
   /** Files that may be announced only once another send has ended, see [sendFile]. */
   private val turns = ConcurrentHashMap<String, Job>()
 
   private suspend fun startFile(
-    chat: Chat, files: MediaStore, localId: String, bytes: ByteArray, meta: FileMeta, caption: String?, replyTo: String?,
+    chat: Chat, files: MediaStore, localId: String, at: String, bytes: ByteArray, meta: FileMeta, caption: String?, replyTo: String?,
   ): ChatMessage {
     val chatId = chat.id
     val path = files.save(chatId, localId, bytes)
@@ -1000,7 +1001,7 @@ class ChatEngine(
     val local = ChatMessage(
       localId = localId, serverId = null, chatId = chatId, cursor = null, senderDeviceId = me().deviceId, senderName = me().displayName,
       mine = true, body = caption?.trim()?.takeIf { it.isNotEmpty() }, content = Content.MEDIA, replyTo = replyTo,
-      createdAt = iso(Instant.now()), state = SendState.SENDING,
+      createdAt = at, state = SendState.SENDING,
     )
     val row = local.copy(queued = !canTry() || chatId in _queuedChats.value)
     store.upsertMessage(row)

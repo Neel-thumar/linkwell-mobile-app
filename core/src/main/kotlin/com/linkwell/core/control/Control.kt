@@ -177,22 +177,25 @@ object ControlCodec {
   fun confirmExpired(c: Control.Confirm, sentAtMs: Long, nowMs: Long) = nowMs > sentAtMs + c.ttlSeconds * 1000L
 
   /**
-   * Job cards: one card per job id, latest data wins, shown where the first update was.
+   * Job cards: one card per run of a job, latest data wins, shown where the run's first update was. A script that
+   * was restarted may count its jobs from 1 again: an update after the end of a job starts a new run. The "running"
+   * answer to the command is left out once the card is there: it would say so for ever.
    * [raws] are (key, raw) of the messages in order; returns key to the raw to show, or null to hide it.
    */
   fun collapseJobs(raws: List<Pair<String, String?>>): Map<String, String?> {
-    val parsed = raws.map { (key, raw) -> key to (parseRaw(raw) as? Control.Job)?.let { it.job to raw } }
-    val first = HashMap<String, String>()
-    val latest = HashMap<String, String?>()
-    for ((key, job) in parsed) {
-      if (job == null) continue
-      first.putIfAbsent(job.first, key)
-      latest[job.first] = job.second
-    }
     val out = HashMap<String, String?>()
-    for ((key, job) in parsed) {
-      if (job == null) continue
-      out[key] = if (first[job.first] == key) latest[job.first] else null
+    val card = HashMap<String, String>() // job id to the key its running card is shown at
+    val answers = HashMap<String, MutableList<String>>() // job id to "running" answers seen so far
+    for ((key, raw) in raws) when (val c = parseRaw(raw)) {
+      is Control.Job -> {
+        val at = card[c.job]
+        if (at == null) card[c.job] = key else out[key] = null
+        out[at ?: key] = raw
+        if (c.finished) card -= c.job
+        answers.remove(c.job)?.forEach { out[it] = null }
+      }
+      is Control.Reply -> c.job?.let { if (c.status == "running") answers.getOrPut(it) { ArrayList() } += key }
+      else -> Unit
     }
     return out
   }

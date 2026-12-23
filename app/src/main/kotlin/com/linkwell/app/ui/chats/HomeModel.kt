@@ -9,6 +9,7 @@ import com.linkwell.app.data.db.ended
 import com.linkwell.app.data.db.searchText
 import com.linkwell.app.sync.Connection
 import com.linkwell.app.ui.common.KnownFace
+import com.linkwell.app.data.inOrder
 import com.linkwell.app.ui.common.KnownFaces
 import com.linkwell.app.ui.settings.PhoneKind
 import com.linkwell.app.ui.settings.myPhones
@@ -63,7 +64,7 @@ class HomeModel(context: Context) : ViewModel() {
   private val dao = container.db.chats()
   private val sharing = SharingStarted.WhileSubscribed(5_000)
 
-  private val rows: StateFlow<List<ChatRow>?> = dao.chatRows().stateIn(viewModelScope, sharing, null)
+  private val rows: StateFlow<List<ChatRow>?> = combine(dao.chatRows(), container.newChats.since, ::inOrder).stateIn(viewModelScope, sharing, null)
   private val known = rows.filterNotNull()
 
   // Reading a key for the first time asks the Keystore, for every chat: the list does not wait for that.

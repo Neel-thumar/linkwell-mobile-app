@@ -11,6 +11,7 @@ import com.linkwell.core.crypto.FileCrypto
 import com.linkwell.core.hub.ChannelDto
 import com.linkwell.core.hub.HubCapabilities
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
@@ -195,8 +196,9 @@ class FilesTest {
     val store = FakeStore()
     val engine = ChatEngine(hub.device("dA"), store, FakeKeys().apply { map["c1"] = key }, { Me("dA", "alice") }, { caps }, FakeMedia(), hub.transfer, online = { online })
     engine.refreshChats()
-    val first = launch { engine.sendFile("c1", photo, meta, "one") }
-    val second = launch { engine.sendFile("c1", photo, meta, "two", after = first) }
+    val first = launch(start = CoroutineStart.UNDISPATCHED) { engine.sendFile("c1", photo, meta, "one") }
+    Thread.sleep(3) // the time decides the order, in milliseconds
+    val second = launch(start = CoroutineStart.UNDISPATCHED) { engine.sendFile("c1", photo, meta, "two", after = first) }
     first.join(); second.join(); online = true
     val third = launch { engine.sendFile("c1", photo, meta, "three", after = second) }
     engine.flushQueued(); third.join(); engine.flushQueued()

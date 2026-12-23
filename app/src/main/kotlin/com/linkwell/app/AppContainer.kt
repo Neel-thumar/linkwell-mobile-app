@@ -73,6 +73,7 @@ class Session(
   peerLinks: com.linkwell.core.calls.PeerLinkFactory,
   invites: InviteStore,
   leftovers: LeftoverStore,
+  onNewChat: (String) -> Unit,
   online: () -> Boolean,
 ) {
   @Volatile var identity: Identity = identity
@@ -81,7 +82,7 @@ class Session(
     internal set
   val hub = OkHttpHub(identity.server, deviceToken = { this.identity.token }, appToken = { this.identity.appToken })
   val engine = ChatEngine(hub, store, keys, { Me(this.identity.deviceId, this.identity.username) }, { this.caps }, media, hub, autoFetch, online = online)
-  val flows = AccountFlows(hub, { this.identity }, keys, { this.caps }, onAccountSignedOut, invites, leftovers = leftovers)
+  val flows = AccountFlows(hub, { this.identity }, keys, { this.caps }, onAccountSignedOut, invites, leftovers = leftovers, onNewChat = onNewChat)
   /** Voice calls (hub feature `calls`); idle unless the user calls or a call rings. */
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
   val calls = com.linkwell.core.calls.CallEngine(
@@ -123,6 +124,8 @@ class AppContainer(context: Context) {
   /** Whose data is on this phone, readable without the key store. */
   private val owner = com.linkwell.app.data.PhoneOwner(context.getSharedPreferences("owner", Context.MODE_PRIVATE))
   private val leftovers = com.linkwell.app.data.SavedLeftovers(context.getSharedPreferences("leftovers", Context.MODE_PRIVATE))
+  /** Lets a chat without messages stand where it belongs in the list. */
+  val newChats = com.linkwell.app.data.NewChats(context)
   private val hubs = com.linkwell.app.data.HubMemory(context.getSharedPreferences("hubs", Context.MODE_PRIVATE))
   private val archive = com.linkwell.app.data.ChatArchive(db.chats())
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -201,7 +204,7 @@ class AppContainer(context: Context) {
 
   private fun buildSession(id: Identity, caps: HubCapabilities) =
     Session(id, caps, store, keys, media, ::autoFetch, onAccountSignedOut = { signedOutByHub.value = true }, peerLinks = peerLinks,
-      invites = invites, leftovers = leftovers, online = { network.online.value })
+      invites = invites, leftovers = leftovers, onNewChat = newChats::add, online = { network.online.value })
 
   /** Received photos and voice notes download at once (when allowed); other files wait for a tap. */
   private fun autoFetch(a: com.linkwell.core.chat.Attachment): Boolean =
@@ -554,6 +557,7 @@ class AppContainer(context: Context) {
     agentDrafts.clear()
     avatars.clear()
     leftovers.clear()
+    newChats.clear()
     secure.clear()
     keys.forget()
     db.clearAllTables()

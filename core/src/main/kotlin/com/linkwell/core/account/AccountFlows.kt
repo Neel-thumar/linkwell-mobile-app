@@ -101,6 +101,8 @@ class AccountFlows(
   private val invites: InviteStore = MemoryInvites(),
   private val now: () -> Long = System::currentTimeMillis,
   private val leftovers: LeftoverStore = MemoryLeftovers(),
+  /** A chat this phone just made or joined: nothing is written in it yet, so its messages cannot say how new it is. */
+  private val onNewChat: (chatId: String) -> Unit = {},
 ) {
   private val sessionLock = Mutex()
 
@@ -157,6 +159,7 @@ class AccountFlows(
     leftovers.remove(ch.id)
     try {
       api.assignDevice(id.deviceId, ch.id)
+      onNewChat(ch.id)
     } catch (e: Exception) {
       withContext(NonCancellable) { leftovers.put(unfinished) }
       throw e
@@ -323,6 +326,7 @@ class AccountFlows(
       if (r.status == "pending" || chatId == null) throw ApprovalNeededException()
       link.key?.let(Enc1Key::parse)?.let { keys.saveOlder(chatId, it) }
       api.assignDevice(id.deviceId, chatId)
+      if (r.status != "already_member") onNewChat(chatId)
       Accepted(chatId, r.status == "already_member")
     }
   }

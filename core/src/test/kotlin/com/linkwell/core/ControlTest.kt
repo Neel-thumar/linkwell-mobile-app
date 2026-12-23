@@ -82,6 +82,15 @@ class ControlTest {
     assertFalse(out.containsKey("x"))
   }
 
+  @Test fun `a job that runs again gets a new card, and its running answer goes`() {
+    fun job(state: String) = """{"k":"job","d":{"job":1,"state":"$state","label":"demo"}}"""
+    val answer = """{"k":"reply","d":{"re":"c1","status":"running","text":"Job 1 running","job":1}}"""
+    val out = ControlCodec.collapseJobs(listOf("a" to answer, "b" to job("running"), "c" to job("done"), "d" to job("running"), "e" to answer))
+    assertNull(out["a"]); assertTrue(out.containsKey("a"))
+    assertEquals(job("done"), out["b"]); assertNull(out["c"]); assertEquals(job("running"), out["d"])
+    assertFalse(out.containsKey("e")) // no update after it yet
+  }
+
   @Test fun `phone sends a command and receives a card from the script`() = runTest {
     val hub = FakeHub().apply { channels += ChannelDto("c1", "json", "Laptop", encrypted = true) }
     val key = Enc1Key.generate()
