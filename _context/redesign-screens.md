@@ -109,10 +109,10 @@ Files: `chat/ChatScreen.kt`, `ChatMenu.kt`, `ChatItems.kt`, `MessageBubble.kt`, 
 | Offline | composer works; call button shows the sentence of 4.5 with "Send a message" |
 
 ## Package D: chat info, key, media, calls
-Files: `chat/ChatInfoScreen.kt`, `ChatPrivacyScreen.kt`, `ChatKeyScreen.kt` (delete when replaced), `WallpaperScreen.kt`, `Wallpapers.kt`, `MediaFilesScreen.kt`, `PhotoViewerScreen.kt`, `StarredScreen.kt`, `ChatExport.kt`, `calls/*`.
+Files: `chat/ChatInfoScreen.kt`, `ChatPrivacyScreen.kt`, `InfoPreviews.kt`, `WallpaperScreen.kt`, `Wallpapers.kt`, `MediaFilesScreen.kt`, `PhotoViewerScreen.kt`, `StarredScreen.kt`, `ChatExport.kt`, `calls/*`.
 
 **Chat info** `ChatInfoScreen(chatId, open, back, closeChat)`: hero avatar and name (rename), presence → "Show code" (every chat I may invite to) → Photos and files, Starred, Wallpaper → people (group; ⋮ on a row: remove) → Privacy (one plain sentence, ChatPrivacyKey) → Save a copy, Delete messages from this phone → exactly one of Leave, Delete for everyone, Remove from this phone by `chatExit` (none while null). After it: `closeChat`.
-**Privacy** `ChatPrivacyScreen(chatId, enterKey, open, back)`: what is private and what the server sees; "Advanced" reveals show, copy (sensitive clipboard), enter (`mono` field), key history, "Make a new chat key" → `ChatCodeKey(chatId, justMade = true)`. The key hides again when leaving.
+**Privacy** `ChatPrivacyScreen(chatId, enterKey, open, back)`: what is private and what the server sees; "Advanced" reveals show, copy (sensitive clipboard), enter (`mono` field), key history, "Make a new chat key" → `ChatCodeKey(chatId, justMade = true)`; on servers with `key-id` only for the chat's owner while connected, because a key others cannot recognise as current locks people out. The key hides again when leaving.
 **Photos and files**: `FilterToggle`s Photos, Files; grid with 2 dp gaps, plain rows. **Viewer**: black, pinch, save, share. **Starred**: messages with chat name and date; tap → `ChatKey(id, focus)`. **Wallpaper**: preview strip with two bubbles, plain swatches; new defaults fit paper and leaf, stored names must still load.
 **Call** `CallOverlay`: `CallColors.background`; `CallHeader`; `CallControls` (Mute, Camera, Speaker); End alone, bottom centre; incoming: Decline and Answer. One line of why before the first microphone request. Unreachable: "Send a message". Refused camera: go on with voice.
 
