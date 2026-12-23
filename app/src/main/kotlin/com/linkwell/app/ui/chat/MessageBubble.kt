@@ -1,271 +1,262 @@
 package com.linkwell.app.ui.chat
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
-import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.foundation.clickable
-import com.linkwell.app.ui.components.richText
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import com.linkwell.app.data.db.ReactionEntity
-import com.linkwell.app.ui.common.clockTime
-import com.linkwell.app.ui.components.Avatar
+import com.linkwell.app.ui.components.Bubble
+import com.linkwell.app.ui.components.BubbleMeta
+import com.linkwell.app.ui.components.BubbleNote
+import com.linkwell.app.ui.components.BubbleQuote
+import com.linkwell.app.ui.components.BubbleText
 import com.linkwell.app.ui.components.LwIcons
-import com.linkwell.app.ui.theme.BrandGradient
+import com.linkwell.app.ui.components.MessageStatus
+import com.linkwell.app.ui.components.PeerAvatar
+import com.linkwell.app.ui.components.ReactionCount
+import com.linkwell.app.ui.components.ReactionStrip
+import com.linkwell.app.ui.components.SenderName
+import com.linkwell.app.ui.components.bubbleGap
+import com.linkwell.app.ui.components.richText
+import com.linkwell.app.ui.theme.Corners
 import com.linkwell.app.ui.theme.LinkWellTheme
-import com.linkwell.app.ui.theme.SenderColors
-import com.linkwell.app.ui.theme.stableIndex
+import com.linkwell.app.ui.theme.MonoStyle
+import com.linkwell.app.ui.theme.Motion
+import com.linkwell.app.ui.theme.Sizes
+import com.linkwell.app.ui.theme.Space
+import com.linkwell.core.chat.Attachment
 import com.linkwell.core.chat.ChatMessage
 import com.linkwell.core.chat.Content
 import com.linkwell.core.chat.SendState
+import com.linkwell.core.control.Control
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
 
-/** Centered day label ("Today", "Yesterday", ...). */
+/** What a tap in the list does. One object for the whole list, so rows are not redrawn for new lambdas. */
+@Stable
+class MessageEvents(
+  /** Tap on the bubble: actions, or try again, or unlock. */
+  val tap: (ChatMessage) -> Unit = {},
+  val actions: (ChatMessage) -> Unit = {},
+  /** Tap on a photo, voice message or file: open, play, download, try again. */
+  val file: (ChatMessage, Attachment) -> Unit = { _, _ -> },
+  val reply: (ChatMessage) -> Unit = {},
+  val quote: (Quote) -> Unit = {},
+  val react: (ChatMessage, String) -> Unit = { _, _ -> },
+  val command: (String, JsonObject?) -> Unit = { _, _ -> },
+  val confirm: (Control.Confirm, String) -> Unit = { _, _ -> },
+  val form: (Control.Form, JsonObject) -> Unit = { _, _ -> },
+)
+
+internal fun statusOf(m: ChatMessage, read: Boolean): MessageStatus? = when {
+  !m.mine || m.deleted -> null
+  m.state == SendState.FAILED -> MessageStatus.Failed
+  m.queued -> MessageStatus.WaitingToSend
+  m.state == SendState.SENDING -> MessageStatus.Sending
+  read -> MessageStatus.Read
+  else -> MessageStatus.Sent
+}
+
+/** The line under a bubble, and whether it is a failure. */
+internal fun noteOf(m: ChatMessage, busy: String?, hint: String?): Pair<String, Boolean>? = when {
+  busy != null -> busy to false
+  m.mine && m.state == SendState.FAILED -> "Not sent. Tap to try again" to true
+  m.mine && m.queued -> "Will send when connected" to false
+  hint != null -> hint to false
+  else -> null
+}
+
+/** One message with everything around it: whose it is, what it answers, reactions, state. Swipe right to answer. */
 @Composable
-fun DayChip(label: String) {
-  Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
-    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f), tonalElevation = 1.dp) {
-      Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp))
+fun MessageRow(
+  item: ChatItem.Msg, group: Boolean, events: MessageEvents, modifier: Modifier = Modifier,
+  attachment: Attachment? = null, quote: Quote? = null, reactions: Reactions? = null, read: Boolean = false, starred: Boolean = false,
+  canReply: Boolean = false, photoVersion: String? = null, highlight: String? = null, flash: Boolean = false, busy: String? = null, hint: String? = null,
+) {
+  val m = item.m
+  val c = LinkWellTheme.colors
+  val lit by animateFloatAsState(if (flash) 1f else 0f, Motion.spec(400), label = "flash")
+  SwipeToReply(
+    canReply, { events.reply(m) },
+    modifier.fillMaxWidth().padding(top = bubbleGap(item.first)).drawBehind {
+      // From edge to edge of the screen, over the list's side padding.
+      val side = Space.m.toPx()
+      if (lit > 0f) drawRect(c.accent, Offset(-side, 0f), Size(size.width + 2 * side, size.height), alpha = 0.22f * lit)
+    },
+  ) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (m.mine) Arrangement.End else Arrangement.Start, verticalAlignment = Alignment.Bottom) {
+      if (group && !m.mine) {
+        if (item.last) PeerAvatar(m.senderDeviceId, photoVersion, m.senderName, Sizes.avatarTiny) else Spacer(Modifier.width(Sizes.avatarTiny))
+        Spacer(Modifier.width(6.dp))
+      }
+      Column(Modifier.weight(1f, fill = false), horizontalAlignment = if (m.mine) Alignment.End else Alignment.Start) {
+        MessageBubble(item, group, events, attachment, quote, statusOf(m, read), starred, highlight)
+        if (reactions != null && !m.deleted) ReactionStrip(reactions.list) { r: ReactionCount -> events.react(m, r.emoji) }
+        noteOf(m, busy, hint)?.let { (text, danger) -> BubbleNote(text, danger) }
+      }
     }
   }
+}
+
+@Composable
+private fun MessageBubble(
+  item: ChatItem.Msg, group: Boolean, events: MessageEvents, attachment: Attachment?, quote: Quote?, status: MessageStatus?, starred: Boolean, highlight: String?,
+) {
+  val m = item.m
+  val file = attachment?.takeIf { !m.deleted }
+  val named = group && !m.mine && item.first
+  val above: (@Composable () -> Unit)? = if (named || quote != null) ({
+    if (named) SenderName(m.senderName, m.senderName)
+    quote?.let { q -> BubbleQuote(q.name, q.text, q.colorKey, m.mine, onClick = if (q.localId != null) ({ events.quote(q) }) else null) }
+  }) else null
+  val meta: @Composable () -> Unit = { BubbleMeta(item.time, m.mine, status = status, edited = m.edited && !m.deleted, starred = starred) }
+  val holds = !m.deleted
+  Bubble(
+    m.mine, Modifier.longPress(holds) { events.actions(m) }, item.first, item.last, flush = file != null,
+    onClick = if (holds) ({ events.tap(m) }) else null,
+  ) {
+    if (file != null) FileBody(m, file, above, highlight, meta) { events.file(m, file) }
+    else WordsBody(m, highlight, above, meta)
+  }
+}
+
+@Composable
+private fun WordsBody(m: ChatMessage, highlight: String?, above: (@Composable () -> Unit)?, meta: @Composable () -> Unit) {
+  val plain = !m.deleted && (m.content == Content.TEXT || (m.content == Content.MEDIA && !m.body.isNullOrBlank()))
+  when {
+    plain -> BubbleText(linked(m.body.orEmpty(), highlight, m.mine), m.mine, above = above, meta = meta)
+    m.content == Content.OTHER && !m.deleted -> BubbleText(AnnotatedString(m.body.orEmpty()), m.mine, style = MonoStyle, above = above, meta = meta)
+    else -> BubbleText(AnnotatedString(messageWords(m)), m.mine, quiet = true, above = above, meta = meta)
+  }
+}
+
+@Composable
+private fun ColumnScope.FileBody(m: ChatMessage, a: Attachment, above: (@Composable () -> Unit)?, highlight: String?, meta: @Composable () -> Unit, onTap: () -> Unit) {
+  val beside = Modifier.padding(horizontal = 9.dp)
+  above?.let { Column(beside.padding(top = 5.dp)) { it() } }
+  // One width for the file and the words under it.
+  val wide = Modifier.width(if (a.isImage) photoWidth(a) else 264.dp)
+  when {
+    a.isImage -> PhotoContent(a, if (m.mine) "Your photo" else "Photo from ${m.senderName}", m.queued, onTap)
+    a.isAudio -> Box(wide.padding(start = 6.dp, end = 9.dp, top = 4.dp)) { VoiceContent(a, m.mine, m.queued, onTap) }
+    else -> Box(wide) { FileContent(a, m.mine, m.queued, onTap) }
+  }
+  val caption = m.body?.takeIf { it.isNotBlank() }
+  if (caption != null) Box(wide.then(beside).padding(top = 6.dp, bottom = 3.dp)) { BubbleText(linked(caption, highlight, m.mine), m.mine, Modifier.fillMaxWidth(), meta = meta) }
+  else Box(Modifier.align(Alignment.End).then(beside).padding(top = 3.dp, bottom = 1.dp)) { meta() }
+}
+
+/** The text with links and search marks, made once per text. */
+@Composable
+private fun linked(text: String, highlight: String?, mine: Boolean): AnnotatedString {
+  val c = LinkWellTheme.colors
+  return remember(text, highlight, mine, c) { richText(text, highlight, if (mine) c.onMine else c.accent, if (mine) c.mineInset else c.accentSoft) }
 }
 
 /**
- * One message: bubble with optional sender name, reply quote, reactions and status.
- * Swipe right to reply, long press for actions, tap a failed message to retry.
+ * A long press anywhere on a bubble, also on the photo or link inside it (those keep the tap for themselves, so a normal long-click
+ * around them never fires). After it fires, the rest of the gesture is swallowed, so nothing is tapped on release.
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun MessageRow(
-  item: ChatItem.Msg,
-  group: Boolean,
-  replied: ChatMessage?,
-  reactions: List<ReactionEntity>,
-  read: Boolean,
-  canReply: Boolean,
-  onReply: () -> Unit,
-  onLongPress: () -> Unit,
-  onTap: () -> Unit,
-  highlight: String? = null,
-  senderAvatarVersion: String? = null,
-  attachment: com.linkwell.core.chat.Attachment? = null,
-  /** Text for the quoted message when it is a photo or file without a caption. */
-  quoteText: String? = null,
-  onOpenAttachment: () -> Unit = {},
-  onFetchAttachment: () -> Unit = {},
-  starred: Boolean = false,
-  /** Briefly marks this message (after jumping to it). */
-  flash: Boolean = false,
-  onQuoteTap: () -> Unit = {},
-) {
-  val m = item.m
-  val lw = LinkWellTheme.colors
-  val colors = MaterialTheme.colorScheme
+private fun Modifier.longPress(enabled: Boolean, onLongPress: () -> Unit): Modifier {
+  if (!enabled) return this
   val haptics = LocalHapticFeedback.current
-  val scope = rememberCoroutineScope()
+  val act by rememberUpdatedState(onLongPress)
+  return semantics { onLongClick("Reply, react and more") { act(); true } }.pointerInput(Unit) {
+    awaitEachGesture {
+      val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+      val ended = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+        while (true) {
+          val e = awaitPointerEvent(PointerEventPass.Final)
+          if (e.changes.size > 1 || e.changes.any { it.changedToUpIgnoreConsumed() || !it.pressed || (it.position - down.position).getDistance() > viewConfiguration.touchSlop }) break
+        }
+      }
+      if (ended != null) return@awaitEachGesture
+      haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+      act()
+      do {
+        val e = awaitPointerEvent(PointerEventPass.Initial)
+        e.changes.forEach { it.consume() }
+      } while (e.changes.any { it.pressed })
+    }
+  }
+}
+
+/** Follows the finger to the right; let go past the threshold (a buzz tells) to answer, before it to change your mind. */
+@Composable
+private fun SwipeToReply(enabled: Boolean, onReply: () -> Unit, modifier: Modifier, content: @Composable () -> Unit) {
   val offset = remember { Animatable(0f) }
-  val threshold = with(LocalDensity.current) { 64.dp.toPx() }
-  val senderColor = SenderColors[stableIndex(m.senderDeviceId, SenderColors.size)]
-  val flashAlpha by androidx.compose.animation.core.animateFloatAsState(if (flash) 1f else 0f, androidx.compose.animation.core.tween(400), label = "flash")
-
-  val r = 20.dp; val tight = 6.dp
-  val shape = if (m.mine) RoundedCornerShape(r, if (item.first) r else tight, if (item.last) 4.dp else tight, r)
-  else RoundedCornerShape(if (item.first) r else tight, r, r, if (item.last) 4.dp else tight)
-
+  val scope = rememberCoroutineScope()
+  val haptics = LocalHapticFeedback.current
+  val reply by rememberUpdatedState(onReply)
+  val back = Motion.settle<Float>()
+  val c = LinkWellTheme.colors
   Box(
-    Modifier.fillMaxWidth().padding(top = if (item.first) 6.dp else 1.5.dp)
-      .background(colors.primary.copy(alpha = 0.14f * flashAlpha), RoundedCornerShape(12.dp))
-      .pointerInput(m.localId, canReply) {
-        if (!canReply) return@pointerInput
-        var fired = false
-        detectHorizontalDragGestures(
-          onDragStart = { fired = false },
-          onDragEnd = { scope.launch { offset.animateTo(0f, spring(dampingRatio = 0.6f)) } },
-          onDragCancel = { scope.launch { offset.animateTo(0f) } },
-        ) { change, delta ->
-          val next = (offset.value + delta * 0.6f).coerceIn(0f, threshold * 1.3f)
-          if (next > 0f) change.consume()
-          scope.launch { offset.snapTo(next) }
-          if (!fired && next >= threshold) {
-            fired = true
-            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-            onReply()
-          }
-        }
-      },
+    modifier.pointerInput(enabled, back) {
+      if (!enabled) return@pointerInput
+      val threshold = 64.dp.toPx()
+      var at = 0f
+      var past = false
+      fun rest() { at = 0f; past = false; scope.launch { offset.animateTo(0f, back) } }
+      detectHorizontalDragGestures(
+        onDragStart = { at = 0f; past = false },
+        onDragEnd = { if (past) reply(); rest() },
+        onDragCancel = { rest() },
+      ) { change, delta ->
+        at = (at + delta * 0.6f).coerceIn(0f, threshold * 1.3f)
+        if (at > 0f) change.consume()
+        val now = at >= threshold
+        if (now && !past) haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+        past = now
+        val to = at
+        scope.launch { offset.snapTo(to) }
+      }
+    },
   ) {
-    // Reply hint revealed by the swipe.
-    Box(
-      Modifier.align(Alignment.CenterStart).padding(start = 8.dp)
-        .graphicsLayer { alpha = (offset.value / threshold).coerceIn(0f, 1f); scaleX = alpha; scaleY = alpha }
-        .size(32.dp).clip(CircleShape).background(colors.surface),
+    if (enabled) Box(
+      Modifier.align(Alignment.CenterStart).padding(start = Space.xs)
+        .graphicsLayer { val far = (offset.value / 64.dp.toPx()).coerceIn(0f, 1f); alpha = far; scaleX = far; scaleY = far }
+        .size(32.dp).clip(Corners.round).background(c.raised),
       contentAlignment = Alignment.Center,
-    ) { Icon(LwIcons.Reply, null, Modifier.size(18.dp), tint = colors.primary) }
-
-    Row(
-      Modifier.fillMaxWidth().offset { IntOffset(offset.value.roundToInt(), 0) },
-      horizontalArrangement = if (m.mine) Arrangement.End else Arrangement.Start,
-      verticalAlignment = Alignment.Bottom,
-    ) {
-      if (group && !m.mine) {
-        if (item.last) com.linkwell.app.ui.components.PeerAvatar(m.senderDeviceId, senderAvatarVersion, m.senderName, 30.dp) else Spacer(Modifier.width(30.dp))
-        Spacer(Modifier.width(8.dp))
-      }
-      Column(horizontalAlignment = if (m.mine) Alignment.End else Alignment.Start, modifier = Modifier.widthIn(max = 300.dp)) {
-        val bubbleBg = if (m.mine) Modifier.background(BrandGradient, shape) else Modifier.background(lw.bubbleTheirs, shape)
-        val textColor = if (m.mine) lw.onBubbleMine else lw.onBubbleTheirs
-        val meta = if (m.mine) lw.metaMine else colors.onSurfaceVariant
-        Column(
-          Modifier.clip(shape).then(bubbleBg)
-            .combinedClickable(
-              onClick = onTap,
-              onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); onLongPress() },
-            )
-            .padding(start = 14.dp, end = 12.dp, top = 9.dp, bottom = 7.dp),
-        ) {
-          if (group && !m.mine && item.first) {
-            Text(m.senderName, style = MaterialTheme.typography.labelLarge, color = senderColor, modifier = Modifier.padding(bottom = 2.dp))
-          }
-          if (m.replyTo != null && !m.deleted) Box(Modifier.clickable(enabled = replied != null, onClick = onQuoteTap)) { ReplyQuote(replied, m.mine, senderColor, quoteText) }
-          if (attachment != null && !m.deleted) {
-            Box(Modifier.padding(top = 2.dp, bottom = if (m.body.isNullOrBlank()) 2.dp else 6.dp)) {
-              AttachmentContent(attachment, m.mine, onOpenAttachment, onFetchAttachment)
-            }
-          }
-          val body: String
-          var italic = false
-          when {
-            m.deleted -> { body = "This message was deleted"; italic = true }
-            m.content == Content.LOCKED -> { body = "Encrypted message. Scan this chat's QR to read it."; italic = true }
-            m.content == Content.TOO_NEW -> { body = "Update LinkWell to see this message."; italic = true }
-            else -> body = m.body.orEmpty()
-          }
-          val showText = italic || !(m.content == Content.MEDIA && body.isBlank())
-          val linkColor = if (m.mine) Color.White else colors.primary
-          val hl = if (m.mine) Color.White.copy(alpha = 0.32f) else colors.primaryContainer
-          if (showText) Text(
-            if (italic || (m.content != Content.TEXT && m.content != Content.MEDIA)) androidx.compose.ui.text.AnnotatedString(body) else richText(body, highlight, linkColor, hl),
-            style = if (m.content == Content.OTHER) MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
-            else MaterialTheme.typography.bodyLarge,
-            color = if (italic) meta else textColor,
-            fontStyle = if (italic) FontStyle.Italic else FontStyle.Normal,
-          )
-          Row(Modifier.align(Alignment.End).padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (starred) {
-              Icon(LwIcons.StarFill, "Starred", Modifier.size(12.dp), tint = meta)
-              Spacer(Modifier.width(3.dp))
-            }
-            if (m.edited && !m.deleted) Text("edited · ", style = MaterialTheme.typography.labelSmall, color = meta)
-            Text(clockTime(m.createdAt), style = MaterialTheme.typography.labelSmall, color = meta)
-            if (m.mine && !m.deleted) {
-              Spacer(Modifier.width(4.dp))
-              when (m.state) {
-                SendState.SENDING -> Icon(LwIcons.Schedule, "Sending", Modifier.size(14.dp), tint = meta)
-                SendState.FAILED -> Icon(LwIcons.Error, "Not sent", Modifier.size(15.dp), tint = Color(0xFFFFD1D3))
-                SendState.SENT -> Icon(if (read) LwIcons.DoneAll else LwIcons.Check, if (read) "Read" else "Sent", Modifier.size(15.dp), tint = if (read) lw.readTick else meta)
-              }
-            }
-          }
-        }
-        if (m.state == SendState.FAILED) {
-          Text("Not sent · tap to retry", style = MaterialTheme.typography.labelSmall, color = colors.error, modifier = Modifier.padding(top = 3.dp, end = 4.dp))
-        }
-        if (reactions.isNotEmpty() && !m.deleted) Reactions(reactions)
-      }
-    }
-  }
-}
-
-@Composable
-private fun ReplyQuote(replied: ChatMessage?, mine: Boolean, accent: Color, quoteText: String? = null) {
-  val bar = if (mine) Color.White else if (replied != null) SenderColors[stableIndex(replied.senderDeviceId, SenderColors.size)] else accent
-  val bg = if (mine) Color.White.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant
-  val fg = if (mine) Color.White else MaterialTheme.colorScheme.onSurface
-  Row(Modifier.padding(bottom = 6.dp).clip(RoundedCornerShape(12.dp)).background(bg).height(IntrinsicSize.Min)) {
-    Box(Modifier.width(3.dp).fillMaxHeight().background(bar))
-    Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-      if (replied != null) {
-        Text(if (replied.mine) "You" else replied.senderName, style = MaterialTheme.typography.labelMedium, color = if (mine) Color.White else bar)
-        Text(
-          when { replied.deleted -> "Message deleted"; replied.content == Content.LOCKED -> "Encrypted message"; else -> replied.body?.takeIf { it.isNotBlank() } ?: quoteText.orEmpty() },
-          style = MaterialTheme.typography.bodySmall, color = fg.copy(alpha = 0.8f), maxLines = 2, overflow = TextOverflow.Ellipsis,
-        )
-      } else {
-        Text("Original message is no longer available", style = MaterialTheme.typography.bodySmall, fontStyle = FontStyle.Italic, color = fg.copy(alpha = 0.7f))
-      }
-    }
-  }
-}
-
-@Composable
-private fun Reactions(reactions: List<ReactionEntity>) {
-  Surface(
-    shape = CircleShape, color = MaterialTheme.colorScheme.surface, shadowElevation = 1.dp,
-    modifier = Modifier.offset(y = (-4).dp).padding(horizontal = 6.dp)
-      .border(2.dp, LinkWellTheme.colors.chatBackground, CircleShape),
-  ) {
-    Text(
-      reactions.groupBy { it.emoji }.entries.joinToString(" ") { (e, l) -> if (l.size > 1) "$e${l.size}" else e },
-      modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp), style = MaterialTheme.typography.labelLarge,
-    )
-  }
-}
-
-/** Shown in an empty chat. */
-@Composable
-fun EncryptedNotice(encrypted: Boolean) {
-  Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)) {
-      Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(LwIcons.Lock, null, Modifier.size(14.dp).alpha(0.8f), tint = MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.width(8.dp))
-        Text(
-          if (encrypted) "Messages are end-to-end encrypted. Only people in this chat can read them."
-          else "This chat is not encrypted.",
-          style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-      }
-    }
+    ) { Icon(LwIcons.Reply, null, Modifier.size(Sizes.iconSmall), tint = c.accent) }
+    Box(Modifier.offset { IntOffset(offset.value.roundToInt(), 0) }) { content() }
   }
 }

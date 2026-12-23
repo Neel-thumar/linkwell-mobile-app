@@ -37,14 +37,23 @@ Verified: 2026-12-23 (foundation, navigation and stubs; the entries of screens s
 - Careful: ids are stored on phones: never remove or rename one. `rose` and `mint` are old gradients; the new ones are `tint-rose`, `tint-mint`.
 ### [chat/MediaFilesScreen.kt](./chat/MediaFilesScreen.kt), [PhotoViewerScreen.kt](./chat/PhotoViewerScreen.kt), [StarredScreen.kt](./chat/StarredScreen.kt), [ChatExport.kt](./chat/ChatExport.kt)
 - Does: photo grid and file list; full-screen photo (zoom around the fingers, `boundPan` keeps it on screen, tap hides the bars, share, save); starred messages with Undo; one chat as text with the same lines as [ChatArchive](../data/ChatArchive.kt) (`rememberChatExporter` is also used by the chat screen). Previews of all of these: [InfoPreviews](./chat/InfoPreviews.kt).
-### [chat/](./chat/ChatScreen.kt)
-- Does: `ChatScreen.kt` (video and voice call buttons in the top bar of direct chats on hubs with `video-calls`/`calls`, asks microphone (+ camera) first; in a chat whose script sent a `hello`: command bar, `/commands`, dangerous or needsAuth commands ask for the phone lock first via `confirmWithDeviceLock`; top bar → Chat info; in-chat search bar with "n of m" and up/down; `focus` jumps to and flashes a message; per-chat draft saved to `chat_prefs`; list with SYSTEM notes; composer (Enter sends optional); long-press sheet: reactions, reply, star, copy, forward (→ `shareKey`), share (Android sheet), edit, delete), `ControlCards.kt` (cards for script messages: reply with Copy/Show more/Load more, confirm with countdown, menu, form, job with progress/Stop/View log; chips for what the phone sent), `ControlBar.kt` (command buttons above the composer from the script's `hello`, `/` autocomplete, All-commands sheet, `collapseJobCards`, `answeredCards`, `parseSlash`), `ScriptSetupScreen.kt` (after "My computer or script": server, pairing code, chat key, phone device id, each with a sensitive Copy), `ChatMenu.kt` (⋮ dropdown), files UI `MediaContent.kt`/`MediaPlayback.kt` (VoicePlayer, VoiceRecorder)/`FileActions.kt` (see [files](../../../../../../../../_context/files.md)), presence line in the header (`common/Presence.kt`, tested), `MessageBubble.kt` (`MessageRow`: grouped bubble shapes, gradient own bubbles, reply quote, ticks, reactions, swipe-right-to-reply with haptics; `DayChip`, `EncryptedNotice`), `ChatItems.kt` (`buildChatItems`: day headers and sender runs, pure and unit tested).
-- Careful: the list is `reverseLayout`; items are built oldest-first then reversed. Auto-scroll only when already at the bottom or when I sent.
+### [chat/ChatScreen.kt](./chat/ChatScreen.kt) (the conversation)
+- Does: wires one chat: top bar (`chatHead`), calls, pickers, permissions, sheets. Everything goes through:
+  - [ConversationModel](./chat/ConversationModel.kt): ViewModel per chat. [ChatWindow](../data/db/ChatWindow.kt) → `Rows` (newest first, off the main thread), arriving (first unread, catch-up sync, mark read), `goTo` jumps, in-chat search over the whole stored chat, voice recording, reactions shown before the hub confirms, unlocking.
+  - [MessageList](./chat/MessageList.kt): `MessageList` (stateless) and `Conversation` (first place, jumps, following, load older). [MessageBubble](./chat/MessageBubble.kt): one row, swipe to reply, long press. [ChatItems](./chat/ChatItems.kt): day, unread and message rows, `messageWords`, `quoteOf`; pure.
+  - [ChatDraft](./chat/ChatDraft.kt): text, reply and edit of one chat, per process (`Drafts`), text saved to `chat_prefs.draft`. [Composer](./chat/Composer.kt), [MessageActions](./chat/MessageActions.kt) (`messageCan`), [UnlockSheet](./chat/UnlockSheet.kt), [ChatMenu](./chat/ChatMenu.kt) (at most six items).
+  - [SendPreviewScreen](./chat/SendPreviewScreen.kt): picked photos or a file before sending; its caption is the chat's draft. [MediaContent](./chat/MediaContent.kt), [MediaPlayback](./chat/MediaPlayback.kt) (`VoicePlayer`, `VoiceRecorder`), [FileActions](./chat/FileActions.kt): see [files](../../../../../../../../_context/files.md).
+  - [ChatPreviews](./chat/ChatPreviews.kt): render these after any change here.
+- Used by: `Navigation.kt`; [common/Presence.kt](./common/Presence.kt) and `ChatItems.kt` also by home and Chat info.
+- Careful: the list is `reverseLayout`, index 0 is the newest. It is transparent until `model.placed`. `atBottom` changes only by the person's scrolling, never by a message arriving; follow depends on that.
+- Careful: child clickables (photo, link) swallow long clicks, so `Modifier.longPress` listens itself. Do not replace it with `onLongClick` of the bubble.
+- Careful: write a draft only through `ChatDraft` while a chat is open. Other text found in the database counts as shared from elsewhere and is merged in, so a save must never be cancelled halfway.
+- Careful: `ACTION_IMAGE_CAPTURE` throws without the CAMERA permission, because the manifest declares it. Ask first.
 ### [qr/](./qr/CodeScreens.kt)
 - Does: `Qr.kt` (`QrCode` drawing, `scanQr` Google code scanner), `CodeScanner.kt` (`rememberCodeScanner`: the one way to scan; recognises chat, phone and AI codes and routes them), `CodeScreens.kt` (`MyCodeScreen`, `ChatCodeScreen`, `PhoneCodeScreen`, stubs), `JoinChatScreen.kt` (stub).
 - Careful: a code's text holds secrets: screen memory only, never a navigation key, saved state, log, clipboard or share.
 ### Stubs of the redesign
-- [NewGroupScreen](./chats/NewGroupScreen.kt), [SendPreviewScreen](./chat/SendPreviewScreen.kt).
+- [NewGroupScreen](./chats/NewGroupScreen.kt).
 ### [chat/ControlCards.kt](./chat/ControlCards.kt), [chat/ControlBar.kt](./chat/ControlBar.kt)
 - Does: `ControlRow` draws a computer's messages as cards (reply with Copy/Show more/Load more, confirm with countdown, menu, form, job with progress/Stop/View log) and what this phone sent as chips. `CommandBar` (buttons above the composer from the computer's `hello`, suggestions while typing `/`), `CommandSheet` ("All actions"), pure and tested: `collapseJobCards`, `answeredCards`, `parseSlash`, `suggestions`.
 - Used by: [ChatScreen](./chat/ChatScreen.kt), which does the phone-lock check (`runCommand`, `cap.gated`); the bar only passes the `Cap` on. Spec: [device control](../../../../../../../../_context/device-control-protocol.md).
@@ -75,10 +84,19 @@ Verified: 2026-12-23 (foundation, navigation and stubs; the entries of screens s
 - Does: `AppScope`, `friendlyError` (never shows exception text, looks inside wrappers; tested), `Runner`/`rememberRunner` (one job at a time; `tag` + `isBusy(tag)` for pages with several buttons, `onError` to show a failure in place), `WorkModel` (ViewModel base for input and work that must survive rotation but not reach saved state), `rememberPaste`, `Connection.line` (sync state → `ConnectionLine`), time formatting (`shortTime`, `clockTime`, `dayAndTime`).
 - Careful: a Runner's `onDone` is skipped once the screen is left; what must happen in any case goes in `block`.
 
+## Decisions
+- 2026-12-23 A draft lives in one `ChatDraft` per chat and process, shared by composer and send preview, because a caption or half-typed text must survive rotation, leaving and going back.
+- 2026-12-23 A tap on a text bubble opens its actions, because long press may not be the only way.
+- 2026-12-23 A chat code of another chat scanned in Unlock goes to the join question, because joining it silently would surprise.
+
+## Lessons
+- 2026-12-23 Day headers need unique keys: phones with different clocks can bring the same day twice, and equal LazyColumn keys crash.
+
 ## Open items
 - The redesign has only been rendered as previews, never run on a device.
 - AI chats: the hub keeps a message whose answer got lost, sync stores it as a second row, and `retry` then breaks on the unique `serverId` and stays "Not sent" (read in the code, not tried). Fix in core [AgentRooms](../../../../../../../../core/src/main/kotlin/com/linkwell/core/agent/AgentRooms.kt) `sync`/`publish`.
 - Signing another phone out was read in the hub's source, never tried against a hub.
 - No way to get a new one-time code for an existing computer chat; core would need one.
 - Ideas not built: typing indicators (need WebSocket), multi-select, widget, two-pane layout, video playback.
-- In-chat search scans only messages loaded on this phone (all local history), not older hub pages not yet fetched.
+- In-chat search covers every message stored on this phone, not older ones still on the hub (`500+` when there are more hits).
+- Conversation: file upload shows a spinner only, no progress or cancel (core has neither). Voice recording held after leaving still says "Recording" (`RecordingBar` has one label). Forward takes text only.

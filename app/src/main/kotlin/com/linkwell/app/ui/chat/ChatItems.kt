@@ -1,58 +1,106 @@
 package com.linkwell.app.ui.chat
 
+import androidx.compose.runtime.Immutable
+import com.linkwell.app.ui.common.dateFormat
+import com.linkwell.core.chat.Attachment
 import com.linkwell.core.chat.ChatMessage
 import com.linkwell.core.chat.Content
+import com.linkwell.core.control.Control
+import com.linkwell.core.control.ControlCodec
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
+import kotlin.math.abs
 
-/** One row of the message list: a day header or a message with its place in a run. */
+/** One row of the message list: a day header, the "new messages" line, or a message with its place in a run. */
+@Immutable
 sealed interface ChatItem {
   val key: String
 
-  data class Day(val label: String) : ChatItem { override val key = "day-$label" }
+  data class Day(val label: String, override val key: String) : ChatItem
+
+  /** Where reading stopped; stands above the first unread message. */
+  data class Unread(val count: Int) : ChatItem { override val key = "unread" }
 
   /**
    * [first]/[last]: first and last bubble of a run of messages from the same sender
-   * within a few minutes. Runs sit closer together and only the last bubble gets a "tail".
+   * within a few minutes. Runs sit closer together. [time] ("14:05") and [control] are worked out
+   * with the list, so drawing a row does neither.
    */
-  data class Msg(val m: ChatMessage, val first: Boolean, val last: Boolean) : ChatItem { override val key = m.localId }
+  data class Msg(val m: ChatMessage, val first: Boolean, val last: Boolean, val time: String = "", val control: Control? = null) : ChatItem { override val key = m.localId }
 }
 
 private const val RUN_GAP_SECONDS = 5 * 60
 
-/** Builds list rows in time order (oldest first). Pure, so it can be unit tested. */
-fun buildChatItems(messages: List<ChatMessage>, zone: ZoneId = ZoneId.systemDefault(), today: LocalDate = LocalDate.now(zone)): List<ChatItem> {
+/**
+ * Builds list rows in time order (oldest first). Pure, so it can be unit tested.
+ * [unreadFrom]: local id of the message the "new messages" line goes above.
+ */
+fun buildChatItems(
+  messages: List<ChatMessage>, zone: ZoneId = ZoneId.systemDefault(), today: LocalDate = LocalDate.now(zone),
+  unreadFrom: String? = null, unreadCount: Int = 0,
+): List<ChatItem> {
   val out = ArrayList<ChatItem>(messages.size + 8)
+  val clock = dateFormat("HH:mm")
+  val times = messages.map { m -> (runCatching { Instant.parse(m.createdAt) }.getOrDefault(Instant.EPOCH)).atZone(zone) }
+  fun sameRun(i: Int, j: Int): Boolean {
+    val a = messages.getOrNull(i) ?: return false
+    val b = messages.getOrNull(j) ?: return false
+    if (a.senderDeviceId != b.senderDeviceId || a.content == Content.SYSTEM || b.content == Content.SYSTEM || b.localId == unreadFrom) return false
+    return times[i].toLocalDate() == times[j].toLocalDate() && abs(times[j].toEpochSecond() - times[i].toEpochSecond()) <= RUN_GAP_SECONDS
+  }
   var lastDay: LocalDate? = null
   for ((i, m) in messages.withIndex()) {
-    val t = instant(m)
-    val day = t.atZone(zone).toLocalDate()
-    if (day != lastDay) {
-      out += ChatItem.Day(dayLabel(day, today))
-      lastDay = day
-    }
-    val prev = messages.getOrNull(i - 1)
-    val next = messages.getOrNull(i + 1)
-    out += ChatItem.Msg(m, first = !sameRun(prev, m, zone), last = !sameRun(m, next, zone))
+    val day = times[i].toLocalDate()
+    // The key gets its number below: with clocks that differ a day can come twice, and equal keys crash the list.
+    if (day != lastDay) { out += ChatItem.Day(dayLabel(day, today), "day-$day"); lastDay = day }
+    if (m.localId == unreadFrom) out += ChatItem.Unread(unreadCount)
+    val control = if (m.content == Content.CONTROL) ControlCodec.parseRaw(m.raw, m.mine) else null
+    out += ChatItem.Msg(m, first = !sameRun(i - 1, i), last = !sameRun(i, i + 1), time = times[i].format(clock), control = control)
+  }
+  // Counted from the newest, so loading older messages does not rename the headers on screen.
+  val seen = HashMap<String, Int>()
+  for (i in out.indices.reversed()) (out[i] as? ChatItem.Day)?.let { d ->
+    val n = seen.merge(d.key, 1, Int::plus)!!
+    if (n > 1) out[i] = d.copy(key = "${d.key}#$n")
   }
   return out
 }
 
-private fun sameRun(a: ChatMessage?, b: ChatMessage?, zone: ZoneId): Boolean {
-  if (a == null || b == null || a.senderDeviceId != b.senderDeviceId) return false
-  if (a.content == Content.SYSTEM || b.content == Content.SYSTEM) return false
-  val ta = instant(a); val tb = instant(b)
-  return ta.atZone(zone).toLocalDate() == tb.atZone(zone).toLocalDate() && kotlin.math.abs(tb.epochSecond - ta.epochSecond) <= RUN_GAP_SECONDS
+/** The message the "new messages" line stands above: [unreadId], or the next one that is [shown] when that one is folded into a card. */
+internal fun unreadAnchor(messages: List<ChatMessage>, shown: List<ChatMessage>, unreadId: String?): String? {
+  if (unreadId == null) return null
+  val ids = shown.mapTo(HashSet()) { it.localId }
+  val from = messages.indexOfFirst { it.localId == unreadId }
+  if (from < 0) return null
+  return (from until messages.size).firstOrNull { messages[it].localId in ids }?.let { messages[it].localId }
 }
-
-private fun instant(m: ChatMessage): Instant = runCatching { Instant.parse(m.createdAt) }.getOrDefault(Instant.EPOCH)
 
 fun dayLabel(day: LocalDate, today: LocalDate): String = when {
   day == today -> "Today"
   day == today.minusDays(1) -> "Yesterday"
-  day.isAfter(today.minusDays(7)) -> day.format(DateTimeFormatter.ofPattern("EEEE"))
-  day.year == today.year -> day.format(DateTimeFormatter.ofPattern("EEE, d MMM"))
-  else -> day.format(DateTimeFormatter.ofPattern("d MMM yyyy"))
+  day.isAfter(today.minusDays(7)) && day.isBefore(today) -> day.format(dateFormat("EEEE"))
+  day.year == today.year -> day.format(dateFormat("EEE, d MMM"))
+  else -> day.format(dateFormat("d MMM yyyy"))
+}
+
+/** A message in a few words, for quotes, the reply strip and the actions sheet. */
+fun messageWords(m: ChatMessage, a: Attachment? = null): String = when {
+  m.deleted -> "This message was deleted"
+  m.content == Content.LOCKED -> "This phone can't open this message yet"
+  m.content == Content.TOO_NEW -> "Update LinkWell to see this message"
+  !m.body.isNullOrBlank() -> m.body!!
+  a != null -> a.preview
+  m.content == Content.MEDIA -> "Photo or file"
+  else -> "Message"
+}
+
+/** The message another one answers, as drawn inside its bubble. */
+@Immutable
+data class Quote(val localId: String?, val name: String?, val text: String, val colorKey: String?)
+
+internal fun quoteOf(m: ChatMessage, replied: Map<String, ChatMessage>, files: Map<String, Attachment>): Quote? {
+  val id = m.replyTo?.takeIf { !m.deleted } ?: return null
+  val q = replied[id]?.takeIf { !it.hidden } ?: return Quote(null, null, "This message is no longer here", null)
+  return Quote(q.localId, if (q.mine) "You" else q.senderName, messageWords(q, files[q.localId]), q.senderName)
 }
