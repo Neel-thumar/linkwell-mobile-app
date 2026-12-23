@@ -34,7 +34,7 @@ class ChatArchive(private val dao: ChatDao) {
     chats.forEachIndexed { i, chat ->
       onChat(i, chats.size)
       val title = dao.prefs(chat.id)?.customName ?: chat.title
-      val messages = dao.allMessages(chat.id).map { it.toModel() }
+      val messages = com.linkwell.app.data.db.failedInPlace(dao.allMessages(chat.id).map { it.toModel() })
       val files = messages.filter { it.content == Content.MEDIA }.map { it.localId }.chunked(900).flatMap { dao.attachmentsOf(it) }.associate { it.messageLocalId to it.toModel() }
       zip.putNextEntry(ZipEntry(entryName(title, used)))
       val text = zip.writer()

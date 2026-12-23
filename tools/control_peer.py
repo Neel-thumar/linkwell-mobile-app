@@ -77,8 +77,13 @@ class Peer:
         cur = self.call("GET", f"/channels/{self.chan}/messages?limit=1&peek=true")
         after = (cur["messages"][0]["cursor"] if cur["messages"] else "0")
         while True:
-            m = self.call("GET", f"/channels/{self.chan}/messages?after={after}&peek=true")
-            for msg in m["messages"]:
+            try:
+                m = self.call("GET", f"/channels/{self.chan}/messages?after={after}&peek=true")
+            except OSError as e:  # the hub hiccuped or restarts: keep trying
+                print("poll failed", e, flush=True); time.sleep(3); continue
+            for msg in sorted(m["messages"], key=lambda x: int(x["cursor"])):  # the list's own order is not to be trusted
+                if int(msg["cursor"]) <= int(after):
+                    continue
                 after = msg["cursor"]
                 if msg["senderDeviceId"] != self.phone:
                     continue
@@ -115,6 +120,8 @@ class Peer:
     def command(self, i, cmd, args):
         caps = {c["name"]: c for c in CAPS}
         if cmd == "hello": return self.hello()
+        if cmd == "stop": self.stopped = True; return self.reply(i, "Stopping job 1")
+        if cmd == "log": return self.log(i, int(args.get("offset") or 0))
         if cmd == "menu": return self.send("menu", {"id": "u" + uuid.uuid4().hex[:6], "title": self.name, "buttons": MENU})
         if cmd not in caps: return self.reply(i, f'Unknown command "{cmd}".', "unknown")
         for a in caps[cmd]["args"]:
@@ -143,8 +150,17 @@ class Peer:
         self.seen[i] = text
         self.reply(i, text)
 
+    def log(self, i, offset):
+        """The log in parts of 20 lines, [next]: where the following part starts."""
+        end = offset + 20
+        part = "\n".join(f"{n:02d} log line of the demo job" for n in range(offset, min(end, 50)))
+        self.reply(i, part, job=1, **({"more": True, "next": end} if end < 50 else {}))
+
     def job(self):
+        self.stopped = False
         for n in range(0, 6):
+            if self.stopped:
+                return self.send("job", {"job": 1, "state": "stopped", "progress": n / 5, "label": "demo job", "tail": f"stopped at step {n}"})
             self.send("job", {"job": 1, "state": "running", "progress": n / 5, "label": "demo job", "tail": f"step {n} of 5"})
             time.sleep(2.5)
         self.send("job", {"job": 1, "state": "done", "progress": 1.0, "label": "demo job", "tail": "all done", "exit": 0})

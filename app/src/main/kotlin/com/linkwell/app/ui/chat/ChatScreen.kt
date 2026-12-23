@@ -123,7 +123,8 @@ data class ChatHead(val title: String, val subtitle: String?, val online: Boolea
 
 /** What the top of [chat] says. [name]: my own name for it. Null [hasKey]: not known yet. [noLink]: why nothing can arrive now, said instead of who is online. */
 internal fun chatHead(chat: Chat, name: String?, hasKey: Boolean?, waiting: Boolean, computer: Boolean, peers: List<Peer>, members: List<String>?, noLink: String? = null): ChatHead {
-  val group = !chat.direct
+  // Alone with a computer: whether that is on, not how many are.
+  val group = !chat.direct && !(computer && peers.size <= 1)
   val presence = noLink ?: presenceText(peers, group, short = true)
   val people = members ?: peers.map { it.name }.distinct()
   val photo = if (group) null else peers.firstOrNull { it.avatarVersion != null }
@@ -450,7 +451,7 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
 
   // ---- sheets and questions ----
   if (attach) AttachSheet({ attach = false }, { pickPhotos.openOr(PickVisualMediaRequest(PickVisualMedia.ImageOnly), model::say) }, { pickFile.openOr(arrayOf("*/*"), model::say) })
-  hello?.let { h -> if (commands) CommandSheet(h, onRun = { cap -> runCommand(cap.name, null) }, onFill = { draft.type(it); toComposer() }, onDismiss = { commands = false }) }
+  hello?.let { h -> if (commands) CommandSheet(h, onRun = { cap, args -> runCommand(cap.name, args) }, onDismiss = { commands = false }) }
   if (unlock) UnlockSheet(title.takeIf { c?.direct == true && !waiting }, { unlock = false }, scan, scan) { open(ChatPrivacyKey(chatId, enterKey = true)) }
   if (dropping && model.recording != Recording.Off) LwDialog("Delete recording?", { dropping = false }, buttons = {
     LwButton("Delete recording", { dropping = false; model.dropRecording(); back() }, Modifier.fillMaxWidth(), ButtonKind.Danger)

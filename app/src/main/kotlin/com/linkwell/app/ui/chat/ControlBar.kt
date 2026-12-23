@@ -2,6 +2,7 @@ package com.linkwell.app.ui.chat
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -11,6 +12,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextStyle
@@ -100,21 +106,29 @@ private fun BarButton(text: String, style: TextStyle = MaterialTheme.typography.
   }
 }
 
+/** All actions. One that needs something from me asks for it here, before anything is sent. */
 @Composable
-fun CommandSheet(hello: Control.Hello, onRun: (Cap) -> Unit, onFill: (String) -> Unit, onDismiss: () -> Unit) =
-  LwSheet(onDismiss, "What ${hello.name} can do") { CommandList(hello, onRun, onFill, onDismiss) }
+fun CommandSheet(hello: Control.Hello, onRun: (Cap, JsonObject?) -> Unit, onDismiss: () -> Unit) {
+  var asking by remember { mutableStateOf<Cap?>(null) }
+  LwSheet(onDismiss, asking?.label ?: "What ${hello.name} can do") {
+    val cap = asking
+    if (cap == null) CommandList(hello) { if (it.args.any { a -> a.required }) asking = it else { onDismiss(); onRun(it, null) } }
+    else CommandForm(cap) { onDismiss(); onRun(cap, it) }
+  }
+}
+
+@Composable
+internal fun CommandForm(cap: Cap, onRun: (JsonObject) -> Unit) = Column(Modifier.padding(horizontal = Space.gutter), verticalArrangement = Arrangement.spacedBy(Space.m)) {
+  if (cap.gated) Text("Asks for your fingerprint or PIN before it runs.", style = MaterialTheme.typography.bodyMedium, color = LinkWellTheme.colors.inkSoft)
+  ArgFields(cap.args, remember { mutableStateMapOf() }, "Run", onRun)
+}
 
 /** The inside of [CommandSheet], separate so previews can draw it. */
 @Composable
-internal fun CommandList(hello: Control.Hello, onRun: (Cap) -> Unit, onFill: (String) -> Unit, onDismiss: () -> Unit) {
+internal fun CommandList(hello: Control.Hello, onPick: (Cap) -> Unit) {
   hello.caps.groupBy { it.group ?: "Actions" }.forEach { (group, caps) ->
     SectionTitle(group)
-    caps.forEach { cap ->
-      SheetRow(cap.label, if (cap.danger) LwIcons.Warning else LwIcons.Terminal, detail = usage(cap), danger = cap.danger) {
-        onDismiss()
-        if (cap.args.any { it.required }) onFill("/${cap.name} ") else onRun(cap)
-      }
-    }
+    caps.forEach { cap -> SheetRow(cap.label, if (cap.danger) LwIcons.Warning else LwIcons.Terminal, detail = usage(cap), danger = cap.danger) { onPick(cap) } }
   }
 }
 

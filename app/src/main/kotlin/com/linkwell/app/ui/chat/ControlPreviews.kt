@@ -63,7 +63,7 @@ private fun Both(content: @Composable () -> Unit) = Row {
 @Composable private fun Bar() {
   CommandBar(hello, "", { _, _ -> }, {}, {})
   CommandBar(hello, "/s", { _, _ -> }, {}, {})
-  Column(Modifier.background(LinkWellTheme.colors.raised).padding(top = Space.l)) { SheetBody("What My computer can do") { CommandList(hello, {}, {}, {}) } }
+  Column(Modifier.background(LinkWellTheme.colors.raised).padding(top = Space.l)) { SheetBody("What My computer can do") { CommandList(hello) {} } }
 }
 
 private const val PAGE = "spec:width=720dp,height=1200dp,dpi=240"

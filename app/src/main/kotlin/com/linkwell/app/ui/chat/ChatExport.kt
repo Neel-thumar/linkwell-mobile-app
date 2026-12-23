@@ -52,7 +52,7 @@ fun rememberChatExporter(snackbar: SnackbarHostState): (String) -> Unit {
     pending = null
     if (chatId == null || uri == null) return@rememberLauncherForActivityResult
     runner.run(onDone = { snackbar.showSnackbar("Copy saved") }) {
-      val messages = dao.allMessages(chatId).map { it.toModel() }
+      val messages = com.linkwell.app.data.db.failedInPlace(dao.allMessages(chatId).map { it.toModel() })
       val files = messages.filter { it.content == Content.MEDIA }.map { it.localId }.chunked(900).flatMap { dao.attachmentsOf(it) }.associate { it.messageLocalId to it.toModel() }
       // "wt": a file that is replaced must not keep the end of its old text.
       checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).bufferedWriter().use { writeChat(it, titleOf(dao, chatId), messages, files) }

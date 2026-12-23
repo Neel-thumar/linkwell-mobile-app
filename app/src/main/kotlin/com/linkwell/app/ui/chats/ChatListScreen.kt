@@ -266,7 +266,8 @@ internal fun HomeContent(
   val wide by remember(list) { derivedStateOf { !list.canScrollBackward || list.lastScrolledBackward } }
   LwScreen(
     scroll = false, snackbar = snackbar, top = { HomeTopBar("Chats", on.you, myPhoto = myPhoto) },
-    floating = if (state.all == null || none) null else { { FloatingAction("New chat", LwIcons.Compose, on.newChat, Modifier.testTag("addNew"), wide || query.isNotBlank()) } },
+    // While searching it would only cover what was found.
+    floating = if (state.all == null || none || query.isNotBlank()) null else { { FloatingAction("New chat", LwIcons.Compose, on.newChat, Modifier.testTag("addNew"), wide) } },
   ) {
     if (!none) SearchField(query, on.query, "Search", Modifier.padding(horizontal = Space.gutter, vertical = Space.s))
     ConnectionSlot(connection, on.tryNow)

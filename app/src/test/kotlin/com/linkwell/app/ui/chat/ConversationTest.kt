@@ -110,6 +110,8 @@ class ConversationTest {
     assertEquals("New chat" to "Waiting for your friend", line(chat, waiting = true).let { it.title to it.subtitle })
     val group = chatHead(chat.copy(direct = false, title = "Goa trip"), "Beach", true, false, false, listOf(peer(true)), listOf("Priya", "You"))
     assertEquals(ChatHead("Beach", "1 online · Priya, You", kind = AvatarKind.Group), group)
+    assertEquals("Online", chatHead(chat.copy(direct = false), null, true, false, true, listOf(peer(true)), listOf("You")).subtitle)
+    assertEquals("2 online", chatHead(chat.copy(direct = false), null, true, false, true, listOf(peer(true), peer(true)), null).subtitle)
     val cut = noLink(com.linkwell.app.sync.Connection.NO_INTERNET)
     assertEquals("No internet" to false, chatHead(chat, null, true, false, false, listOf(peer(true)), null, cut).let { it.subtitle to it.online })
     assertEquals("Locked on this phone", chatHead(chat, null, false, false, false, emptyList(), null, cut).subtitle)

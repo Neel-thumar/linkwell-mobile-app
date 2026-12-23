@@ -41,6 +41,7 @@ import com.linkwell.app.ui.components.*
 import com.linkwell.app.ui.theme.*
 import com.linkwell.core.chat.ChatMessage
 import com.linkwell.core.chat.SendState
+import com.linkwell.core.control.Arg
 import com.linkwell.core.control.Control
 import com.linkwell.core.control.ControlCodec
 import kotlinx.coroutines.delay
@@ -147,7 +148,8 @@ private fun ReplyCard(r: Control.Reply, onCmd: (String, JsonObject?) -> Unit) {
   if (copy || hasMore) Actions {
     if (copy) CardAction("Copy") { scope.launch { clipboard.setClipEntry(clipOf("Output", r.text)) } }
     if (long) CardAction(if (expanded) "Show less" else "Show ${lines.size - SHORT_LINES} more lines") { expanded = !expanded }
-    if (hasMore) CardAction("Load more") { onCmd("log", JsonObject(mapOf("job" to JsonPrimitive(job.toLongOrNull() ?: 0), "offset" to JsonPrimitive(next)))) }
+    // Only under the last line, or the folded ones are skipped without noticing.
+    if (hasMore && (!long || expanded)) CardAction("Load more") { onCmd("log", JsonObject(mapOf("job" to JsonPrimitive(job.toLongOrNull() ?: 0), "offset" to JsonPrimitive(next)))) }
   }
 }
 
@@ -194,7 +196,14 @@ private fun FormCard(f: Control.Form, answeredAlready: Boolean, onSubmit: (Contr
     CardNote("Sent")
     return
   }
-  f.fields.forEachIndexed { i, a ->
+  ArgFields(f.fields, values, "Send") { sent = true; onSubmit(f, it) }
+}
+
+/** Fields for what an action needs, and the button that hands them over. In a computer's question and in the list of actions. */
+@Composable
+internal fun ArgFields(fields: List<Arg>, values: MutableMap<String, String>, button: String, onDone: (JsonObject) -> Unit) {
+  val c = LinkWellTheme.colors
+  fields.forEachIndexed { i, a ->
     val label = a.label + if (a.required) " *" else ""
     when {
       a.type == "bool" -> Row(
@@ -212,15 +221,14 @@ private fun FormCard(f: Control.Form, answeredAlready: Boolean, onSubmit: (Contr
       }
       else -> LwField(
         values[a.name].orEmpty(), { values[a.name] = it }, label, keyboardType = if (a.type == "number") KeyboardType.Number else KeyboardType.Text,
-        imeAction = if (i < f.fields.lastIndex) ImeAction.Next else ImeAction.Done,
+        imeAction = if (i < fields.lastIndex) ImeAction.Next else ImeAction.Done,
       )
     }
   }
-  if (f.fields.any { it.required }) CardNote("* must be filled in")
-  val missing = f.fields.any { it.required && values[it.name].isNullOrBlank() && it.type != "bool" }
-  LwButton("Send", {
-    sent = true
-    onSubmit(f, JsonObject(f.fields.mapNotNull { a ->
+  if (fields.any { it.required }) CardNote("* must be filled in")
+  val missing = fields.any { it.required && values[it.name].isNullOrBlank() && it.type != "bool" }
+  LwButton(button, {
+    onDone(JsonObject(fields.mapNotNull { a ->
       val raw = values[a.name]
       if (raw.isNullOrBlank() && a.type != "bool") null else a.name to ControlCodec.typed(a, raw ?: "false")
     }.toMap()))
