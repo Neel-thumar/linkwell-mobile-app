@@ -14,6 +14,9 @@ import com.linkwell.core.chat.Attachment
 import com.linkwell.core.chat.FileMeta
 import java.io.File
 
+/** The picked file is over the limit; [limitMb] for the sentence. */
+class FileTooBig(val limitMb: Long) : Exception("Too big")
+
 /** Picks, prepares, opens and shares chat files. */
 object FileActions {
 
@@ -64,14 +67,14 @@ object FileActions {
   /** Reads a picked document whole, refusing it above [maxBytes] before reading when the size is known. */
   fun readDocument(context: Context, uri: Uri, maxBytes: Long): Pair<ByteArray, FileMeta> {
     val (name, size) = describe(context, uri)
-    require(size == null || size <= maxBytes) { "That file is too big. The limit is ${maxBytes / (1024 * 1024)} MB." }
+    if (size != null && size > maxBytes) throw FileTooBig(maxBytes / (1024 * 1024))
     val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
       val out = java.io.ByteArrayOutputStream()
       val buf = ByteArray(64 * 1024)
       while (true) {
         val n = input.read(buf); if (n < 0) break
         out.write(buf, 0, n)
-        require(out.size() <= maxBytes) { "That file is too big. The limit is ${maxBytes / (1024 * 1024)} MB." }
+        if (out.size() > maxBytes) throw FileTooBig(maxBytes / (1024 * 1024))
       }
       out.toByteArray()
     } ?: error("Couldn't read that file")
@@ -89,6 +92,22 @@ object FileActions {
     // Gallery names are often just numbers: use a camera-style name instead.
     val jpgName = "IMG_" + java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss")) + ".jpg"
     return bytes to FileMeta("image/jpeg", jpgName, bmp.width, bmp.height, thumb = thumb)
+  }
+
+  private fun cameraDir(context: Context) = File(context.cacheDir, "camera")
+
+  /** An empty file for the camera app to write to. Clears photos left behind earlier (not sent, app ended meanwhile). */
+  fun newCapture(context: Context): File {
+    val dir = cameraDir(context).apply { mkdirs() }
+    val old = System.currentTimeMillis() - 60 * 60_000
+    dir.listFiles()?.forEach { if (it.lastModified() < old) it.delete() }
+    return File(dir, "capture-${System.currentTimeMillis()}.jpg")
+  }
+
+  /** Deletes a photo taken inside a chat once it is sent or dropped. Pictures from the gallery are never touched. */
+  fun dropCapture(context: Context, uri: Uri) {
+    val f = uri.takeIf { it.scheme == "file" }?.path?.let(::File) ?: return
+    if (f.parentFile == cameraDir(context)) f.delete()
   }
 
   /** Tiny JPEG preview as base64, at most ~12 KB, so it fits easily in a message. */

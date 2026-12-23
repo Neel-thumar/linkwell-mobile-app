@@ -29,12 +29,12 @@ Verified: 2026-12-23 (core, data, sync; UI lines are from the code of that day, 
 - Collect with `collectAsStateWithLifecycle`.
 
 ## Hot spots left in the UI (not changed here; owned by the screens)
-- [ChatScreen](../app/src/main/kotlin/com/linkwell/app/ui/chat/ChatScreen.kt): `messagesFlow` and `attachmentsFlow` load the whole chat, all items are rebuilt per change → ChatWindow. The largest gain left.
-- [MediaContent](../app/src/main/kotlin/com/linkwell/app/ui/chat/MediaContent.kt): `rememberFileImage` has no cache; `rememberThumb` decodes on the main thread in composition; every voice row collects `VoicePlayer.state` (ticks 5 times a second) → collect only in the playing row.
-- [MediaPlayback](../app/src/main/kotlin/com/linkwell/app/ui/chat/MediaPlayback.kt): `mp.prepare()` on the main thread.
+- [ConversationModel](../app/src/main/kotlin/com/linkwell/app/ui/chat/ConversationModel.kt): done 2026-12-23. Uses ChatWindow, builds `Rows` off the main thread, and starts again with a small window at the bottom after 500 rows.
+- [MediaContent](../app/src/main/kotlin/com/linkwell/app/ui/chat/MediaContent.kt): done 2026-12-23. Cached images, thumbs decoded off the main thread. Not measured on a device.
+- [MediaPlayback](../app/src/main/kotlin/com/linkwell/app/ui/chat/MediaPlayback.kt): done 2026-12-23. Prepares off the main thread.
 - [PhotoViewerScreen](../app/src/main/kotlin/com/linkwell/app/ui/chat/PhotoViewerScreen.kt): observes all files of the chat for one photo → `attachmentFlow`.
 - [MediaFilesScreen](../app/src/main/kotlin/com/linkwell/app/ui/chat/MediaFilesScreen.kt), [Wallpapers](../app/src/main/kotlin/com/linkwell/app/ui/chat/Wallpapers.kt): uncached `rememberFileImage`; filtering in composition.
-- [RichText](../app/src/main/kotlin/com/linkwell/app/ui/components/RichText.kt) (build once per text), [Ui.kt](../app/src/main/kotlin/com/linkwell/app/ui/common/Ui.kt), [Presence](../app/src/main/kotlin/com/linkwell/app/ui/common/Presence.kt) and [ChatItems](../app/src/main/kotlin/com/linkwell/app/ui/chat/ChatItems.kt): `DateTimeFormatter.ofPattern` and `Instant.parse` on each call → constants, parse once.
+- [RichText](../app/src/main/kotlin/com/linkwell/app/ui/components/RichText.kt) (build once per text), [Ui.kt](../app/src/main/kotlin/com/linkwell/app/ui/common/Ui.kt): `DateTimeFormatter.ofPattern` and `Instant.parse` on each call → constants, parse once.
 - [StorageScreen](../app/src/main/kotlin/com/linkwell/app/ui/settings/StorageScreen.kt): walks files again on each database change.
 
 ## Left alone on purpose
