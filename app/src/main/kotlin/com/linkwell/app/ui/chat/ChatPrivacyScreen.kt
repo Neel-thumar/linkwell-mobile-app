@@ -33,7 +33,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavKey
-import com.linkwell.app.AppContainer
 import com.linkwell.app.ChatCodeKey
 import com.linkwell.app.Session
 import com.linkwell.app.app
@@ -60,7 +59,6 @@ import com.linkwell.app.ui.theme.MonoStyle
 import com.linkwell.app.ui.theme.Motion
 import com.linkwell.app.ui.theme.Sizes
 import com.linkwell.app.ui.theme.Space
-import com.linkwell.core.account.ChatRole
 import com.linkwell.core.crypto.Enc1Key
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.map
@@ -85,28 +83,6 @@ internal fun keyMatch(mine: List<String>, hub: String?): KeyMatch = when {
 
 /** The id of the key [chatId] uses, as published by whoever made it. Never the key. */
 internal suspend fun hubKeyId(session: Session, chatId: String): String? = session.hub.session().channels.firstOrNull { it.id == chatId }?.keyId
-
-/**
- * May this phone make a new key? Where the hub names the chat's key, only its owner can publish a new one; a key made by anybody
- * else is not adopted by those who scan its code, and people would lock each other out.
- */
-// TODO(merge): use container.canMakeKey(chatId) from the core agent instead of this function.
-private suspend fun mayMakeKey(container: AppContainer, session: Session, chatId: String, connected: Boolean): Boolean =
-  !session.caps.keyId || (connected && container.chatRole(chatId) == ChatRole.OWNER)
-
-/** Publishes the new key's id first and checks that it arrived, so after any failure the old key is still the chat's key everywhere. */
-private suspend fun makeKey(container: AppContainer, session: Session, chatId: String) {
-  val fresh = Enc1Key.generate()
-  if (session.caps.keyId) {
-    val before = hubKeyId(session, chatId) ?: container.keys.key(chatId)?.keyId
-    session.flows.publishKeyId(chatId, fresh.keyId) // best effort: it does not say whether it worked
-    if (runCatching { hubKeyId(session, chatId) }.getOrNull() != fresh.keyId) {
-      before?.let { session.flows.publishKeyId(chatId, it) }
-      error("The new key was not published")
-    }
-  }
-  session.engine.changeKey(chatId, fresh)
-}
 
 internal data class ChatPrivacyState(
   val encrypted: Boolean = true,
@@ -165,7 +141,7 @@ fun ChatPrivacyScreen(chatId: String, enterKey: Boolean, open: (NavKey) -> Unit,
   var mayMake by remember { mutableStateOf<Boolean?>(null) }
   LaunchedEffect(chatId, keyVersion, connected) {
     withContext(Dispatchers.IO) {
-      mayMake = runCatching { mayMakeKey(container, session, chatId, connected) }.getOrDefault(false)
+      mayMake = runCatching { container.canMakeKey(chatId) }.getOrDefault(false)
       if (session.caps.keyId) runCatching { hubKeyId(session, chatId) }.onSuccess { hubKey = it }
     }
   }
@@ -207,8 +183,8 @@ fun ChatPrivacyScreen(chatId: String, enterKey: Boolean, open: (NavKey) -> Unit,
   if (confirmNew) ConfirmDialog("Make a new chat key?", "Others can't open new messages until they scan the new code.", "Make new key", { confirmNew = false }) {
     runner.run(
       tag = "make", onDone = { made = true },
-      onError = { scope.launch { snackbar.showSnackbar("Couldn't make a new key. Nothing changed: the old key still works.") }; true },
-    ) { makeKey(container, session, chatId) }
+      onError = { scope.launch { snackbar.showSnackbar("Couldn't finish making a new key. The old key still works. Please try again.") }; true },
+    ) { container.makeNewKey(chatId) }
   }
 }
 

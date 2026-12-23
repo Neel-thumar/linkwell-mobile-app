@@ -28,7 +28,7 @@ Verified: 2026-12-23 (foundation, navigation and stubs; the entries of screens s
 ### [chat/ChatInfoScreen.kt](./chat/ChatInfoScreen.kt), [ChatPrivacyScreen.kt](./chat/ChatPrivacyScreen.kt)
 - Does: info: name (for me, or for all in a group), Show code, media, starred, wallpaper, people of a group (owner: ⋮ on a person), privacy sentence, pin, archive, save a copy, delete messages, and one way out by `container.chatExit`. Privacy: plain facts, then "Advanced": show, sensitive copy, type, history of ids, new key → `ChatCodeKey(justMade = true)`.
 - Careful: `exitWords`/`clearWords` must say what the code does (only LEAVE keeps the messages here; ChatInfoTest). Moving on after work is a state read by a `LaunchedEffect`, because `Runner` finishes even when the person has gone elsewhere.
-- Careful: the shown key lives in plain `remember` and is hidden on pause. `makeKey` publishes the id first, reads it back (`publishKeyId` hides failures) and only then changes the key here, so a failure leaves the old key everywhere.
+- Careful: the shown key lives in plain `remember` and is hidden on pause. New keys only through `container.canMakeKey`/`makeNewKey`, which own the whole sequence.
 ### [chat/WallpaperScreen.kt](./chat/WallpaperScreen.kt), [Wallpapers.kt](./chat/Wallpapers.kt)
 - Does: `Wallpapers.choices` (plain and people tints that follow light and dark), `retired` (the gradients from before the redesign: still drawn, offered only while in use), pictures as `image:<path>` in `files/wallpapers`; a replaced copy is deleted.
 - Careful: ids are stored on phones: never remove or rename one. `rose` and `mint` are old gradients; the new ones are `tint-rose`, `tint-mint`.
@@ -53,7 +53,6 @@ Verified: 2026-12-23 (foundation, navigation and stubs; the entries of screens s
 - Does: `AppScope`, `friendlyError` (never shows exception text), `Runner`/`rememberRunner` (one job at a time; `tag` + `isBusy(tag)` for pages with several buttons, `onError` to show a failure in place), `Connection.line` (sync state → `ConnectionLine`), time formatting.
 
 ## Open items
-- `mayMakeKey` in [ChatPrivacyScreen](./chat/ChatPrivacyScreen.kt) is a stand-in for `container.canMakeKey` (core agent): replace at the merge.
 - Wallpaper pictures (`files/wallpapers`) survive `deleteChatLocally` and `signOut` in [AppContainer](../AppContainer.kt); they should be deleted there.
 - The redesign has only been rendered as previews, never run on a device.
 - Until package A builds it, the signed-out-by-server dialog (`SignInAgainGate`) can only lead to the sign-out page.
