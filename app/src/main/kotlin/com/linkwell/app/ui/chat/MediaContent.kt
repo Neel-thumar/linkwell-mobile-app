@@ -26,9 +26,6 @@ import com.linkwell.core.chat.Attachment
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
-/** A picture file scaled to about [maxSide] px, from the shared cache. */
-@Composable
-fun rememberFileImage(path: String?, maxSide: Int): ImageBitmap? = rememberCachedImage(path, maxSide)
 
 /** What the row shows of a file on its way. [waiting]: my message waits for the connection, nothing moves yet. */
 @Composable
@@ -98,6 +95,3 @@ internal fun FileContent(a: Attachment, mine: Boolean, waiting: Boolean, onTap: 
   }
   FileTile(a.name.ifBlank { "File" }, detail, mine, transferOf(a, waiting), onTap)
 }
-
-/** "PDF" from "Tickets.pdf"; null without a usual ending. */
-internal fun fileKind(name: String): String? = name.substringAfterLast('.', "").takeIf { it.length in 1..5 }?.uppercase()
