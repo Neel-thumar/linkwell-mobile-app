@@ -19,11 +19,11 @@ Verified: 2026-12-20 (spec only)
 
 ## Script to phone
 - `hello` d: `{v, name, caps_rev, caps:[{name, label, args:[{name,type,required,label?,choices?}], danger, heavy, needsAuth, group?}], menu?:[{label, cmd}]}`. Sent on start and whenever the script restarts or `caps_rev` changes; the phone also sends `cmd hello` to ask again. `type` = text|number|bool|choice|path.
-- `reply` d: `{re, status: ok|error|unknown|denied|running, text, more?:bool, job?}`. Long output: first part with `more:true`; the phone sends `cmd log {job, offset}` for the rest. Text must fit the channel's payload limit after encryption.
+- `reply` d: `{re, status: ok|error|unknown|denied|running, text, more?:bool, next?, job?}`. Long output: first part with `more:true`, `job` and `next` (without all three there is no "Load more"); the phone sends `cmd log {job, offset}` with `offset` = `next` for the rest. Text must fit the channel's payload limit after encryption.
 - `confirm` d: `{id, cmdHash, text, yes, no, ttl(seconds)}`: bound to the exact pending command (`cmdHash`). `tap` is valid once, only for a pending, unexpired id. After use or expiry the card is closed. Free-text "yes" never runs anything once cards exist.
 - `menu` d: `{id, title, buttons:[{label, cmd, args?}]}`: a button sends `cmd` directly, no text parsing.
 - `form` d: `{id, title, cmd, fields:[{name,type,label,required,choices?}]}`: submit sends a `form` message.
-- `job` d: `{job, state: queued|running|done|failed|stopped, progress?(0..1), label, tail?}`. The phone keeps ONE card per `job` id; the latest message wins (no hub edit needed). Script throttles to at most 1 per 2 s. Card buttons: Stop (`cmd stop {job}`), View log (`cmd log {job}`).
+- `job` d: `{job, state: queued|running|done|failed|stopped, progress?(0..1), label, tail?}`. The phone keeps ONE card per run of a `job` id: the latest message wins, and an update after done/failed/stopped starts a new card. Script throttles to at most 1 per 2 s. Card buttons: Stop (`cmd stop {job}`), View log (`cmd log {job}`).
 - `file`: existing envelope kind (see [files](./files.md)), for screenshots and logs.
 
 ## Keys

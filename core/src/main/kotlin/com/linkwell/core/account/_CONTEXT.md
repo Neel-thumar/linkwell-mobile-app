@@ -17,6 +17,9 @@ Verified: 2026-12-23
 - Also: `phoneCode` (`addDeviceQr` with the end time), `newScriptCode`/`computerOf` (new code for an existing computer chat), `tidy` + `LeftoverStore` ([SavedLeftovers](../../../../../../../../app/src/main/kotlin/com/linkwell/app/data/PhoneOwner.kt)): devices whose code nobody used, and chats or devices of a set-up that failed, are switched off. `making` is held while something is made, so `tidy` never takes it for a leftover. Tests: [SetupFlowsTest](../../../../../../test/kotlin/com/linkwell/core/SetupFlowsTest.kt).
 - Careful: a chat stops being a leftover before this phone is put into it, and `tidy` never switches off a chat the hub lists for this phone. A kill must cost an unused chat at worst, never a used one.
 
+- `newChat` and `accept` report the chat id to `onNewChat` (app: [NewChats](../../../../../../../../app/src/main/kotlin/com/linkwell/app/data/NewChats.kt)).
+- Careful: the hub refuses (400) a second chat with the same name per account, disabled ones too. `createScriptChat` therefore tries "Name 2", "Name 3"… up to 20.
+
 ## Decisions
 - 2026-12-23 "Nobody used this code" = the device has no credential (`GET /credentials?deviceId=`), because the hub reports nothing about a pairing code. Checked before a device is switched off.
 - 2026-12-23 `createScriptChat` makes device and code before the chat, because an unused device is invisible to people and a chat is not.

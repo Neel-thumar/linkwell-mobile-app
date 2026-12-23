@@ -37,6 +37,8 @@ Verified: 2026-12-23
 - Does: `online` and `changes` (another network took over); runs while [ForegroundSync](../sync/ForegroundSync.kt) runs. Needs ACCESS_NETWORK_STATE.
 ### [ChatArchive.kt](./ChatArchive.kt)
 - Does: counts for the sign-out page; all chats as one zip of text files. Never writes keys. Tested in [ChatPageTest](../../../../../../test/kotlin/com/linkwell/app/data/ChatPageTest.kt).
+### [NewChats.kt](./NewChats.kt)
+- Does: when each chat was made or joined on this phone (plain prefs `new_chats`), so a chat without messages stands on top of home instead of at the bottom; `inOrder` is the pure sort, tested in [ChatLinesTest](../../../../../../test/kotlin/com/linkwell/app/ui/chats/ChatLinesTest.kt). Written through `AccountFlows.onNewChat`, read by [HomeModel](../ui/chats/HomeModel.kt); cleared on sign-out by [AppContainer](../AppContainer.kt).
 ### [HubMemory.kt](./HubMemory.kt)
 - Does: the last `/capabilities` answer per server (prefs `hubs`), so a cold start offline still knows that files can be shared. Used by [AppContainer](../AppContainer.kt).
 ### [WallpaperFiles.kt](./WallpaperFiles.kt)

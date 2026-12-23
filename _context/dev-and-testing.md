@@ -38,5 +38,8 @@ Verified: 2026-12-19
 - Testing a database migration: build the previous version in a git worktree (`git worktree add <scratch>/v1 <old commit>`, copy `local.properties`), install its debug APK, sign in and make data, then `adb install -r` the new one. Remove the worktree afterwards.
 - OPPO phones show an "install finished" screen over the app after `adb install`; press BACK first. `adb shell input text` breaks on `(`; use `%s` for spaces. Select all in a field: `adb shell input keycombination KEYCODE_CTRL_LEFT KEYCODE_A`.
 
+- Laptop memory (7 GB): run one Gradle build at a time and `./gradlew --stop` after it. With the daemons, the hub and a browser running, memory and swap filled up, the hub answered 500 and the app rightly said "Not sent". `--stop` also kills a build started elsewhere.
+- App lock on LinkWell Dev without the owner: closing the prompt, rotation, sharing and calls can be tried; opening needs their finger. The switch is `app_lock` in `shared_prefs/app_prefs.xml` (`run-as`, app stopped).
+
 ## Related
 - [sync](./sync.md), [QR links](./qr-links.md)

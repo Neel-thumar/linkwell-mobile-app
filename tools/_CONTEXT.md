@@ -23,7 +23,8 @@ Verified: 2026-12-20
 ### [control_peer.py](./control_peer.py)
 - Does: a stand-in for a laptop script, only to test the app's device-control UI (not the owner's real script, which they edit freely). Pairs with the code from the app's "My computer or script" setup screen, speaks control protocol v1 over the encrypted json channel: `hello` with caps and menu, replies, `form` when a required arg is missing, `confirm` with `cmdHash` and single-use `tap`, long output, a 5-step `job` with progress, `sh` (needsAuth) and `wipe` (danger).
 - How: `tools/control_peer.py --code ABCD-EFGH --key <key> --phone <phone device id>`; prints every message it gets and sends. Writes `.local/control-peer.json` (git-ignored token). Needs `cryptography`.
-- Careful: the pairing code lasts 10 minutes. Only the allow-listed phone device's messages are handled.
+- Also answers `stop` and `log` (parts of 20 lines), and keeps polling when the hub fails.
+- Careful: the hub lists messages newest first, so it sorts them; without that it ran a command twice. The pairing code lasts 10 minutes. Only the allow-listed phone device's messages are handled.
 ### [adb_ui.py](./adb_ui.py)
 - Does: reads the phone screen with uiautomator and taps by text (`dump`, `tap`, `xy`; importable). Used to drive the app on the owner's phone.
 - Careful: `tap("Delete")` hits the first node containing the text (dialog titles too): pick the exact node. Composer Send has a content-desc, not text.

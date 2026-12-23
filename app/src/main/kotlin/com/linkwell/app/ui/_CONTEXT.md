@@ -61,6 +61,7 @@ Verified: 2026-12-23
 ### [chat/ControlCards.kt](./chat/ControlCards.kt), [chat/ControlBar.kt](./chat/ControlBar.kt)
 - Does: `ControlRow` draws a computer's messages as cards (reply with Copy/Show more/Load more, confirm with countdown, menu, form, job with progress/Stop/View log) and what this phone sent as chips. `CommandBar` (buttons above the composer from the computer's `hello`, suggestions while typing `/`), `CommandSheet` ("All actions"), pure and tested: `collapseJobCards`, `answeredCards`, `parseSlash`, `suggestions`, `dangerousCommands` (the yes to a question about one looks dangerous).
 - Used by: [ChatScreen](./chat/ChatScreen.kt), which does the phone-lock check (`guarded`); the bar only passes the name on. Spec: [device control](../../../../../../../../_context/device-control-protocol.md).
+- `ArgFields` (fields plus button) serves both the computer's form card and `CommandSheet`: an action with required input asks for it in the sheet, before anything is sent. "Load more" of a long log shows only when all loaded lines are open.
 - Careful: names come from the computer, may repeat: no list keys from them.
 ### [settings/YouScreen.kt](./settings/YouScreen.kt)
 - Does: photo, username, 11 rows to every settings page; Sign out last. Small pages beside it: `LookScreen`, `PrivacyScreen`, `AdvancedScreen`, `HelpScreen` (answers must be true for the app as built: no alerts while closed), `AddPhoneScreen` (leads to `PhoneCodeScreen`). Previews of the folder: `SettingsPreviews.kt`; shared bits: `SettingsParts.kt` (`ResultLine`).
@@ -108,6 +109,11 @@ Verified: 2026-12-23
 - 2026-12-23 Home search also finds archived chats; Archived has no search of its own.
 - 2026-12-23 A phone code holds at most 2300 bytes (`fitPhoneCode`): keys of the newest chats first, and the page says how many were left out. More could not be scanned, and above 2953 bytes the QR library fails.
 
+- 2026-12-23 The snackbar has its own line above the composer (`ChatFrame`, AI chats too), because the 8 s Undo bar covered the newest message.
+- 2026-12-23 The top bar says "No internet" or "Can't connect. Trying again…" (`noLink`) instead of who is online, because inside a chat nothing told why messages were stuck.
+- 2026-12-23 Alone with a computer the app says "Online" or "Seen …", never "1 online", and its page is "Computer info", because the group words confused.
+- 2026-12-23 No "New chat" button while searching: it covered the results.
+
 ## Lessons
 - 2026-12-23 Judge scrolling only in a build that is not debuggable: on the phone 42% slow frames in the debug build, 0.4% otherwise.
 - 2026-12-23 `rememberViewModelStoreNavEntryDecorator()` without an argument clears every screen's ViewModel when `NavDisplay` leaves composition, which the app lock does. Hence the store above the lock.
@@ -117,7 +123,7 @@ Verified: 2026-12-23
 ## Open items
 - A used sign-up link is refused only after step 2; checking it at step 1 needs to know what the server offers (unverified).
 - `JumpToLatest` covers the end of long incoming messages (tester, 2026-12-23).
-- The redesign has only been rendered as previews, never run on a device.
+- Not run on a phone yet: see the [results table](../../../../../../../../_context/redesign-test-plan.md#results-of-2026-12-23).
 - Signing another phone out was read in the hub's source, never tried against a hub.
 - Ideas not built: typing indicators (need WebSocket), multi-select, widget, two-pane layout, video playback.
 - In-chat search covers every message stored on this phone, not older ones still on the hub (`500+` when there are more hits).

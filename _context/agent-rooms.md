@@ -2,7 +2,7 @@
 > Context note. Follows the Context Notes Protocol: read `AGENTS.md` in the project root before editing this file or the code it describes.
 
 Summary: Shown to people as "AI chats". The hub's "agent connect" rooms with a phone seat. The phone chats with one AI agent and controls the room (extend, invite/replace the agent, end). No sign-in: a one-time link is the credential. Separate from hub chats (no encryption, no read ticks).
-Verified: 2026-12-23 (code; the redesigned screens were not run on a device)
+Verified: 2026-12-23 (code, and on a phone signed in; guest use not tried)
 
 ## How it works
 1. Links reach the app by QR scan (anywhere in the app), paste, App Link `https://communication-hub.onrender.com/agent-connect/phone#lwl_…`, or `linkwell://agent-connect?hub=&link=` ([MainActivity](../app/src/main/kotlin/com/linkwell/app/MainActivity.kt) → `AppContainer.pendingAgentLink` → [Navigation](../app/src/main/kotlin/com/linkwell/app/Navigation.kt) `AgentJoinKey`). Parsing: [AgentLinks](../core/src/main/kotlin/com/linkwell/core/agent/AgentLinks.kt).
@@ -19,7 +19,7 @@ Verified: 2026-12-23 (code; the redesigned screens were not run on a device)
 - Sign-out wipes agent rooms too (clearAllTables + SecureStore clear + drafts).
 - Unsent text: `AppContainer.agentDrafts` ([AgentDrafts](../app/src/main/kotlin/com/linkwell/app/data/AgentDrafts.kt)), one per room, removed by `RoomAgentStore.deleteRoom` (`AgentRooms.forget`).
 - App Links: production serves assetlinks.json since 2026-12-20 (bridge R-3 done); Android verifies at install of 1.1.0+. The manifest hard-codes the production host. Other hubs work through QR, paste and `linkwell://`.
-- Agent text may be markdown; shown as plain text with tappable links (no markdown rendering yet).
+- Agent text may be markdown; drawn by [MarkdownText](../app/src/main/kotlin/com/linkwell/app/ui/common/Markdown.kt).
 - After ending, the hub still answers reads (status `closed`) but refuses sends (403).
 - Hub limits: room 24 h with a phone (extend resets to 24 h from now), 256 KiB per message, 10 MiB per room; claim links 30 min.
 
