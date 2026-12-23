@@ -7,7 +7,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.lifecycle.ViewModel
 import com.linkwell.app.sync.Connection
 import com.linkwell.app.ui.components.ConnectionState
@@ -149,6 +151,17 @@ abstract class WorkModel : ViewModel() {
   override fun onCleared() { left = true }
 }
 
+/** For a Paste button: reads the clipboard only when called, and hands over its text ("" when there is none). */
+@Composable
+fun rememberPaste(onText: (String) -> Unit): () -> Unit {
+  val clipboard = LocalClipboard.current
+  val scope = rememberCoroutineScope()
+  val give by rememberUpdatedState(onText)
+  return remember(clipboard, scope) {
+    { scope.launch { give(runCatching { clipboard.getClipEntry()?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString() }.getOrNull().orEmpty().trim()) } }
+  }
+}
+
 /** Patterns are slow to build and times are drawn in every list row; made again only when the phone's language changes. */
 private class TimeFormats(val locale: Locale) {
   val clock: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", locale)
@@ -176,10 +189,10 @@ fun shortTime(iso: String?): String {
 fun clockTime(iso: String): String = local(iso)?.format(formats().clock).orEmpty()
 
 /** "today at 14:05", "tomorrow at 14:05", "25 Dec at 14:05"; empty when [iso] is no time. */
-fun dayAndTime(iso: String): String {
+fun dayAndTime(iso: String, now: Instant = Instant.now()): String {
   val z = local(iso) ?: return ""
   val f = formats()
-  val day = when (ChronoUnit.DAYS.between(LocalDate.now(z.zone), z.toLocalDate())) { 0L -> "today"; 1L -> "tomorrow"; -1L -> "yesterday"; else -> z.format(f.day) }
+  val day = when (ChronoUnit.DAYS.between(now.atZone(z.zone).toLocalDate(), z.toLocalDate())) { 0L -> "today"; 1L -> "tomorrow"; -1L -> "yesterday"; else -> z.format(f.day) }
   return "$day at ${z.format(f.clock)}"
 }
 

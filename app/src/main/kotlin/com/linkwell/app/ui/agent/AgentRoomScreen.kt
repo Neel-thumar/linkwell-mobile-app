@@ -1,93 +1,109 @@
 package com.linkwell.app.ui.agent
 
-import android.content.ClipData
-import androidx.compose.foundation.ExperimentalFoundationApi
+import android.os.Process
+import android.os.SystemClock
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.ClipEntry
-import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.linkwell.app.app
+import com.linkwell.app.data.db.AgentMessageEntity
 import com.linkwell.app.data.db.toModel
 import com.linkwell.app.ui.common.AppScope
 import com.linkwell.app.ui.common.clockTime
+import com.linkwell.app.ui.common.dayAndTime
 import com.linkwell.app.ui.common.friendlyError
 import com.linkwell.app.ui.common.rememberRunner
 import com.linkwell.app.ui.components.Avatar
+import com.linkwell.app.ui.components.AvatarKind
+import com.linkwell.app.ui.components.Bubble
+import com.linkwell.app.ui.components.BubbleMeta
+import com.linkwell.app.ui.components.BubbleNote
+import com.linkwell.app.ui.components.BubbleText
+import com.linkwell.app.ui.components.ButtonKind
+import com.linkwell.app.ui.components.ChatNote
+import com.linkwell.app.ui.components.ChatTopBar
+import com.linkwell.app.ui.components.ComposerArea
+import com.linkwell.app.ui.components.ComposerButton
+import com.linkwell.app.ui.components.ComposerField
+import com.linkwell.app.ui.components.ComposerPanel
+import com.linkwell.app.ui.components.ConfirmDialog
+import com.linkwell.app.ui.components.JumpToLatest
+import com.linkwell.app.ui.components.LwButton
+import com.linkwell.app.ui.components.LwIconButton
 import com.linkwell.app.ui.components.LwIcons
+import com.linkwell.app.ui.components.LwMenu
+import com.linkwell.app.ui.components.LwMenuItem
+import com.linkwell.app.ui.components.LwSheet
+import com.linkwell.app.ui.components.LwSnackbarHost
+import com.linkwell.app.ui.components.MessageStatus
+import com.linkwell.app.ui.components.Notice
+import com.linkwell.app.ui.components.PageIntro
+import com.linkwell.app.ui.components.bubbleGap
 import com.linkwell.app.ui.components.richText
-import com.linkwell.app.ui.theme.BrandGradient
 import com.linkwell.app.ui.theme.LinkWellTheme
+import com.linkwell.app.ui.theme.Motion
+import com.linkwell.app.ui.theme.Sizes
+import com.linkwell.app.ui.theme.Space
 import com.linkwell.core.agent.AgentInviteResponse
 import com.linkwell.core.agent.AgentMessage
+import com.linkwell.core.agent.AgentRoom
 import com.linkwell.core.agent.AgentSendState
 import com.linkwell.core.hub.HubException
+import java.time.Instant
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** Unsent text per AI chat, while the app runs. */
+internal object AiDrafts { val texts = mutableStateMapOf<String, String>() }
 
 /**
- * One agent room: chat with the agent, plus the room's controls (extend, invite or
- * replace the agent, end). Long-polls the hub only while this screen is visible.
+ * One AI chat: messages, plus its controls (keep longer, invite or change the AI agent, end, remove). That the server can read it and
+ * when it ends stay in sight. Waits for new messages at the hub only while this screen is visible. Spec 4.12.
  */
 @Composable
 fun AgentRoomScreen(key: String, back: () -> Unit) {
@@ -96,27 +112,32 @@ fun AgentRoomScreen(key: String, back: () -> Unit) {
   val agents = container.agents
   val dao = container.db.agents()
   val room by remember(key) { dao.roomFlow(key).map { it?.toModel() } }.collectAsStateWithLifecycle(null)
-  val messages by remember(key) { dao.messagesFlow(key).map { l -> l.map { it.toModel() } } }.collectAsStateWithLifecycle(emptyList())
+  val messages by remember(key) { val same = SameMessages(); dao.messagesFlow(key).map(same::of).flowOn(Dispatchers.Default) }.collectAsStateWithLifecycle(null)
+  val enterSends by container.prefs.enterSends.collectAsStateWithLifecycle()
   val snackbar = remember { SnackbarHostState() }
   val runner = rememberRunner(snackbar)
   val scope = rememberCoroutineScope()
   val lifecycle = LocalLifecycleOwner.current
-  val lw = LinkWellTheme.colors
-  val listState = rememberLazyListState()
-  val clipboard = LocalClipboard.current
+  val copy = rememberCopy()
+  val now = rememberNow()
 
-  var draft by remember { mutableStateOf("") }
-  var menu by remember { mutableStateOf(false) }
-  var invite by remember { mutableStateOf<AgentInviteResponse?>(null) }
-  var confirmEnd by remember { mutableStateOf(false) }
-  var confirmReplace by remember { mutableStateOf(false) }
-  var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+  // Kept in the container (memory only) until the AI agent is here, so leaving to paste it and coming back shows it again.
+  var invite by remember(key) { mutableStateOf(container.freshAgentInvite?.takeIf { it.first == key }?.second) }
+  var copied by remember(key) { mutableStateOf(false) }
+  var inviting by remember { mutableStateOf(false) }
+  var ask by remember { mutableStateOf<Ask?>(null) }
 
-  // The invite made with "New agent room" is shown once.
-  LaunchedEffect(key) {
-    container.freshAgentInvite?.takeIf { it.first == key }?.let { invite = it.second; container.freshAgentInvite = null }
+  fun makeInvite(replace: Boolean) = runner.run(tag = "invite") {
+    val made: AgentInviteResponse = agents.newAgentLink(key, replace)
+    withContext(Dispatchers.Main) { container.freshAgentInvite = key to made; invite = made; copied = false }
   }
-  // Live while visible: long-poll (returns early on any change), back off on errors.
+
+  val joined = room?.peerJoined == true
+  LaunchedEffect(joined) {
+    if (joined) { invite = null; inviting = false; if (container.freshAgentInvite?.first == key) container.freshAgentInvite = null }
+  }
+  LaunchedEffect(key) { withContext(Dispatchers.IO) { runCatching { dao.allMessages(key).filter(::brokenOff).forEach { dao.upsertMessage(it.copy(state = AgentSendState.FAILED.name)) } } } }
+  // Live while visible: waits at the hub (returns early on any change), backs off on errors.
   LaunchedEffect(key) {
     lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
       while (isActive) {
@@ -127,220 +148,192 @@ fun AgentRoomScreen(key: String, back: () -> Unit) {
         } catch (e: CancellationException) {
           throw e
         } catch (e: Exception) {
-          delay(if (e is HubException.RateLimited) e.retryAfterSeconds * 1000 else 5_000)
+          delay(if (e is HubException.RateLimited) e.retryAfterSeconds.coerceIn(1, 300) * 1000 else 5_000)
         }
       }
     }
   }
-  LaunchedEffect(Unit) { while (isActive) { delay(30_000); now = System.currentTimeMillis() } }
-  LaunchedEffect(messages.size) {
-    messages.lastOrNull()?.cursor?.let { agents.markRead(key, it) }
-    if (messages.isNotEmpty()) listState.animateScrollToItem(0)
+  LaunchedEffect(messages?.size) { messages?.mapNotNull { it.cursor }?.maxOrNull()?.let { agents.markRead(key, it) } }
+
+  val steps: @Composable (Modifier) -> Unit = { modifier ->
+    // An invitation that ran out is as good as none.
+    val live = invite?.takeIf { secondsUntil(it.expiresAt, now) > 0 }?.let { Invitation(it.message, it.expiresAt) }
+    InviteSteps(
+      live, runner.isBusy("invite"), { makeInvite(false) }, modifier, copied && live != null,
+      copy = { live?.let { copy("Invitation", it.message); copied = true } }, share = { live?.let { shareInvitation(context, it) } },
+    )
   }
 
-  val r = room
-  val ended = r?.ended == true
-  val nowInstant = java.time.Instant.ofEpochMilli(now)
-  val status = r?.let { agentStatus(it.status, it.peerJoined, it.peerName, it.expiresAt, nowInstant) }.orEmpty()
-  val left = r?.let { secondsUntil(it.expiresAt, nowInstant) } ?: 0
-
-  Scaffold(
-    containerColor = lw.chatBackground,
-    snackbarHost = { SnackbarHost(snackbar) },
-    topBar = {
-      Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 1.dp) {
-        Row(Modifier.statusBarsPadding().fillMaxWidth().height(64.dp).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-          IconButton(onClick = back) { Icon(LwIcons.ArrowBack, "Back") }
-          Avatar(r?.title.orEmpty(), 40.dp, icon = LwIcons.Agent)
-          Spacer(Modifier.width(12.dp))
-          Column(Modifier.weight(1f)) {
-            Text(r?.title.orEmpty(), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(status, style = MaterialTheme.typography.labelMedium, color = if (ended) lw.danger else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-          }
-          if (r != null && r.extendable && !ended) {
-            IconButton(onClick = { runner.run(onDone = { snackbar.showSnackbar("Extended: the room now ends 24 hours from now") }) { agents.extend(key) } }) {
-              Icon(LwIcons.Timer, "Extend 24 hours")
-            }
-          }
-          Box {
-            IconButton(onClick = { menu = true }) { Icon(LwIcons.More, "More") }
-            DropdownMenu(menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(16.dp)) {
-              if (!ended) {
-                if (r?.peerJoined != true) DropdownMenuItem(
-                  text = { Text("Invite the agent") }, leadingIcon = { Icon(LwIcons.Share, null, Modifier.size(20.dp)) },
-                  onClick = { menu = false; runner.run { invite = agents.newAgentLink(key, replace = false) } },
-                ) else DropdownMenuItem(
-                  text = { Text("Replace the agent") }, leadingIcon = { Icon(LwIcons.Agent, null, Modifier.size(20.dp)) },
-                  onClick = { menu = false; confirmReplace = true },
-                )
-                if (r?.extendable == true) DropdownMenuItem(
-                  text = { Text("Extend 24 hours") }, leadingIcon = { Icon(LwIcons.Timer, null, Modifier.size(20.dp)) },
-                  onClick = { menu = false; runner.run(onDone = { snackbar.showSnackbar("Extended") }) { agents.extend(key) } },
-                )
-              }
-              DropdownMenuItem(
-                text = { Text("Copy conversation") }, leadingIcon = { Icon(LwIcons.Copy, null, Modifier.size(20.dp)) },
-                onClick = {
-                  menu = false
-                  val who = r?.peerName ?: "Agent"
-                  val text = messages.joinToString("\n\n") { (if (it.mine) "You" else who) + ": " + it.text }
-                  scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Conversation", text))) }
-                },
-              )
-              if (!ended) DropdownMenuItem(
-                text = { Text("End room", color = lw.danger) }, leadingIcon = { Icon(LwIcons.Logout, null, Modifier.size(20.dp), tint = lw.danger) },
-                onClick = { menu = false; confirmEnd = true },
-              ) else DropdownMenuItem(
-                text = { Text("Remove from this phone", color = lw.danger) }, leadingIcon = { Icon(LwIcons.Delete, null, Modifier.size(20.dp), tint = lw.danger) },
-                onClick = { menu = false; AppScope.launch { agents.forget(key) }; back() },
-              )
-            }
-          }
-        }
+  AgentRoomContent(
+    room, messages, now, snackbar, draft = AiDrafts.texts[key].orEmpty(), enterSends = enterSends, back = back, onDraft = { AiDrafts.texts[key] = it },
+    send = {
+      val text = AiDrafts.texts[key].orEmpty().trim()
+      AiDrafts.texts.remove(key)
+      // A message that was not sent stays in the chat and says so. Refused before that (the chat just ended): give the text back.
+      AppScope.launch {
+        try { agents.send(key, text) } catch (_: IllegalArgumentException) { withContext(Dispatchers.Main) { AiDrafts.texts[key] = text } } catch (_: Exception) {}
       }
     },
-  ) { pad ->
-    Column(Modifier.fillMaxSize().padding(top = pad.calculateTopPadding()).imePadding()) {
-      // State banners: waiting for the agent, ending soon, ended.
-      when {
-        r == null -> Unit
-        ended -> Banner(
-          if (r.status == com.linkwell.core.agent.AgentRoom.ENDED) "This room ended, or your seat moved to another phone. The messages stay here."
-          else "This room has ended. The messages stay on this phone.",
-          null, null,
-        )
-        !r.peerJoined -> Banner("Your agent hasn't joined yet. Send it the invite.", "Invite the agent") {
-          runner.run { invite = agents.newAgentLink(key, replace = false) }
-        }
-        r.extendable && left < 3600 -> Banner("This room ends in ${timeLeft(left)}.", "Extend") {
-          runner.run { agents.extend(key) }
+    retry = { m -> AppScope.launch { runCatching { agents.retry(m.localId) }.onFailure { e -> scope.launch { snackbar.showSnackbar(friendlyError(e)) } } } },
+    copyMessage = { m -> copy("Message", m.text); scope.launch { snackbar.showSnackbar("Message copied") } },
+    keeping = runner.isBusy("keep"), working = runner.busy,
+    keepLonger = {
+      runner.run(tag = "keep", onDone = { room?.let { snackbar.showSnackbar("Good. It now ends ${dayAndTime(it.expiresAt)}.") } }) { agents.extend(key) }
+    },
+    menu = { close ->
+      val r = room
+      if (r != null && !r.ended) {
+        if (r.peerJoined) LwMenuItem("Invite another AI agent", LwIcons.Agent) { close(); ask = Ask.Replace }
+        else LwMenuItem("Invite your AI agent", LwIcons.Agent) { close(); inviting = true }
+      }
+      if (!messages.isNullOrEmpty()) LwMenuItem("Copy all messages", LwIcons.Copy) {
+        close()
+        copy("Conversation", messages.orEmpty().joinToString("\n\n") { (if (it.mine) "You" else r?.peerName ?: "AI agent") + ": " + it.text })
+        scope.launch { snackbar.showSnackbar("All messages copied") }
+      }
+      if (r != null && !r.ended) LwMenuItem("End AI chat", LwIcons.Stop, danger = true) { close(); ask = Ask.End }
+      LwMenuItem("Remove from this phone", LwIcons.Delete, danger = true) { close(); ask = Ask.Remove }
+    },
+    showInvitation = { inviting = true },
+    inviteSteps = steps,
+  )
+
+  if (inviting) LwSheet({ inviting = false }, "Invite your AI agent") { steps(Modifier) }
+  val r = room ?: return
+  when (ask) {
+    null -> Unit
+    Ask.Replace -> ConfirmDialog(
+      "Invite another AI agent?", "${r.peerName ?: "The AI agent"} is cut off and can't read or write here anymore. You get a new invitation.",
+      "Invite another", { ask = null },
+    ) { inviting = true; makeInvite(true) }
+    Ask.End -> ConfirmDialog(
+      "End this AI chat?", "Nobody can write here again, and the server deletes it. Your copy of the messages stays on this phone.", "End AI chat", { ask = null },
+    ) { runner.run(tag = "end") { agents.close(key) } }
+    Ask.Remove -> RemoveAiChatDialog(aiChatTitle(r.purpose, r.peerName), r.ended, { ask = null }) { removeAiChat(container, key); back() }
+  }
+}
+
+private enum class Ask { Replace, End, Remove }
+
+/** Still "sending" from before this start of the app: nobody waits for that answer. Trying again is safe, the hub knows the message's id. */
+private fun brokenOff(m: AgentMessageEntity): Boolean {
+  if (m.state != AgentSendState.SENDING.name) return false
+  val started = System.currentTimeMillis() - (SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime())
+  return runCatching { Instant.parse(m.sentAt).toEpochMilli() < started }.getOrDefault(true)
+}
+
+/** Unchanged messages stay the same objects, so their bubbles are not drawn again. */
+private class SameMessages {
+  private var last = emptyMap<String, AgentMessage>()
+  fun of(rows: List<AgentMessageEntity>): List<AgentMessage> =
+    rows.map { e -> e.toModel().let { m -> last[m.localId]?.takeIf { it == m } ?: m } }.also { l -> last = l.associateBy { it.localId } }
+}
+
+@Composable
+internal fun AgentRoomContent(
+  room: AgentRoom?, messages: List<AgentMessage>?, now: Instant, snackbar: SnackbarHostState?, draft: String, enterSends: Boolean, back: () -> Unit,
+  onDraft: (String) -> Unit, send: () -> Unit, retry: (AgentMessage) -> Unit, copyMessage: (AgentMessage) -> Unit,
+  keeping: Boolean, working: Boolean, keepLonger: () -> Unit, menu: @Composable (close: () -> Unit) -> Unit, showInvitation: () -> Unit,
+  inviteSteps: @Composable (Modifier) -> Unit,
+) {
+  val c = LinkWellTheme.colors
+  val title = room?.let { aiChatTitle(it.purpose, it.peerName) }.orEmpty()
+  Box(Modifier.fillMaxSize().background(c.chatBackground).imePadding()) {
+    Column(Modifier.fillMaxSize()) {
+      ChatTopBar(
+        title, room?.let { when { it.ended -> "Ended"; !it.peerJoined -> "Waiting for your AI agent"; it.purpose.isNullOrBlank() || it.peerName.isNullOrBlank() -> "AI agent"; else -> "With ${it.peerName}" } },
+        back, onTitle = null, avatar = { Avatar(title, Sizes.avatarSmall, kind = AvatarKind.Agent) },
+      ) {
+        var open by remember { mutableStateOf(false) }
+        Box {
+          LwIconButton(LwIcons.More, "More", { open = true })
+          LwMenu(open, { open = false }) { menu { open = false } }
         }
       }
-      LazyColumn(
-        state = listState, reverseLayout = true, modifier = Modifier.weight(1f).fillMaxWidth(),
-        verticalArrangement = Arrangement.Bottom, contentPadding = PaddingValues(12.dp),
-      ) {
-        items(messages.asReversed(), key = { it.localId }) { m ->
-          AgentBubble(m, onRetry = { runner.run { agents.retry(m.localId) } })
+      if (room == null) return@Column
+      FactsLine(room, now, keeping, working, keepLonger)
+      val waiting = !room.ended && !room.peerJoined
+      if (waiting && messages?.isEmpty() == true) {
+        Column(Modifier.weight(1f).fillMaxWidth().background(c.paper).verticalScroll(rememberScrollState()).padding(bottom = Space.l)) {
+          PageIntro("Invite your AI agent")
+          inviteSteps(Modifier.padding(top = Space.s))
         }
+      } else {
+        if (waiting && messages != null) Column(Modifier.background(c.paper)) { Notice("Waiting for your AI agent to join.", icon = LwIcons.Agent, action = "Show the invitation", onAction = showInvitation) }
+        Messages(messages.orEmpty(), Modifier.weight(1f), empty = messages != null, over = room.ended, retry, copyMessage)
       }
-      Composer(
-        enabled = !ended && r != null, draft = draft, onDraft = { draft = it },
-        maxChars = ((r?.maxMessageBytes ?: 262144) / 4).coerceAtMost(20000),
-      ) {
-        val text = draft.trim()
-        draft = ""
-        AppScope.launch {
-          runCatching { agents.send(key, text) }.onFailure { e -> scope.launch { snackbar.showSnackbar(friendlyError(e)) } }
-        }
+      if (room.ended) ComposerPanel("This AI chat has ended.")
+      else ComposerArea {
+        // Four bytes a letter at most; the hub counts bytes.
+        ComposerField(draft, onDraft, placeholder = "Message", maxLength = (room.maxMessageBytes / 4).coerceAtMost(20_000), enterSends = enterSends, onSend = send)
+        ComposerButton(LwIcons.Send, "Send", { if (draft.isNotBlank()) send() }, primary = draft.isNotBlank(), enabled = draft.isNotBlank())
       }
     }
+    snackbar?.let { LwSnackbarHost(it, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 68.dp)) }
   }
+}
 
-  invite?.let { AgentInviteSheet(it) { invite = null } }
-  if (confirmReplace) {
-    AlertDialog(
-      onDismissRequest = { confirmReplace = false },
-      shape = RoundedCornerShape(28.dp),
-      title = { Text("Replace the agent?") },
-      text = { Text("The agent in this room is cut off at once. You get a new invite for another agent (or the same one, fresh).") },
-      confirmButton = { TextButton(onClick = { confirmReplace = false; runner.run { invite = agents.newAgentLink(key, replace = true) } }) { Text("Replace", color = lw.danger) } },
-      dismissButton = { TextButton(onClick = { confirmReplace = false }) { Text("Cancel") } },
-    )
-  }
-  if (confirmEnd) {
-    AlertDialog(
-      onDismissRequest = { confirmEnd = false },
-      shape = RoundedCornerShape(28.dp),
-      title = { Text("End this room?") },
-      text = { Text("Nobody can send messages anymore and the server deletes the room. Your copy of the messages stays on this phone.") },
-      confirmButton = { TextButton(onClick = { confirmEnd = false; runner.run { agents.close(key) } }) { Text("End room", color = lw.danger) } },
-      dismissButton = { TextButton(onClick = { confirmEnd = false }) { Text("Cancel") } },
-    )
+/** Always in sight: who else can read this, and when it ends. */
+@Composable
+private fun FactsLine(room: AgentRoom, now: Instant, keeping: Boolean, working: Boolean, keepLonger: () -> Unit) {
+  val c = LinkWellTheme.colors
+  Column(Modifier.background(c.paper)) {
+    Row(
+      Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = Space.gutter, end = if (room.ended) Space.gutter else Space.s),
+      verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s),
+    ) {
+      Text(
+        if (room.ended) "$SERVER_READS." else "$SERVER_READS · ${endsWords(room.expiresAt, now)}",
+        style = MaterialTheme.typography.bodyMedium, color = c.inkSoft, modifier = Modifier.weight(1f).padding(vertical = Space.s),
+      )
+      if (!room.ended && room.extendable) LwButton("Keep longer", keepLonger, kind = ButtonKind.Text, busy = keeping, enabled = !working)
+    }
+    HorizontalDivider(color = c.line)
   }
 }
 
 @Composable
-private fun Banner(text: String, action: String?, onAction: (() -> Unit)?) {
-  Surface(color = MaterialTheme.colorScheme.secondaryContainer) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-      Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.weight(1f))
-      if (action != null && onAction != null) TextButton(onClick = onAction) { Text(action) }
-    }
-  }
-}
-
-/** A message bubble. Agent text is plain text (often markdown); links are tappable; long-press copies. */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun AgentBubble(m: AgentMessage, onRetry: () -> Unit) {
-  val lw = LinkWellTheme.colors
-  val colors = MaterialTheme.colorScheme
-  val clipboard = LocalClipboard.current
-  val haptics = LocalHapticFeedback.current
+private fun Messages(messages: List<AgentMessage>, modifier: Modifier, empty: Boolean, over: Boolean, retry: (AgentMessage) -> Unit, copy: (AgentMessage) -> Unit) {
+  val list = rememberLazyListState()
   val scope = rememberCoroutineScope()
-  val shape = if (m.mine) RoundedCornerShape(20.dp, 20.dp, 4.dp, 20.dp) else RoundedCornerShape(20.dp, 20.dp, 20.dp, 4.dp)
-  Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalArrangement = if (m.mine) Arrangement.End else Arrangement.Start) {
-    Column(horizontalAlignment = if (m.mine) Alignment.End else Alignment.Start, modifier = Modifier.widthIn(max = 320.dp)) {
-      Column(
-        Modifier.then(if (m.mine) Modifier.background(BrandGradient, shape) else Modifier.background(lw.bubbleTheirs, shape))
-          .combinedClickable(
-            onClick = { if (m.state == AgentSendState.FAILED) onRetry() },
-            onLongClick = {
-              haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-              scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("message", m.text))) }
-            },
-          )
-          .padding(start = 14.dp, end = 12.dp, top = 9.dp, bottom = 7.dp),
-      ) {
-        val fg = if (m.mine) lw.onBubbleMine else lw.onBubbleTheirs
-        Text(
-          richText(m.text, null, if (m.mine) Color.White else colors.primary, colors.primaryContainer),
-          style = MaterialTheme.typography.bodyLarge, color = fg,
-        )
-        Row(Modifier.align(Alignment.End).padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-          val meta = if (m.mine) lw.metaMine else colors.onSurfaceVariant
-          Text(clockTime(m.sentAt), style = MaterialTheme.typography.labelSmall, color = meta)
-          if (m.mine) {
-            Spacer(Modifier.width(4.dp))
-            when (m.state) {
-              AgentSendState.SENDING -> Icon(LwIcons.Schedule, "Sending", Modifier.size(14.dp), tint = meta)
-              AgentSendState.FAILED -> Icon(LwIcons.Error, "Not sent", Modifier.size(15.dp), tint = Color(0xFFFFD1D3))
-              AgentSendState.SENT -> Icon(LwIcons.Check, "Sent", Modifier.size(15.dp), tint = meta)
-            }
-          }
-        }
+  val newestFirst = remember(messages) { messages.asReversed() }
+  val still = Motion.reduced
+  // Follow new messages, but never pull someone down who is reading further up.
+  LaunchedEffect(newestFirst.firstOrNull()?.localId) {
+    val newest = newestFirst.firstOrNull() ?: return@LaunchedEffect
+    if (newest.mine || list.firstVisibleItemIndex <= 2) { if (still) list.scrollToItem(0) else list.animateScrollToItem(0) }
+  }
+  val up by remember { derivedStateOf { list.firstVisibleItemIndex > 4 } }
+  Box(modifier.fillMaxWidth()) {
+    LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(horizontal = Space.m, vertical = Space.s), reverseLayout = true, verticalArrangement = Arrangement.Bottom) {
+      itemsIndexed(newestFirst, key = { _, m -> m.localId }, contentType = { _, _ -> "message" }) { i, m ->
+        AiBubble(m, first = newestFirst.getOrNull(i + 1)?.mine != m.mine, last = newestFirst.getOrNull(i - 1)?.mine != m.mine, canRetry = !over, retry, copy)
       }
-      if (m.state == AgentSendState.FAILED) {
-        Text("Not sent · tap to retry", style = MaterialTheme.typography.labelSmall, color = colors.error, modifier = Modifier.padding(top = 3.dp, end = 4.dp))
-      }
+      if (messages.isEmpty() && empty) item(key = "none") { ChatNote(if (over) "No messages" else "Your AI agent is here. Say what you need.") }
     }
+    JumpToLatest(up, 0, { scope.launch { if (still) list.scrollToItem(0) else list.animateScrollToItem(0) } }, Modifier.align(Alignment.BottomEnd).padding(Space.m))
   }
 }
 
+/** AI agents often write markdown; it is shown as plain text with links to tap. A long press copies the message. */
 @Composable
-private fun Composer(enabled: Boolean, draft: String, onDraft: (String) -> Unit, maxChars: Int, onSend: () -> Unit) {
-  val colors = MaterialTheme.colorScheme
-  Surface(color = colors.surface, shadowElevation = 6.dp) {
-    Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.Bottom) {
-      Box(
-        Modifier.weight(1f).heightIn(min = 48.dp).background(colors.surfaceVariant, RoundedCornerShape(24.dp)).padding(horizontal = 18.dp, vertical = 13.dp),
-        contentAlignment = Alignment.CenterStart,
-      ) {
-        if (draft.isEmpty()) Text(if (enabled) "Message the agent" else "This room has ended", style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
-        BasicTextField(
-          draft, { onDraft(it.take(maxChars)) }, enabled = enabled, maxLines = 6,
-          textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface), cursorBrush = SolidColor(colors.primary),
-          keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-          modifier = Modifier.fillMaxWidth(),
+private fun AiBubble(m: AgentMessage, first: Boolean, last: Boolean, canRetry: Boolean, retry: (AgentMessage) -> Unit, copy: (AgentMessage) -> Unit) {
+  val c = LinkWellTheme.colors
+  val failed = m.state == AgentSendState.FAILED
+  val again = if (failed && canRetry) ({ retry(m) }) else null
+  val text = remember(m.text, c) { richText(m.text, null, if (m.mine) c.onMine else c.accent, if (m.mine) c.mineInset else c.accentSoft) }
+  Column(Modifier.fillMaxWidth().padding(top = bubbleGap(first)), horizontalAlignment = if (m.mine) Alignment.End else Alignment.Start) {
+    Bubble(m.mine, first = first, last = last, onClick = again, onLongClick = { copy(m) }) {
+      BubbleText(text, m.mine) {
+        BubbleMeta(
+          remember(m.sentAt) { clockTime(m.sentAt) }, m.mine,
+          status = if (!m.mine) null else when (m.state) { AgentSendState.SENDING -> MessageStatus.Sending; AgentSendState.SENT -> MessageStatus.Sent; AgentSendState.FAILED -> MessageStatus.Failed },
         )
       }
-      Spacer(Modifier.width(8.dp))
-      val ready = enabled && draft.isNotBlank()
-      IconButton(
-        onClick = onSend, enabled = ready,
-        modifier = Modifier.size(48.dp).then(if (ready) Modifier.background(BrandGradient, CircleShape) else Modifier.background(colors.surfaceVariant, CircleShape)),
-      ) { Icon(LwIcons.Send, "Send", Modifier.size(22.dp), tint = if (ready) Color.White else colors.onSurfaceVariant) }
     }
+    if (failed) BubbleNote(
+      if (canRetry) "Not sent. Tap to try again" else "Not sent", danger = true,
+      modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.then(if (again != null) Modifier.clickable(onClick = again) else Modifier),
+    )
   }
 }

@@ -1,0 +1,83 @@
+package com.linkwell.app.ui.auth
+
+import com.linkwell.core.account.DifferentAccountException
+import com.linkwell.core.account.Identity
+import com.linkwell.core.hub.HubException
+import java.io.IOException
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AuthFormsTest {
+  private val usual = "https://usual.example"
+  private val token = "hubi_0123456789abcdef.Ab-c_D"
+
+  @Test fun readsTheSignUpLinkAndItsServer() {
+    fun check(text: String, server: String) = readSignUpLink(text, usual).let { assertEquals(server, it?.server); assertEquals(token, it?.token) }
+    check("https://hub.example/signup#$token", "https://hub.example")
+    check("http://127.0.0.1:3000/signup/#$token", "http://127.0.0.1:3000")
+    check("https://hub.example/base/signup#$token", "https://hub.example/base")
+    check("hub.example/signup#$token", "hub.example")
+    check("Hi! Join here: https://hub.example/signup#$token. See you", "https://hub.example")
+    check("  $token ", usual)
+  }
+
+  @Test fun refusesOtherTexts() {
+    for (t in listOf("", "hello", "https://hub.example/signup", "https://hub.example/join#abc", "linkwell://join?v=1&t=abc")) assertNull(t, readSignUpLink(t, usual))
+    assertTrue(signUpLinkProblem("linkwell://join?v=1&t=abc").contains("for a chat"))
+    assertFalse(signUpLinkProblem("hello").contains("for a chat"))
+  }
+
+  @Test fun checksNameAndPasswordFirst() {
+    assertEquals(SignUpProblems(), checkSignUp("priya.s", "a long sentence"))
+    assertNotNull(checkSignUp("pr", "a long sentence").username)
+    assertNotNull(checkSignUp("-priya", "a long sentence").username)
+    assertNotNull(checkSignUp("priya", "short").password)
+  }
+
+  @Test fun signUpErrorsGoToTheirField() {
+    fun said(m: String) = signUpProblems(HubException.BadRequest(m))
+    assertNotNull(said("Username is already taken.").username)
+    assertNotNull(said("This invitation is not valid. Ask for a new one.").link)
+    assertEquals(USERNAME_RULE, said("Username must be 3 to 32 characters").username)
+    assertEquals(PASSWORD_RULE, said("Password must be 12 to 128 characters.").password)
+    assertNotNull(said("RAW").page)
+    assertFalse(said("RAW").page!!.contains("RAW"))
+    assertNotNull(signUpProblems(HubException.Network(IOException("username"))).page)
+  }
+
+  @Test fun serverAddresses() {
+    assertTrue(looksLikeServer("https://hub.example")); assertTrue(looksLikeServer("hub.example:3000"))
+    assertFalse(looksLikeServer("")); assertFalse(looksLikeServer("my server")); assertFalse(looksLikeServer("ftp://hub.example"))
+  }
+
+  private val me = Identity(usual, "d", "LinkWell · Pixel", "t", "priya", null)
+
+  @Test fun passwordForTheKnownAccount() {
+    val form = PasswordForm(me)
+    assertFalse(form.askName); assertFalse(form.ready)
+    form.typePassword("x")
+    assertTrue(form.ready); assertNull(form.otherName)
+    form.failed(HubException.Unauthorized("RAW"))
+    // Refused: the stored name could be wrong too, so it can be changed now; what was typed stays.
+    assertEquals(WRONG_PASSWORD, form.problem); assertTrue(form.askName); assertEquals("x", form.password); assertNull(form.otherName)
+    form.typeName("priya2")
+    assertEquals("priya2", form.otherName); assertNull(form.problem)
+  }
+
+  @Test fun phoneFromAWebLinkAsksForTheName() {
+    val form = PasswordForm(me.copy(username = me.deviceName))
+    form.typePassword("x")
+    assertTrue(form.askName); assertFalse(form.ready)
+    form.typeName("priya")
+    assertTrue(form.ready); assertEquals("priya", form.otherName)
+  }
+
+  @Test fun anotherAccountIsToldWhoseChatsTheseAre() {
+    assertTrue(passwordProblem(DifferentAccountException(), "priya").endsWith("belong to priya."))
+    assertTrue(passwordProblem(DifferentAccountException(), null).contains("another one"))
+  }
+}

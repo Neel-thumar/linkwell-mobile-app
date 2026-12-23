@@ -1,141 +1,198 @@
 package com.linkwell.app.ui.agent
 
 import android.content.ClipData
+import android.content.Context
 import android.content.Intent
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import com.linkwell.app.ui.common.shortTime
-import com.linkwell.app.ui.components.GradientButton
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import com.linkwell.app.data.db.AgentRoomRow
+import com.linkwell.app.ui.common.clockTime
+import com.linkwell.app.ui.common.dayAndTime
+import com.linkwell.app.ui.common.plural
+import com.linkwell.app.ui.common.rememberPaste
+import com.linkwell.app.ui.components.ButtonKind
+import com.linkwell.app.ui.components.ButtonStack
+import com.linkwell.app.ui.components.ConfirmDialog
+import com.linkwell.app.ui.components.LwButton
+import com.linkwell.app.ui.components.LwField
 import com.linkwell.app.ui.components.LwIcons
-import com.linkwell.app.ui.components.LwTextField
-import com.linkwell.app.ui.components.TonalButton
-import com.linkwell.core.agent.AgentInviteResponse
+import com.linkwell.app.ui.components.Notice
+import com.linkwell.app.ui.components.NoticeKind
+import com.linkwell.app.ui.components.NumberedSteps
+import com.linkwell.app.ui.components.SheetRow
+import com.linkwell.app.ui.components.SlowNote
+import com.linkwell.app.ui.components.Spinner
+import com.linkwell.app.ui.components.Step
+import com.linkwell.app.ui.theme.LinkWellTheme
+import com.linkwell.app.ui.theme.Sizes
+import com.linkwell.app.ui.theme.Space
+import com.linkwell.core.agent.AgentLink
+import com.linkwell.core.agent.AgentLinks
+import com.linkwell.core.agent.AgentRoom
 import java.time.Instant
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** "23 h 5 min", "42 min", "under a minute". */
-fun timeLeft(seconds: Long): String = when {
-  seconds >= 3600 -> "${seconds / 3600} h ${(seconds % 3600) / 60} min"
-  seconds >= 60 -> "${seconds / 60} min"
-  else -> "under a minute"
-}
+// Words and parts shared by the AI chat screens. The code says "agent room" (the hub's name), the person only sees "AI chat".
 
-fun secondsUntil(iso: String, now: Instant = Instant.now()): Long =
+internal const val SERVER_READS = "The server can read AI chats"
+internal const val USED_LINK = "This code was already used or is too old. Ask for a new one."
+
+internal fun aiChatTitle(purpose: String?, agentName: String?): String =
+  purpose?.takeIf { it.isNotBlank() } ?: agentName?.takeIf { it.isNotBlank() } ?: "AI chat"
+
+internal fun isOver(status: String) = status == "closed" || status == "expired" || status == AgentRoom.ENDED
+
+internal fun secondsUntil(iso: String, now: Instant = Instant.now()): Long =
   runCatching { Instant.parse(iso).epochSecond - now.epochSecond }.getOrDefault(0).coerceAtLeast(0)
 
-/** One line about a room's state, for lists and the top bar. */
-fun agentStatus(status: String, peerJoined: Boolean, peerName: String?, expiresAt: String, now: Instant = Instant.now()): String = when (status) {
-  "closed" -> "Ended"
-  "expired" -> "Expired"
-  com.linkwell.core.agent.AgentRoom.ENDED -> "Ended or moved to another phone"
-  else -> {
-    val left = "ends in " + timeLeft(secondsUntil(expiresAt, now))
-    if (!peerJoined) "Waiting for the agent · $left" else (peerName?.let { "$it · " } ?: "Agent joined · ") + left
+/** "Ends tomorrow at 14:05", in the last hour "Ends in 42 minutes". */
+internal fun endsWords(expiresAt: String, now: Instant = Instant.now()): String {
+  val left = secondsUntil(expiresAt, now)
+  return when {
+    left < 60 -> "Ends in less than a minute"
+    left < 3600 -> "Ends in ${plural((left / 60).toInt(), "minute")}"
+    else -> "Ends ${dayAndTime(expiresAt, now)}"
   }
 }
 
-/**
- * The agent's invite: a ready message with its one-time link, for the user to paste
- * into their agent (any AI chat or tool). Shared only when the user taps Copy or Share.
- */
-@OptIn(ExperimentalMaterial3Api::class)
+/** What a row in the list says under the title: state first, then the newest message. */
+internal fun rowWords(row: AgentRoomRow, now: Instant = Instant.now()): String {
+  val state = when {
+    isOver(row.status) -> "Ended"
+    !row.peerJoined -> "Waiting for your AI agent · ${endsWords(row.expiresAt, now)}"
+    else -> endsWords(row.expiresAt, now)
+  }
+  val last = row.lastText?.let { (if (row.lastMine == true) "You: " else "") + it.trim().replace(Regex("\\s+"), " ").take(160) }
+  return listOfNotNull(state, last).joinToString("\n")
+}
+
+/** The present time, moving every half minute, for "Ends in …". */
 @Composable
-fun AgentInviteSheet(invite: AgentInviteResponse, onDismiss: () -> Unit) {
-  val context = LocalContext.current
-  val clipboard = LocalClipboard.current
-  val scope = rememberCoroutineScope()
-  ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
-    Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-      Text("Invite your agent", style = MaterialTheme.typography.titleLarge)
-      Text(
-        "Paste this into your AI agent's chat. It explains how to join this room. The link works once, until ${shortTime(invite.expiresAt)}.",
-        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
-      Text(
-        invite.message, maxLines = 8, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(14.dp),
-      )
-      Row {
-        TonalButton("Copy", {
-          scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Agent invite", invite.message))) }
-        }, Modifier.weight(1f), icon = LwIcons.Copy)
-        Spacer(Modifier.width(12.dp))
-        GradientButton("Share", {
-          context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, invite.message), "Send to your agent"))
-        }, Modifier.weight(1f), icon = LwIcons.Share)
+internal fun rememberNow(): Instant {
+  val now by produceState(Instant.now()) { while (true) { delay(30_000); value = Instant.now() } }
+  return now
+}
+
+/** What "Join with a code or link" does with a pasted text: a link to open, or a sentence. */
+internal sealed interface PastedLink {
+  class Open(val link: AgentLink) : PastedLink
+  class Wrong(val why: String) : PastedLink
+}
+
+internal fun readPastedLink(text: String): PastedLink {
+  AgentLinks.parse(text)?.let { return PastedLink.Open(it) }
+  // Maybe a whole message was pasted.
+  Regex("""(?:https?|linkwell)://\S+""").findAll(text).firstNotNullOfOrNull { AgentLinks.parse(it.value.trimEnd('.', ',', ')')) }?.let { return PastedLink.Open(it) }
+  return PastedLink.Wrong(
+    if (AgentLinks.isAgentSeatLink(text)) "This link is for your AI agent. Paste it into your AI app." else "This isn't a link to an AI chat.",
+  )
+}
+
+/** Inside of the "Start an AI chat" sheet. */
+@Composable
+internal fun ColumnScope.StartForm(busy: Boolean, problem: String?, defaultName: String, start: (topic: String, name: String) -> Unit) {
+  var topic by remember { mutableStateOf("") }
+  var name by remember { mutableStateOf(defaultName) }
+  Column(Modifier.padding(horizontal = Space.gutter), verticalArrangement = Arrangement.spacedBy(Space.l)) {
+    Text("You get an invitation to paste into your AI app. An AI chat ends after a day, or later if you want.", style = MaterialTheme.typography.bodyLarge, color = LinkWellTheme.colors.inkSoft)
+    LwField(topic, { topic = it }, "Topic (optional)", placeholder = "Plan my trip", enabled = !busy, maxLength = 200, imeAction = ImeAction.Next, capitalization = KeyboardCapitalization.Sentences)
+    LwField(name, { name = it }, "Your name (optional)", help = "The AI agent sees it.", enabled = !busy, maxLength = 60, capitalization = KeyboardCapitalization.Words)
+  }
+  problem?.let { Notice(it, kind = NoticeKind.Danger, icon = LwIcons.Error) }
+  Column(Modifier.padding(horizontal = Space.gutter).padding(top = Space.l)) {
+    LwButton("Start", { start(topic.trim(), name.trim()) }, Modifier.fillMaxWidth(), busy = busy)
+    SlowNote(busy)
+  }
+}
+
+/** Inside of the "Join with a code or link" sheet. */
+@Composable
+internal fun ColumnScope.JoinForm(scan: () -> Unit, opened: (AgentLink) -> Unit) {
+  var text by remember { mutableStateOf("") }
+  var problem by remember { mutableStateOf<String?>(null) }
+  fun go() = when (val r = readPastedLink(text)) { is PastedLink.Open -> opened(r.link); is PastedLink.Wrong -> problem = r.why }
+  val paste = rememberPaste { if (it.isEmpty()) problem = "Nothing to paste. Copy the link first." else { text = it; problem = null } }
+  SheetRow("Scan a code", LwIcons.Scan, detail = "The LinkWell website or your AI agent shows one", onClick = scan)
+  Column(Modifier.padding(horizontal = Space.gutter).padding(top = Space.l), verticalArrangement = Arrangement.spacedBy(Space.l)) {
+    LwField(
+      text, { text = it; problem = null }, "Or paste a link", error = problem, keyboardType = KeyboardType.Uri, onDone = { if (text.isNotBlank()) go() },
+      trailing = { LwButton("Paste", paste, kind = ButtonKind.Text, icon = LwIcons.Paste) },
+    )
+    LwButton("Continue", ::go, Modifier.fillMaxWidth(), enabled = text.isNotBlank())
+  }
+}
+
+/** An invitation the person can hand to their AI agent. [message] holds a link that works once; giving it on is its purpose. */
+internal class Invitation(val message: String, val expiresAt: String)
+
+/**
+ * "Copy, paste, come back", then the waiting line. [invitation] null: it was shown before and is gone, or too old; the first step
+ * then makes a new one.
+ */
+@Composable
+internal fun InviteSteps(invitation: Invitation?, making: Boolean, make: () -> Unit, modifier: Modifier = Modifier, copied: Boolean, copy: () -> Unit, share: () -> Unit) {
+  val c = LinkWellTheme.colors
+  Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.l)) {
+    NumberedSteps(
+      listOf(
+        if (invitation != null) Step("Copy this invitation.", "It works once, until ${clockTime(invitation.expiresAt)}.") else Step("Make an invitation and copy it."),
+        Step("Paste it into your AI app."),
+        Step("Come back here."),
+      ),
+      done = if (copied) 1 else 0,
+    )
+    ButtonStack(Modifier.padding(horizontal = Space.gutter)) {
+      if (invitation == null) LwButton("Make an invitation", make, Modifier.fillMaxWidth(), busy = making)
+      else {
+        LwButton(if (copied) "Copy again" else "Copy invitation", copy, Modifier.fillMaxWidth(), icon = LwIcons.Copy)
+        LwButton("Share it", share, Modifier.fillMaxWidth(), ButtonKind.Secondary, LwIcons.Share)
       }
+      SlowNote(making)
+    }
+    Row(Modifier.padding(horizontal = Space.gutter), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.m)) {
+      Spinner(Sizes.iconSmall, c.inkSoft)
+      Text("Waiting for your AI agent to join", style = MaterialTheme.typography.bodyLarge, color = c.inkSoft)
     }
   }
 }
 
-/** Ask for what the room is about and the name the agent will see. */
+/** Copies text on the person's tap. */
 @Composable
-fun StartAgentRoomDialog(defaultName: String, onDismiss: () -> Unit, start: (purpose: String, name: String) -> Unit) {
-  var purpose by remember { mutableStateOf("") }
-  var name by remember { mutableStateOf(defaultName) }
-  AlertDialog(
-    onDismissRequest = onDismiss,
-    shape = RoundedCornerShape(28.dp),
-    title = { Text("New agent room") },
-    text = {
-      Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(
-          "A private room for you and one AI agent. You'll get a message to paste into your agent. Rooms last 24 hours; extend them any time.",
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        LwTextField(purpose, { purpose = it.take(200) }, "What is it about? (optional)", LwIcons.Info)
-        LwTextField(name, { name = it.take(60) }, "Your name for the agent (optional)", LwIcons.Person)
-        Spacer(Modifier.height(2.dp))
-      }
-    },
-    confirmButton = { TextButton(onClick = { onDismiss(); start(purpose.trim(), name.trim()) }) { Text("Create") } },
-    dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-  )
+internal fun rememberCopy(): (label: String, text: String) -> Unit {
+  val clipboard = LocalClipboard.current
+  val scope = rememberCoroutineScope()
+  return remember(clipboard, scope) { { label, text -> scope.launch { runCatching { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(label, text))) } } } }
 }
 
-/** Paste a phone link (when the QR can't be scanned). */
-@Composable
-fun PasteAgentLinkDialog(onDismiss: () -> Unit, submit: (String) -> Unit) {
-  var text by remember { mutableStateOf("") }
-  AlertDialog(
-    onDismissRequest = onDismiss,
-    shape = RoundedCornerShape(28.dp),
-    title = { Text("Join with a link") },
-    text = {
-      Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Paste the phone link an agent or the LinkWell website gave you (…/agent-connect/phone#lwl_…).", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        LwTextField(text, { text = it.trim() }, "Link", LwIcons.Link)
-      }
-    },
-    confirmButton = { TextButton(enabled = text.isNotBlank(), onClick = { onDismiss(); submit(text) }) { Text("Continue") } },
-    dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-  )
+internal fun shareInvitation(context: Context, invitation: Invitation) {
+  val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, invitation.message)
+  runCatching { context.startActivity(Intent.createChooser(send, "Send to your AI agent")) }
 }
+
+@Composable
+internal fun RemoveAiChatDialog(title: String, over: Boolean, onDismiss: () -> Unit, remove: () -> Unit) = ConfirmDialog(
+  "Remove $title?",
+  "Its messages are deleted from this phone. You can't undo this." + if (over) "" else " The AI chat itself goes on without you until it ends. To stop it, open it and end it first.",
+  "Remove from this phone", onDismiss, onConfirm = remove,
+)
