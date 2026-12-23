@@ -1,0 +1,152 @@
+package com.linkwell.app.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.linkwell.app.ui.theme.Corners
+import com.linkwell.app.ui.theme.Elevation
+import com.linkwell.app.ui.theme.LinkWellTheme
+import com.linkwell.app.ui.theme.Sizes
+import com.linkwell.app.ui.theme.Space
+
+enum class ButtonKind {
+  /** Marigold: the one next step of a screen. At most one per screen, never for deleting. */
+  Primary,
+  /** Quiet filled: the other choices. */
+  Secondary,
+  /** No fill: a small way out or an extra ("Cancel", "Try now"). */
+  Text,
+  /** Deletes or ends something: soft red, for confirmations and the sign-out page. */
+  Danger,
+}
+
+/**
+ * Every button with a label. While [busy] it shows a spinner, keeps its label (or [busyText]) and cannot be
+ * tapped, so a tap is never ignored without a reason. The label wraps at large text sizes.
+ */
+@Composable
+fun LwButton(
+  text: String,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+  kind: ButtonKind = ButtonKind.Primary,
+  icon: Painter? = null,
+  enabled: Boolean = true,
+  busy: Boolean = false,
+  busyText: String? = null,
+) {
+  val c = LinkWellTheme.colors
+  val on = enabled || busy
+  val fill = when {
+    kind == ButtonKind.Text -> Color.Transparent
+    !on -> Color.Transparent // with an outline, so it never looks like the secondary button
+    kind == ButtonKind.Primary -> c.mine
+    kind == ButtonKind.Danger -> c.dangerSoft
+    else -> c.sunken
+  }
+  val ink = when {
+    !on -> c.inkSoft
+    kind == ButtonKind.Primary -> c.onMine
+    kind == ButtonKind.Danger -> c.onDangerSoft
+    kind == ButtonKind.Text -> c.accent
+    else -> c.ink
+  }
+  Surface(
+    onClick = onClick, enabled = enabled && !busy, shape = Corners.control, color = fill, contentColor = ink,
+    border = if (!on && kind != ButtonKind.Text) BorderStroke(1.dp, c.line) else null,
+    modifier = modifier.semantics { if (busy) stateDescription = "Working" },
+  ) {
+    Row(
+      Modifier.heightIn(min = if (kind == ButtonKind.Text) Space.target else Sizes.button)
+        .padding(horizontal = if (kind == ButtonKind.Text) Space.m else Space.l, vertical = Space.s),
+      horizontalArrangement = Arrangement.spacedBy(Space.s, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,
+    ) {
+      if (busy) Spinner(Sizes.iconSmall, ink) else icon?.let { Icon(it, null, Modifier.size(Sizes.iconSmall)) }
+      Text(if (busy && busyText != null) busyText else text, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center, modifier = Modifier.weight(1f, fill = false))
+    }
+  }
+}
+
+/** Buttons under each other, full width, most important first. Use this instead of placing two side by side. */
+@Composable
+fun ButtonStack(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) =
+  Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.s), content = content)
+
+/** The app's spinner; the size of the icon it stands in for. */
+@Composable
+fun Spinner(size: Dp = Sizes.icon, color: Color = LinkWellTheme.colors.accent, modifier: Modifier = Modifier) =
+  CircularProgressIndicator(modifier.size(size), color = color, strokeWidth = 2.5.dp, trackColor = Color.Transparent)
+
+/** An icon alone (top bars, inside fields). [label] is what a screen reader says: a verb, "Search", "Remove photo". */
+@Composable
+fun LwIconButton(
+  icon: Painter,
+  label: String,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+  enabled: Boolean = true,
+  tint: Color = LinkWellTheme.colors.ink,
+) {
+  IconButton(onClick = onClick, modifier = modifier.size(Space.target), enabled = enabled) {
+    Icon(icon, label, Modifier.size(Sizes.icon), tint = if (enabled) tint else tint.copy(alpha = 0.38f))
+  }
+}
+
+/** The floating "New chat" button. Always shows its words; place it in [LwScreen]'s `floating` slot. */
+@Composable
+fun FloatingAction(text: String, icon: Painter, onClick: () -> Unit, modifier: Modifier = Modifier) {
+  val c = LinkWellTheme.colors
+  Surface(onClick = onClick, shape = Corners.card, color = c.mine, contentColor = c.onMine, shadowElevation = Elevation.floating, modifier = modifier) {
+    Row(
+      Modifier.heightIn(min = 56.dp).padding(horizontal = Space.l, vertical = Space.s),
+      horizontalArrangement = Arrangement.spacedBy(Space.s), verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Icon(icon, null, Modifier.size(Sizes.icon))
+      Text(text, style = MaterialTheme.typography.labelLarge)
+    }
+  }
+}
+
+/** On/off chip for list filters ("Unread", "Groups"). A tick shows it is on, so colour is not the only sign. */
+@Composable
+fun FilterToggle(text: String, on: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+  val c = LinkWellTheme.colors
+  Box(modifier.heightIn(min = Space.target).widthIn(min = Space.target), contentAlignment = Alignment.Center) {
+    Row(
+      Modifier.clip(Corners.control).background(if (on) c.accentSoft else c.sunken).toggleable(on, role = Role.Checkbox, onValueChange = onChange)
+        .heightIn(min = 38.dp).padding(horizontal = Space.m, vertical = Space.xs),
+      horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalAlignment = Alignment.CenterVertically,
+    ) {
+      if (on) Icon(LwIcons.Check, null, Modifier.size(Sizes.iconTiny), tint = c.onAccentSoft)
+      Text(text, style = MaterialTheme.typography.titleSmall, color = if (on) c.onAccentSoft else c.ink)
+    }
+  }
+}

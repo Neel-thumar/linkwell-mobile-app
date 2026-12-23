@@ -39,7 +39,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavKey
 import com.linkwell.app.ChatInfoKey
 import com.linkwell.app.MediaFilesKey
-import com.linkwell.app.QrKey
 import com.linkwell.app.StarredKey
 import com.linkwell.app.WallpaperKey
 import com.linkwell.app.app
@@ -112,17 +111,7 @@ fun ChatMenu(
     item("Starred messages", LwIcons.Star) { go(StarredKey(chatId)) }
     if (session.identity.canManage && !c.gone) item("Invite with QR", LwIcons.QrCode) {
       onDismiss()
-      runner.run {
-        val qr = session.flows.inviteQr(c)
-        val title = dao.prefs(chatId)?.customName ?: c.title
-        withContext(Dispatchers.Main) {
-          open(QrKey(
-            if (c.direct) "Scan to chat" else title,
-            if (c.direct) "Works once, valid for 7 days." else "Anyone who scans this joins the group for 7 days.",
-            qr, avatarName = if (c.direct) session.identity.username else title, group = group,
-          ))
-        }
-      }
+      open(com.linkwell.app.ChatCodeKey(chatId))
     }
     item("Export chat", LwIcons.Export) { onDismiss(); onExport() }
     HorizontalDivider(Modifier.padding(vertical = 4.dp), color = lw.divider)

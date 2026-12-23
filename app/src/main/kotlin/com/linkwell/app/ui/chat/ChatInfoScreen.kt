@@ -40,7 +40,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavKey
-import com.linkwell.app.QrKey
 import com.linkwell.app.StarredKey
 import com.linkwell.app.app
 import com.linkwell.app.data.db.toModel
@@ -157,16 +156,7 @@ fun ChatInfoScreen(chatId: String, open: (NavKey) -> Unit, back: () -> Unit, clo
           if (session.identity.canManage && !c.gone) {
             HorizontalDivider(Modifier.padding(start = 70.dp), color = lw.divider)
             SettingRow("Invite with QR", if (c.direct) "Works once, valid for 7 days" else "Anyone who scans it joins, for 7 days", LwIcons.QrCode, onClick = {
-              runner.run {
-                val qr = session.flows.inviteQr(c)
-                withContext(Dispatchers.Main) {
-                  open(QrKey(
-                    if (c.direct) "Scan to chat" else title,
-                    if (c.direct) "Works once, valid for 7 days." else "Anyone who scans this joins the group for 7 days.",
-                    qr, avatarName = if (c.direct) session.identity.username else title, group = group,
-                  ))
-                }
-              }
+              open(com.linkwell.app.ChatCodeKey(chatId))
             })
           }
         }
@@ -181,7 +171,7 @@ fun ChatInfoScreen(chatId: String, open: (NavKey) -> Unit, back: () -> Unit, clo
               else -> "Messages in this chat are readable by the server."
             },
             if (c.encrypted) LwIcons.Lock else LwIcons.Info,
-            onClick = if (c.encrypted) ({ open(com.linkwell.app.ChatKeyKey(chatId)) }) else null,
+            onClick = if (c.encrypted) ({ open(com.linkwell.app.ChatPrivacyKey(chatId)) }) else null,
           )
         }
 

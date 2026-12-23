@@ -31,6 +31,12 @@ interface AccountApi {
   suspend fun appSessions(): List<AppSessionDto>
   suspend fun revokeAppSession(sessionId: String)
   suspend fun createDevice(name: String): DeviceDto
+  /** Every device of the account: phones and computers, switched-off ones included. */
+  suspend fun devices(): List<DeviceDto>
+  /** Switches a device of this account back on. 404 when it is not one of this account's devices (so it also proves ownership). */
+  suspend fun enableDevice(deviceId: String): DeviceDto
+  /** Switches a device off: its tokens stop working at once. 404 when it is not this account's. */
+  suspend fun disableDevice(deviceId: String)
   suspend fun issueDeviceToken(deviceId: String, ttlDays: Int, label: String): String
   suspend fun channels(): List<ChannelDto>
   suspend fun createChannel(type: String, name: String, retentionCount: Int, maxPayloadBytes: Int): ChannelDto

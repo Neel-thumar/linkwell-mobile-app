@@ -2,25 +2,48 @@ package com.linkwell.app
 
 import android.content.Context
 import android.os.Build
+import androidx.room.withTransaction
 import com.linkwell.app.data.IdentityRepository
 import com.linkwell.app.data.SecureChatKeys
 import com.linkwell.app.data.SecureStore
 import com.linkwell.app.data.db.AppDatabase
+import com.linkwell.app.data.LocalCounts
 import com.linkwell.app.data.db.RoomChatStore
+import com.linkwell.app.data.db.UnreadStart
 import com.linkwell.core.account.AccountFlows
+import com.linkwell.core.account.ChatCode
+import com.linkwell.core.account.ChatRole
 import com.linkwell.core.account.Identity
+import com.linkwell.core.account.InviteStore
+import com.linkwell.core.chat.Chat
 import com.linkwell.core.chat.ChatEngine
 import com.linkwell.core.chat.ChatKeys
 import com.linkwell.core.chat.ChatStore
 import com.linkwell.core.chat.Me
+import com.linkwell.core.crypto.Enc1Key
 import com.linkwell.core.hub.HubCapabilities
 import com.linkwell.core.hub.HubException
+import com.linkwell.core.hub.InvitePreview
 import com.linkwell.core.hub.OkHttpHub
 import com.linkwell.core.links.QrLink
+import java.io.OutputStream
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -37,20 +60,35 @@ class Session(
   autoFetch: (com.linkwell.core.chat.Attachment) -> Boolean,
   onAccountSignedOut: () -> Unit,
   peerLinks: com.linkwell.core.calls.PeerLinkFactory,
+  invites: InviteStore,
+  online: () -> Boolean,
 ) {
   @Volatile var identity: Identity = identity
     internal set
   @Volatile var caps: HubCapabilities = caps
     internal set
   val hub = OkHttpHub(identity.server, deviceToken = { this.identity.token }, appToken = { this.identity.appToken })
-  val engine = ChatEngine(hub, store, keys, { Me(this.identity.deviceId, this.identity.username) }, { this.caps }, media, hub, autoFetch)
-  val flows = AccountFlows(hub, { this.identity }, keys, { this.caps }, onAccountSignedOut)
+  val engine = ChatEngine(hub, store, keys, { Me(this.identity.deviceId, this.identity.username) }, { this.caps }, media, hub, autoFetch, online = online)
+  val flows = AccountFlows(hub, { this.identity }, keys, { this.caps }, onAccountSignedOut, invites)
   /** Voice calls (hub feature `calls`); idle unless the user calls or a call rings. */
+  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
   val calls = com.linkwell.core.calls.CallEngine(
     hub, peerLinks, { this.caps.stunServers }, { this.caps.callSetupSeconds * 1000L },
-    kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default),
+    scope, onFinished = { chatId, line -> scope.launch { runCatching { engine.addCallLine(chatId, line) } } },
   )
+
+  /** Ends this session's own background work (sign-out). */
+  internal fun close() { engine.close(); scope.cancel() }
 }
+
+/** [stillLocked]: stored messages the scanned key cannot open (they are from before a key change). */
+data class JoinedChat(val chatId: String, val alreadyMember: Boolean, val stillLocked: Int)
+
+/** [newKeys]: chats that got a key; [stillLocked]: messages in those chats that stay locked. */
+data class PhoneUnlock(val newKeys: Int, val stillLocked: Int)
+
+/** The one way out of a chat that fits my role. */
+enum class ChatExit { LEAVE, DELETE_FOR_EVERYONE, REMOVE_FROM_PHONE }
 
 /**
  * Manual dependency wiring (no DI framework on purpose: easy to read and change).
@@ -61,9 +99,16 @@ class AppContainer(context: Context) {
   private val identities = IdentityRepository(secure)
   val keys = SecureChatKeys(secure)
   val db = AppDatabase.open(context)
-  val store = RoomChatStore(db.chats())
+  val store = RoomChatStore(db.chats(), db)
   val prefs = com.linkwell.app.data.AppPrefs(context)
   val media = com.linkwell.app.data.AppMediaStore(context)
+  /** Decoded pictures of messages. */
+  val images = com.linkwell.app.data.ImageCache()
+  /** Does the phone have a network? Runs with ForegroundSync. */
+  val network = com.linkwell.app.data.NetworkMonitor(context)
+  private val invites = com.linkwell.app.data.SecureInvites(secure)
+  private val archive = com.linkwell.app.data.ChatArchive(db.chats())
+  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   /** Profile photos (mine and my peers'), fetched through the current session. */
   val avatars = com.linkwell.app.data.AvatarCache(context) { _session.value?.hub }
   /** Agent rooms (no account needed; they work signed in or out). */
@@ -80,24 +125,36 @@ class AppContainer(context: Context) {
   /** WebRTC for calls; the call screen reads its current link to draw video. */
   val peerLinks = com.linkwell.app.calls.WebRtcLinkFactory(context)
 
+  /** Set when the hub rejected our device token or app session. The UI asks for the password and calls [signInAgain]. */
+  val signedOutByHub = MutableStateFlow(false)
+
   /** Text shared into LinkWell from another app, waiting for the user to pick a chat. */
   val pendingShare = MutableStateFlow<String?>(null)
   /** Chat to open from outside (launcher shortcut, direct share). */
   val pendingOpenChat = MutableStateFlow<String?>(null)
 
-  private val _session = MutableStateFlow(identities.load()?.let { buildSession(it, HubCapabilities.CURRENT) })
-  val session: StateFlow<Session?> = _session.asStateFlow()
+  /** A chat code scanned before signing in, offered afterwards. Holds secrets: memory only, never in saved state. */
+  val pendingChatCode = MutableStateFlow<QrLink.Join?>(null)
+
+  // Reading the identity (Keystore) and building the HTTP client (TLS) take tens of milliseconds: started
+  // here on another thread while Android builds the first screen. Everything above must be ready by now.
+  private val restored = CompletableFuture.supplyAsync { identities.load()?.let { buildSession(it, HubCapabilities.CURRENT) } }
+  private val _session by lazy { MutableStateFlow(restored.join()) }
+  /** The first read may wait for the end of loading. */
+  val session: StateFlow<Session?> by lazy { _session.asStateFlow() }
+
+  private val _signIns = MutableStateFlow(0)
+  /** Goes up when the current session got new credentials ([signInAgain]); sync then starts again. */
+  val signIns: StateFlow<Int> = _signIns.asStateFlow()
 
   /** Chat on screen right now (polled faster and marked read). */
   val openChatId = MutableStateFlow<String?>(null)
 
-  /** Set when the hub rejected our device token or app session; the UI explains and signs out. */
-  val signedOutByHub = MutableStateFlow(false)
-
   val defaultDeviceName: String = "LinkWell · ${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}"
 
   private fun buildSession(id: Identity, caps: HubCapabilities) =
-    Session(id, caps, store, keys, media, ::autoFetch, onAccountSignedOut = { signedOutByHub.value = true }, peerLinks = peerLinks)
+    Session(id, caps, store, keys, media, ::autoFetch, onAccountSignedOut = { signedOutByHub.value = true }, peerLinks = peerLinks,
+      invites = invites, online = { network.online.value })
 
   /** Received photos and voice notes download at once (when allowed); other files wait for a tap. */
   private fun autoFetch(a: com.linkwell.core.chat.Attachment): Boolean =
@@ -139,28 +196,197 @@ class AppContainer(context: Context) {
    * for an app token. Keeps the old values when the hub cannot be reached.
    */
   suspend fun refreshHub(s: Session) {
-    fetchCapabilities(s.hub)?.let { s.caps = it } ?: return
+    val caps = fetchCapabilities(s.hub) ?: return
+    learned(s, caps)
+  }
+
+  /** Like [refreshHub], but throws when the hub cannot be reached, so sync can say so and try again. */
+  suspend fun refreshHubOrThrow(s: Session) = learned(s, capabilities(s.hub))
+
+  private suspend fun learned(s: Session, caps: HubCapabilities) {
+    s.caps = caps
+    val before = s.identity
     try {
       s.flows.upgradeToAppToken()?.let { upgraded ->
-        identities.save(upgraded)
-        s.identity = upgraded
+        renewing.withLock {
+          // The user may have signed in again meanwhile: that identity is newer.
+          if (s.identity == before) { identities.save(upgraded); s.identity = upgraded }
+        }
       }
     } catch (e: HubException.Unauthorized) {
       // The stored password no longer works (changed elsewhere): sign in again.
-      signedOutByHub.value = true
+      if (s.identity == before) signedOutByHub.value = true
     } catch (e: HubException) {
       // Try again on the next start.
     }
   }
 
-  /** The hub's capabilities; an old hub without the endpoint gives the defaults; null if unknown. */
-  private suspend fun fetchCapabilities(hub: OkHttpHub): HubCapabilities? = try {
+  // ---- signing in again, adding the account ----
+
+  private val renewing = Mutex()
+
+  /**
+   * New credentials for this phone after the hub signed it out. Same account only; the device id stays,
+   * so nothing stored here changes. Throws [HubException.Unauthorized] (wrong password) or
+   * DifferentAccountException; then everything is as before. See _context/redesign-core-api.md.
+   */
+  suspend fun signInAgain(password: String, username: String? = null) = renew(password, username, newToken = true)
+
+  /** Gives a phone that was added by QR access to its account, so it can start chats. Keeps everything. */
+  suspend fun addPassword(password: String, username: String? = null) {
+    if (session.value?.identity?.canManage != true) renew(password, username, newToken = false)
+  }
+
+  private suspend fun renew(password: String, username: String?, newToken: Boolean) = withContext(Dispatchers.IO) {
+    renewing.withLock {
+      val s = current()
+      val before = s.identity
+      val hub = OkHttpHub(before.server, deviceToken = { null })
+      val caps = capabilities(hub)
+      val fresh = AccountFlows.signInAgain(hub, before, username, password, caps, newToken) { token -> OkHttpHub(before.server, deviceToken = { token }) }
+      withContext(NonCancellable) {
+        try {
+          identities.save(fresh)
+        } catch (e: Exception) {
+          runCatching { hub.logout() }
+          throw e
+        }
+        s.caps = caps
+        s.identity = fresh
+        if (newToken) signedOutByHub.value = false
+        _signIns.update { it + 1 }
+        // The old account session, if it still lives, has no owner any more.
+        before.appToken?.takeIf { it != fresh.appToken }?.let { old -> scope.launch { runCatching { OkHttpHub(before.server, { null }, { old }).logout() } } }
+      }
+      Unit
+    }
+  }
+
+  private fun current(): Session = session.value ?: throw HubException.Unauthorized("Not signed in")
+
+  // ---- chat codes and keys ----
+
+  /** Joins from a scanned chat code, or recognises a chat I am in; either way its key opens the stored messages. */
+  suspend fun joinChat(link: QrLink.Join): JoinedChat = withContext(Dispatchers.IO) {
+    val s = current()
+    val joined = s.flows.accept(link)
+    try {
+      s.engine.refreshChats()
+    } catch (e: HubException) {
+      // The key is saved and scanning again is harmless; without a row there is nothing to open yet.
+      if (store.chat(joined.chatId) == null) throw e
+    }
+    val key = link.key?.let(Enc1Key::parse)
+    val locked = if (key != null) s.engine.addKey(joined.chatId, key) else s.engine.unlock(joined.chatId)
+    scope.launch { runCatching { s.engine.sync(joined.chatId) } }
+    JoinedChat(joined.chatId, joined.alreadyMember, locked)
+  }
+
+  /** Whether this phone has a key for [chatId], live. */
+  fun hasKey(chatId: String): Flow<Boolean> = keys.version.map { keys.key(chatId) != null }.distinctUntilChanged()
+
+  /** Takes the chat keys this phone lacks out of the "Add another phone" code of my other phone. */
+  suspend fun unlockFromPhone(link: QrLink.Pair): PhoneUnlock = withContext(Dispatchers.IO) {
+    val s = current()
+    val server = s.identity.server
+    val found = s.flows.keysFromPhone(link) { token -> OkHttpHub(server, deviceToken = { token }) }
+    var added = 0
+    var locked = 0
+    for ((chatId, key) in found) {
+      if (keys.history(chatId).any { it.keyId == key.keyId }) continue
+      added++
+      locked += s.engine.addKey(chatId, key, preferNew = false)
+    }
+    PhoneUnlock(added, locked)
+  }
+
+  private val makingCode = Mutex()
+
+  /** The code for a new two-person chat; shows the unused waiting chat again when there is one. */
+  suspend fun directCode(): ChatCode = withContext(Dispatchers.IO) {
+    makingCode.withLock {
+      val s = current()
+      val chat = s.engine.unusedWaitingChat() ?: s.flows.createChat("", direct = true).let { id ->
+        s.engine.refreshChats()
+        checkNotNull(store.chat(id)) { "The new chat is not there yet. Please try again." }
+      }
+      s.flows.inviteCode(chat)
+    }
+  }
+
+  /** The code of a chat I am in. [fresh]: a new one, for example after the shown one was used up or expired. */
+  suspend fun chatCode(chatId: String, fresh: Boolean = false): ChatCode = withContext(Dispatchers.IO) {
+    current().flows.inviteCode(requireNotNull(store.chat(chatId)) { "Unknown chat" }, fresh)
+  }
+
+  /** What is behind a chat code; works signed out. */
+  suspend fun previewChatCode(link: QrLink.Join): InvitePreview {
+    val server = normalize(link.server ?: session.value?.identity?.server ?: BuildConfig.DEFAULT_HUB_URL)
+    return OkHttpHub(server, deviceToken = { null }).previewInvite(link.inviteToken)
+  }
+
+  // ---- opening a chat ----
+
+  /**
+   * Opens [chatId]: notes where reading stopped, and only then lets the chat be marked read.
+   * Null when nothing is unread.
+   */
+  suspend fun enterChat(chatId: String): UnreadStart? {
+    val read = store.chat(chatId)?.readCursor ?: 0
+    val first = db.chats().firstUnreadId(chatId, read)?.let { UnreadStart(it, db.chats().unreadCount(chatId, read)) }
+    openChatId.value = chatId
+    session.value?.let { s -> scope.launch { runCatching { s.engine.markRead(chatId) } } }
+    return first
+  }
+
+  /** The chat left the screen. Ignored when another chat was opened meanwhile. */
+  fun leaveChat(chatId: String) { openChatId.compareAndSet(chatId, null) }
+
+  // ---- role ----
+
+  private val roles = ConcurrentHashMap<String, ChatRole>()
+
+  /** My role in [chatId]: from the hub, else what it said last; null when never learned. */
+  suspend fun chatRole(chatId: String): ChatRole? {
+    val s = session.value ?: return null
+    val asked = try {
+      s.flows.role(chatId) ?: return null
+    } catch (e: HubException) {
+      null
+    }
+    if (asked != null) { roles[chatId] = asked; return asked }
+    roles[chatId]?.let { return it }
+    // Offline: a two-person chat carries its maker's name.
+    val chat = store.chat(chatId)?.takeIf { it.direct } ?: return null
+    return if (Chat.directCreator(chat.name) == s.identity.username) ChatRole.OWNER else ChatRole.MEMBER
+  }
+
+  /** The one thing to offer for getting rid of [chatId]; null while my role is unknown. */
+  suspend fun chatExit(chatId: String): ChatExit? {
+    if (store.chat(chatId)?.gone != false) return ChatExit.REMOVE_FROM_PHONE
+    return when (chatRole(chatId)) {
+      null -> null
+      ChatRole.OWNER -> ChatExit.DELETE_FOR_EVERYONE
+      ChatRole.MEMBER, ChatRole.READ_ONLY -> ChatExit.LEAVE
+    }
+  }
+
+  // ---- before signing out ----
+
+  suspend fun localCounts(): LocalCounts = archive.counts()
+
+  /** Writes every chat as text into one zip. [onChat] reports progress. Does not close [out]. */
+  suspend fun saveAllChats(out: OutputStream, onChat: (done: Int, total: Int) -> Unit = { _, _ -> }) = archive.writeAll(out, onChat)
+
+  /** The hub's capabilities; an old hub without the endpoint gives the defaults. Throws when the hub cannot be reached. */
+  private suspend fun capabilities(hub: OkHttpHub): HubCapabilities = try {
     HubCapabilities.from(hub.capabilities())
   } catch (e: HubException.NotFound) {
     HubCapabilities.CURRENT.copy(fromHub = true)
-  } catch (e: HubException) {
-    null
   }
+
+  private suspend fun fetchCapabilities(hub: OkHttpHub): HubCapabilities? =
+    try { capabilities(hub) } catch (e: HubException) { null }
 
   /**
    * Forgets everything on this phone: identity, keys and local history. On the hub,
@@ -170,8 +396,13 @@ class AppContainer(context: Context) {
     _session.value?.let { s ->
       if (!s.caps.fromHub) fetchCapabilities(s.hub)?.let { s.caps = it }
       s.flows.signOut()
+      s.close()
     }
     _session.value = null
+    signedOutByHub.value = false
+    pendingChatCode.value = null
+    roles.clear()
+    images.clear()
     openChatId.value = null
     pendingShare.value = null
     pendingOpenChat.value = null
@@ -179,6 +410,7 @@ class AppContainer(context: Context) {
     avatars.clear()
     media.deleteAll()
     secure.clear()
+    keys.forget()
     db.clearAllTables()
     com.linkwell.app.ui.share.ChatShortcuts.clear(appContext)
   }
@@ -186,14 +418,16 @@ class AppContainer(context: Context) {
   /** Deletes one chat's history on this phone only (the hub copy is untouched; it is not fetched again). */
   suspend fun clearHistory(chatId: String) = withContext(Dispatchers.IO) {
     val dao = db.chats()
-    dao.deleteMessages(chatId)
-    dao.deleteReactions(chatId)
-    dao.deleteStarred(chatId)
-    dao.deletePendingOpsOf(chatId)
-    dao.deleteAttachments(chatId)
+    db.withTransaction {
+      dao.deleteMessages(chatId)
+      dao.deleteReactions(chatId)
+      dao.deleteStarred(chatId)
+      dao.deletePendingOpsOf(chatId)
+      dao.deleteAttachments(chatId)
+      // No older paging, or scrolling up would bring the history back.
+      store.chat(chatId)?.let { store.upsertChat(it.copy(olderCursor = null)) }
+    }
     media.deleteChat(chatId)
-    // No older paging, or scrolling up would bring the history back.
-    store.chat(chatId)?.let { store.upsertChat(it.copy(olderCursor = null)) }
   }
 
   /** Removes a chat this phone can no longer use (left or removed) entirely from the phone. */
@@ -201,6 +435,8 @@ class AppContainer(context: Context) {
     clearHistory(chatId)
     db.chats().deleteChat(chatId)
     db.chats().deletePrefs(chatId)
+    invites.put(chatId, null)
+    roles.remove(chatId)
   }
 
   companion object {

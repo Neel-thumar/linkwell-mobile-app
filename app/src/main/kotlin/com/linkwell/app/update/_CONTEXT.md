@@ -3,7 +3,7 @@
 
 Purpose: In-app updates for the sideloaded app (Play Store in-app updates don't apply).
 Connects to: [app package](../_CONTEXT.md), core [update](../../../../../../../../core/src/main/kotlin/com/linkwell/core/update/_CONTEXT.md), topic: [releases](../../../../../../../../_context/release.md#in-app-updates).
-Verified: 2026-12-20
+Verified: 2026-12-23
 
 ## Files
 ### [UpdateManager.kt](./UpdateManager.kt)
@@ -13,3 +13,4 @@ Verified: 2026-12-20
 
 ## Decisions
 - 2026-12-20 Feed = the public GitHub release the website already publishes, so no hub change was needed; the hub's publish script's `--notes` text becomes "What's new".
+- 2026-12-23 The HTTP client is made on first use from `OkHttpHub.defaultClient()`, without a limit on the whole call, because a slow download may take long.

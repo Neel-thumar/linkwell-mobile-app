@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Tells "no internet" from "the server does not answer" (data/NetworkMonitor.kt). -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- App lock: fingerprint/face/screen-lock prompt (ui/lock/AppLock.kt). -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <!-- In-app updates: lets LinkWell open Android's installer for a downloaded update (the user confirms). -->

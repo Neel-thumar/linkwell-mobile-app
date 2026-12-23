@@ -4,10 +4,13 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import com.linkwell.core.hub.DeviceApi
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -18,19 +21,30 @@ import kotlinx.coroutines.withContext
  */
 class AvatarCache(context: Context, private val api: () -> DeviceApi?) {
   private val dir = File(context.cacheDir, "avatars").apply { mkdirs() }
-  private val memory = LruCache<String, ImageBitmap>(48)
+  private val memory = object : LruCache<String, ImageBitmap>(8 shl 20) {
+    override fun sizeOf(key: String, value: ImageBitmap) = value.asAndroidBitmap().allocationByteCount
+  }
+  /** One of these per photo, so ten rows of the same person ask the hub once. */
+  private val locks = Array(8) { Mutex() }
 
-  suspend fun get(deviceId: String, version: String): ImageBitmap? = withContext(Dispatchers.IO) {
+  /** The photo if it is already in memory: use it as the first value, so rows do not flash initials. */
+  fun peek(deviceId: String, version: String): ImageBitmap? = memory.get("$deviceId-$version")
+
+  suspend fun get(deviceId: String, version: String): ImageBitmap? {
     val key = "$deviceId-$version"
-    memory.get(key)?.let { return@withContext it }
+    memory.get(key)?.let { return it }
+    return withContext(Dispatchers.IO) { locks[(key.hashCode() and 0x7fffffff) % locks.size].withLock { memory.get(key) ?: load(deviceId, version, key) } }
+  }
+
+  private suspend fun load(deviceId: String, version: String, key: String): ImageBitmap? {
     val file = File(dir, safe(key))
     val bytes = if (file.exists()) file.readBytes() else {
-      val fetched = api()?.avatar(deviceId, version) ?: return@withContext null
+      val fetched = api()?.avatar(deviceId, version) ?: return null
       file.writeBytes(fetched)
       removeOlder(deviceId, keep = file.name)
       fetched
     }
-    decode(bytes)?.also { memory.put(key, it) }
+    return decode(bytes)?.also { memory.put(key, it) }
   }
 
   /** Stores the photo I just uploaded, so it shows at once. */
@@ -48,8 +62,14 @@ class AvatarCache(context: Context, private val api: () -> DeviceApi?) {
     dir.listFiles { f -> f.name.startsWith(safe(deviceId) + "-") && f.name != keep }?.forEach { it.delete() }
   }
 
-  private fun decode(bytes: ByteArray) = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+  /** The largest avatar drawn is about 120 dp; a photo may be 1024 px or more. */
+  private fun decode(bytes: ByteArray) = ImageCache.decode(MAX_SIDE) { o -> BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o) }?.asImageBitmap()
 
   /** Device ids and versions come from the hub: keep file names harmless. */
-  private fun safe(s: String) = s.replace(Regex("[^A-Za-z0-9._-]"), "_")
+  private fun safe(s: String) = s.replace(UNSAFE, "_")
+
+  private companion object {
+    const val MAX_SIDE = 384
+    val UNSAFE = Regex("[^A-Za-z0-9._-]")
+  }
 }

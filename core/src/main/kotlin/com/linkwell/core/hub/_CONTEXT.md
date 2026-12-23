@@ -3,7 +3,7 @@
 
 Purpose: Talk to the Linkwell hub REST API (/api/v1).
 Connects to: [core note](../../../../../../../_CONTEXT.md), [accounts topic](../../../../../../../../_context/accounts-and-devices.md). Hub contract source: `/home/neel/commut/packages/contracts/src/index.ts`, `https://<hub>/llms.txt`, hub changes in `/home/neel/commut/mobile-bridge/HUB-UPDATES.md`.
-Verified: 2026-12-20
+Verified: 2026-12-23
 
 ## Files
 ### [HubApi.kt](./HubApi.kt)
@@ -13,6 +13,8 @@ Verified: 2026-12-20
 - Does: implements all three for one server. Account auth (`account()`): app token as `Authorization: Bearer hubs_` (from the `appToken` lambda or the last `appLogin`), else cookie + CSRF from login/signup. `hasAccountSession`. Maps HTTP errors to `HubException`.
 - How: calls use `enqueue` inside `suspendCancellableCoroutine`, so cancelling a coroutine aborts the HTTP call (needed for the 25 s changes long-poll).
 - Careful: file bytes use a separate client (`transferHttp`, 10 min call timeout, no cookies) and send the signed headers except Content-Length/Host. assignDevice PUT is sent with no body (hub 400s on empty JSON). Read timeout 70 s because the hosted hub can take about a minute to wake. A 401 on a CSRF call clears the cookie session so `AccountFlows` logs in again (old hubs only). `appLogin` clears cookies. `logout` throws on failure (callers wrap it).
+- One base client is shared (lazy, TLS set up once), with a dispatcher per hub object; JSON is decoded on Dispatchers.Default. `networkChanged()` drops old connections. `AccountApi.devices/enableDevice/disableDevice`.
+- Careful: `Network.requestSent` decides whether a message may be sent again by itself. It is false only when no request byte was written; when unsure it must stay true.
 ### [HubDtos.kt](./HubDtos.kt)
 - Does: wire types (incl. `AppLoginResponse`, `AppSessionDto`, `ChangesResponse`, `CapabilitiesResponse` with every limit optional). `HubJson` ignores unknown keys, so new hub fields never break the app.
 ### [HubException.kt](./HubException.kt)

@@ -26,7 +26,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.linkwell.app.ShareKey
+import com.linkwell.app.ShareContent
 import com.linkwell.app.app
 import com.linkwell.app.data.db.updatePrefs
 import com.linkwell.app.ui.common.AppScope
@@ -41,16 +41,16 @@ import kotlinx.coroutines.launch
  * to any existing draft), so the user still sees and sends it: nothing goes out unseen.
  */
 @Composable
-fun SharePickerScreen(key: ShareKey, back: () -> Unit, picked: (String) -> Unit) {
+fun SharePickerScreen(content: ShareContent, back: () -> Unit, picked: (String) -> Unit) {
   val dao = LocalContext.current.app.container.db.chats()
   val rows by remember { dao.chatRows() }.collectAsStateWithLifecycle(emptyList())
   var query by remember { mutableStateOf("") }
   val usable = rows.filter { !it.gone && !it.readOnly && (query.isBlank() || it.title.contains(query.trim(), ignoreCase = true)) }
   val colors = MaterialTheme.colorScheme
   Column(Modifier.fillMaxSize().background(colors.background)) {
-    ScreenHeader(key.title, back)
+    ScreenHeader(if (content.forward) "Forward to…" else "Send to…", back)
     Text(
-      key.text, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
+      content.text, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
       modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(colors.surfaceVariant).padding(14.dp),
     )
     LwTextField(query, { query = it }, "Search chats", LwIcons.Search, modifier = Modifier.padding(16.dp))
@@ -58,7 +58,7 @@ fun SharePickerScreen(key: ShareKey, back: () -> Unit, picked: (String) -> Unit)
       items(usable, key = { it.id }) { row ->
         Row(
           Modifier.fillMaxWidth().clickable {
-            AppScope.launch { dao.updatePrefs(row.id) { p -> p.copy(draft = listOfNotNull(p.draft?.takeIf { it.isNotBlank() }, key.text).joinToString("\n")) } }
+            AppScope.launch { dao.updatePrefs(row.id) { p -> p.copy(draft = listOfNotNull(p.draft?.takeIf { it.isNotBlank() }, content.text).joinToString("\n")) } }
             picked(row.id)
           }.padding(horizontal = 20.dp, vertical = 10.dp),
           verticalAlignment = Alignment.CenterVertically,

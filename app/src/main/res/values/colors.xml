@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Same as Iris.I600 in ui/theme/Color.kt: launch screen and splash background. -->
-    <color name="brand_launch">#FF5A47F0</color>
+    <!-- Same as Brand.Leaf in ui/theme/Color.kt: icon, launch screen and splash background. -->
+    <color name="brand_leaf">#FF14382C</color>
 </resources>

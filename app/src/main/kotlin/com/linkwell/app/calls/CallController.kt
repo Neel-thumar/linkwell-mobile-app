@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Connects the signed-in session's [com.linkwell.core.calls.CallEngine] to the phone: feeds it
@@ -39,6 +40,9 @@ class CallController(private val context: Context, private val container: AppCon
   private val _speaker = MutableStateFlow(false)
   val speaker: StateFlow<Boolean> = _speaker.asStateFlow()
 
+  /** The session as last seen here, so the callbacks below never wait for it. */
+  private var session: com.linkwell.app.Session? = null
+
   /** True while the camera is off only because the app left the screen (turned back on when it returns). */
   private var cameraPausedByBackground = false
 
@@ -46,16 +50,19 @@ class CallController(private val context: Context, private val container: AppCon
     // Video calls: the camera pauses while LinkWell is not on screen (no camera foreground service needed).
     androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
       override fun onStop(owner: androidx.lifecycle.LifecycleOwner) {
-        val calls = container.session.value?.calls ?: return
+        val calls = session?.calls ?: return
         if (isVideo(calls.state.value) && calls.cameraOn.value) { calls.setCameraOn(false); cameraPausedByBackground = true }
       }
       override fun onStart(owner: androidx.lifecycle.LifecycleOwner) {
-        val calls = container.session.value?.calls ?: return
+        val calls = session?.calls ?: return
         if (cameraPausedByBackground) { cameraPausedByBackground = false; if (isVideo(calls.state.value)) calls.setCameraOn(true) }
       }
     })
     scope.launch {
-      container.session.collectLatest { s ->
+      // The first read waits for the identity to load: not on the main thread.
+      val sessions = withContext(Dispatchers.IO) { container.session }
+      sessions.collectLatest { s ->
+        session = s
         if (s == null) { settle(CallState.Idle); return@collectLatest }
         coroutineScope {
           launch { s.engine.incomingCall.collect { s.calls.onIncoming(it) } }

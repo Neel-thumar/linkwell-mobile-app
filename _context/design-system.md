@@ -1,30 +1,72 @@
 # Design system
 > Context note. Follows the Context Notes Protocol: read `AGENTS.md` in the project root before editing this file or the code it describes.
 
-Summary: How LinkWell looks and why, so new screens match. Owner asked for a top-class, modern chat UI (2026-12-18).
-Verified: 2026-12-20
+Summary: How LinkWell looks and why, and which token or component to use. Look "marigold and leaf", 2026-12-23. What each screen contains: [redesign screens](./redesign-screens.md).
+Verified: 2026-12-23 (rendered with `android preview`, light, dark and 200% text; not seen on a phone)
 
-## How it works
-1. Brand: "Iris" violet-indigo with a violet gradient (`BrandGradient`) for own bubbles, primary buttons, unread badges, the logo and icon tiles. Neutrals are cool greys; dark mode is near-black (#0B0B12) with a faint violet glow at the top of chats.
-2. Type: Inter variable font, tight negative tracking on large titles ([Type.kt](../app/src/main/kotlin/com/linkwell/app/ui/theme/Type.kt)).
-3. Shape: rounded everywhere (pills for buttons, inputs, search; 20 dp bubbles; 24-32 dp cards and sheets).
-4. Avatars: gradient circle with initials, colour stable per name; groups show a group icon.
-5. Chat: runs of messages from one sender within 5 min sit together, only the last bubble has a small "tail" corner; day chips; reply quote with a coloured bar; reactions as a pill overlapping the bubble; ticks: clock, check, double check (cyan when read), error.
-6. Interaction: swipe right to reply (haptic at threshold), long press for reactions and actions sheet, tap failed message to retry, jump-to-latest button, slide transitions between screens, QR screen raises brightness.
-7. Launch: system splash (brand colour + ring mark) → [LaunchAnimation](../app/src/main/kotlin/com/linkwell/app/ui/intro/LaunchAnimation.kt) (rings link, wordmark rises) → first-open [WelcomeScreen](../app/src/main/kotlin/com/linkwell/app/ui/intro/WelcomeScreen.kt). Launcher icon: vector rings on the gradient, adaptive and themed (`res/drawable/ic_launcher_*.xml`).
-8. Loading: shimmer skeleton rows (`shimmerBrush`, `SkeletonChatRow`) while the first sync runs; never show an empty state before the first sync.
-9. Check looks without a device: `android --no-metrics preview render :app --fqn=<preview>` (see [intro notes](../app/src/main/kotlin/com/linkwell/app/ui/intro/_CONTEXT.md)).
-10. Menus (owner's preferences, 2026-12-20): the ⋮ menu in a chat is a dropdown anchored under the ⋮ button (WhatsApp style, [ChatMenu](../app/src/main/kotlin/com/linkwell/app/ui/chat/ChatMenu.kt)); long-press on a chat is a plain list sheet (icon + label rows) with list management only; the attach menu and Agent rooms header use round gradient `ActionCircle`s; "New" uses `ActionRow`s. No big grey tiles (the old `ActionTile` is gone).
-11. Composer floats over the wallpaper: round attach button, message pill with the mic at its end, round camera button that becomes send when there is text. The wallpaper ([Wallpapers](../app/src/main/kotlin/com/linkwell/app/ui/chat/Wallpapers.kt)) fills everything under the top bar.
-12. Icons: Material Symbols Rounded only, fetched as vectors ([tools/fetch_icons.py](../tools/fetch_icons.py)).
+## The idea: colour belongs to people
+1. The interface is ink on plain paper. The strong colours on a screen are people: marigold is **me** (my bubbles, the one next step), and each contact has one soft colour of their own, the same in the list, the header, quotes and group names.
+2. So a glance answers "who?" and "what do I do next?", and nothing else competes. No cards around lists, gradients, glow or tinted panels: hairlines, headings and space separate things.
+3. Avatar shape has meaning: **round = one person, squared = group, computer or AI chat.**
+4. Leaf green is the ground of the brand: icon, launch, call screen; in light mode also links, switches and unread counts. In dark mode marigold takes that job.
+5. The mark is two rings that really interlock, marigold and petal on leaf.
 
-## Why it is this way
-- One gradient accent keeps the app recognisable; everything else stays quiet so messages stand out.
-- No Material dynamic colour: the brand should look the same on every phone.
+Why these: marigold and green are near-opposites, so mine and theirs separate without outlines; the other big messengers own green, blue and violet bubbles; the same ink text is readable on marigold in both themes. Unread counts use the accent, not marigold, because marigold on white is too pale for a small dot.
+
+## Tokens ([theme](../app/src/main/kotlin/com/linkwell/app/ui/theme/_CONTEXT.md))
+| Need | Use |
+|---|---|
+| Colour | `LinkWellTheme.colors`: `paper` page · `raised` sheet, menu, dialog · `sunken` search, secondary button, notice · `chatBackground` · `ink` / `inkSoft` text · `line` hairline · `lineStrong` visible edge · `accent` · `accentSoft` · `mine*` / `theirs*` bubbles · `danger*` · `online` · `inverse*` snackbar · `person(key)` |
+| Text | `MaterialTheme.typography`; each slot's job is written in [Type.kt](../app/src/main/kotlin/com/linkwell/app/ui/theme/Type.kt). Nothing under 12 sp. Keys and codes: `MonoStyle` |
+| Distance, size | `Space` (gutter 20, target 48), `Sizes` |
+| Corners | `Corners`: controls 14, bubbles and notices 18, sheets and dialogs 26. Round only for people, counts, send and call buttons |
+| Shadow | `Elevation`: only what floats over content |
+| Motion | `Motion.spec()`, `expand()`, `collapse()`, `settle()`: they stop by themselves when the phone removes animations. Endless movement checks `Motion.reduced` |
+
+Typeface: Atkinson Hyperlegible Next and Mono (OFL, licence in `res/raw/atkinson_ofl.txt`): made for low vision, I/l/1 and O/0 differ, which also matters for keys. The zero has a slash. Other scripts (Hindi, Gujarati) fall back to the phone's font.
+
+## Components ([components](../app/src/main/kotlin/com/linkwell/app/ui/components/_CONTEXT.md))
+| Need | Use |
+|---|---|
+| A page | `LwScreen` (bar, insets, snackbar, bottom button; `scroll = false` + `listPadding()` for lazy lists), `PageIntro` for a page that asks one thing |
+| Bars | `LwTopBar`, `HomeTopBar`, `ChatTopBar`, `FindBar` |
+| Buttons | `LwButton`: at most one Primary per screen; Danger only deletes. `busy` while working. Several: `ButtonStack`, never side by side. `FloatingAction`, `LwIconButton` (needs a label), `FilterToggle` |
+| Input | `LwField` (`help`, `error` under it), `SearchField` |
+| Rows | `ChatListRow`; `LwRow` for other lists; `SettingSection` with `SettingItem`, `SettingSwitch`; `ChoiceRow` |
+| People | `PeerAvatar` (loads the photo), `Avatar(kind =)`, `CountBadge`. Colour key: the device id if known, else the name |
+| Sheet, menu | `LwSheet` + `SheetRow`; `LwMenu` + `LwMenuItem` in the same Box as its ⋮ button, at most six items |
+| Questions | `ConfirmDialog` (title is the question with the name, body says what is lost and for whom, button is the verb), `DeleteMessageDialog`, `ChoiceDialog`, `InputDialog` |
+| Telling | `EmptyState`, `Notice`, `ConnectionLine(sync state .line)`, `SlowNote(busy)`, `WorkingPane`, `SkeletonRows`, `NumberedSteps`, `offerUndo` |
+| Codes | `CodeFrame { QrCode(..) }`: always white |
+| Chat | `Bubble` + `BubbleText(above = quote or name) { BubbleMeta }`, `BubbleNote`, `BubbleQuote`, `ReactionStrip`, `ReactionPicker`, `DayDivider`, `UnreadDivider`, `ChatNote`, `JumpToLatest`; `ComposerArea` with `ComposerButton`, `ComposerField`, `ComposerContext`; `ComposerPanel` instead of a composer; `RecordingBar` |
+| Media | `MediaFrame`, `FileTile`, `VoiceBar` with a `Transfer` state; `Removable` in the send preview |
+| Calls | `CallHeader`, `CallControls`, `CallButton`, colours `CallColors` in both themes |
+
+[ComponentPreviews](../app/src/main/kotlin/com/linkwell/app/ui/preview/ComponentPreviews.kt) shows all of them; [SamplePreviews](../app/src/main/kotlin/com/linkwell/app/ui/preview/SamplePreviews.kt) puts home and a chat together. Copy from there.
+
+## Rules
+- Menus (owner's taste, 2026-12-20): ⋮ is a dropdown under its button; long-press is a plain list; no tile grids. The composer floats over the wallpaper.
+- Every colour from `LwColors`, every icon from `LwIcons` ([fetch_icons.py](../tools/fetch_icons.py), Material Symbols Rounded). No inline hex, no material-icons-extended.
+- Colour never carries meaning alone: read is a double tick, danger has words, online is also a word.
+- Text wraps before it is cut; only names and previews may end in "…". At 150% text and more (`isLargeText`) times move under the text.
+- No Material dynamic colour: the app looks the same on every phone.
+- Things that touch (runs of bubbles) have tight corners; things that stand alone have full ones.
+
+## Check before calling a screen done
+- Render light, dark and `fontScale = 2f` at 360 dp and look at it: `android --no-metrics preview render :app --fqn=<file>Kt.<name> -o <folder>`. Heights over about 2340 px are cut and squash the last row.
+- Contrast is a unit test: [ThemeContrastTest](../app/src/test/kotlin/com/linkwell/app/ui/theme/ThemeContrastTest.kt) (text 4.5:1, edges 3:1, both themes). A new role or pairing needs a line there.
 
 ## Careful
-- Read secondary text on own bubbles from `LinkWellTheme.colors.metaMine`, not `colorScheme.outline` (unreadable on the gradient).
-- New colours go in [Color.kt](../app/src/main/kotlin/com/linkwell/app/ui/theme/Color.kt) / `LwColors`, never inline hex in screens (exception: QR card is always white for scanning).
+- `onMineSoft` is for `mine` only; on paper use `inkSoft`.
+- The mark's geometry lives twice: `linkRings` in [People.kt](../app/src/main/kotlin/com/linkwell/app/ui/components/People.kt) and `res/drawable/ic_launcher_foreground.xml` / `_monochrome.xml` (scaled 0.88). `BrandPreviewsKt.Marks` shows both.
+- Leaf lives twice: `Brand.Leaf` and `brand_leaf` in `res/values/colors.xml` (splash).
+- Text outside a Surface has no colour and renders black in dark mode.
+- [Legacy.kt](../app/src/main/kotlin/com/linkwell/app/ui/components/Legacy.kt) and theme/Legacy.kt keep old names compiling. Delete an entry when its last use goes.
+
+## Decisions
+- 2026-12-23 Marigold and leaf, colour belongs to people, flat paper (replaces 2026-12-18 Iris violet gradient, glow and gradient avatars), because the gradient covered interface and people alike and looked like many other apps.
+- 2026-12-23 Atkinson Hyperlegible Next (replaces 2026-12-18 Inter), for readability and distinct key characters.
+- 2026-12-23 Composer: attach left, camera inside the field, mic on the right which becomes send (replaces 2026-12-20 mic inside, camera outside), so the button under the thumb always sends something.
 
 ## Related
-- [ui notes](../app/src/main/kotlin/com/linkwell/app/ui/_CONTEXT.md), [components](../app/src/main/kotlin/com/linkwell/app/ui/components/Components.kt)
+- [redesign behaviour](./redesign-behaviour.md), [redesign screens](./redesign-screens.md), [performance](./performance.md), [ui notes](../app/src/main/kotlin/com/linkwell/app/ui/_CONTEXT.md), [intro notes](../app/src/main/kotlin/com/linkwell/app/ui/intro/_CONTEXT.md)

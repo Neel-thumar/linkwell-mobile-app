@@ -47,6 +47,10 @@ Hub bridge (local, outside this repo): read `/home/neel/commut/mobile-bridge/HUB
 - Edit, delete for everyone, reactions, encryption: [message protocol](./_context/message-protocol.md)
 - Build, test, run against the local hub: [dev and testing](./_context/dev-and-testing.md)
 - Look and feel, components, interaction rules: [design system](./_context/design-system.md)
+- Redesign spec (structure, flows, words, acceptance checks; in progress): [redesign behaviour](./_context/redesign-behaviour.md)
+- Layout, states and file owner of every redesigned screen: [redesign screens](./_context/redesign-screens.md)
+- What core, data and sync offer the redesigned screens: [redesign core API](./_context/redesign-core-api.md)
+- What was slow, helpers and rules for fast screens: [performance](./_context/performance.md)
 - Rename for me, pin, archive, drafts, stars, search, share in, shortcuts, app lock: [local chat features](./_context/local-chat-features.md)
 - Agent rooms (chat with and control an AI agent, no account): [agent rooms](./_context/agent-rooms.md)
 - Photos, voice messages, files (encrypted relay): [files](./_context/files.md)
@@ -68,7 +72,7 @@ Hub bridge (local, outside this repo): read `/home/neel/commut/mobile-bridge/HUB
 - 2026-12-17 Native Kotlin + Compose (Android only), because the owner targets Android and Google's agent tooling (`android` CLI, previews) is strongest there.
 - 2026-12-17 App chats are json channels, encrypted, retention 1000, with our own envelope protocol, because the hub has no edit/delete/reactions and keeps few messages.
 - 2026-12-17 Chat keys travel only inside QR codes, never through the hub.
-- 2026-12-18 Own design system (Iris gradient brand, Inter, Material Symbols Rounded as fetched vectors), because the owner wants a top-class chat UI; no dynamic colour.
+- 2026-12-18 Own design system (Iris gradient brand, Inter, Material Symbols Rounded as fetched vectors), because the owner wants a top-class chat UI; no dynamic colour. Look replaced 2026-12-23, see below.
 - 2026-12-17 Store the password (Keystore-encrypted) to reopen 8-hour account sessions silently. Now only for hubs without `app-sessions`.
 - 2026-12-18 On hubs with `app-sessions`, store only the app token; a 401 asks to sign in again; stored passwords are swapped for a token on next start (replaces 2026-12-17 store the password, for new hubs).
 - 2026-12-18 Each new hub feature is used only when `/capabilities` lists it; the old flow stays for production until release.
@@ -77,6 +81,8 @@ Hub bridge (local, outside this repo): read `/home/neel/commut/mobile-bridge/HUB
 - 2026-12-19 Agent rooms are a separate list (not mixed into chats) and work signed out, because they are account-free and short-lived on the hub.
 - 2026-12-19 Files: per-file AES-GCM key inside the encrypted message, signed-link upload/download, ack after download; only in encrypted chats; photos and voice auto-download (≤16 MB), other files on tap.
 - 2026-12-20 Menus follow the owner's taste: ⋮ is a dropdown by the button; long-press on a chat is a plain list with list actions only; no tile grids. Composer floats over the wallpaper.
+- 2026-12-23 New look "marigold and leaf", Atkinson typeface, colour belongs to people (replaces 2026-12-18 Iris gradient and Inter): [design system](./_context/design-system.md#decisions).
+- 2026-12-23 Navigation keys hold only ids; codes and texts stay in memory (`Handoff`, pending flows), because Android may save the back stack.
 - 2026-12-19 App lock uses the platform BiometricPrompt (no androidx.biometric/Fragment dependency).
 
 ## Lessons
@@ -93,6 +99,8 @@ Hub bridge (local, outside this repo): read `/home/neel/commut/mobile-bridge/HUB
 - 2026-12-18 On the emulator under memory pressure the Pixel Launcher and System UI show "isn't responding" dialogs. Disabling the launcher on the test AVD helped (`adb shell pm disable-user --user 0 com.google.android.apps.nexuslauncher`); launch the app with `adb shell am start -n com.linkwell.app.debug/com.linkwell.app.MainActivity`.
 
 ## Now
+- 2026-12-23 Redesign, foundation built: theme, components, navigation, icon, stubs of all new screens. Compiles; previews looked at; not run on a phone. Next: builders replace the screens by package, see [redesign screens](./_context/redesign-screens.md); then delete the `Legacy.kt` files and `NotBuilt.kt`.
+- 2026-12-23 Redesign, core/data/sync part built and JVM-tested (schema still 5), NOT tried on a phone or a running hub: see [redesign core API](./_context/redesign-core-api.md). Test first on a device, on a copy of real data if possible: update over 1.3.0, sign in again after a 401, sending in flight mode and after a kill, delete with undo, video call in the background. Next: screens move to `ChatWindow` and the cached pictures ([performance](./_context/performance.md)).
 - 2026-12-22 Video calls built against the LOCAL hub (hub feature `video-calls`, not released): core engine (+5 tests), client test for the `media` body, camera/video in WebRtcLink, video call screen, video button in direct chats, camera pause in background. Signalling, video ring and a phone-placed video offer checked on the owner's phone with `tools/call_peer.py --video`; real video between two devices NOT yet tried (owner to test). Not released: next is a version bump (1.4.0) after the owner's test, and the hub must release `video-calls`. Not built: audio→video switch mid-call, TURN, group calls.
 - 2026-12-20 v1.3.0 built and released here (tag v1.3.0); hub publish requested as R-9 in the bridge.
 - 2026-12-20 Voice calls built against the LOCAL hub (hub feature `calls`, not released yet): core engine + tests, WebRTC link, ring/call screens, call button in direct chats, foreground service. See [calls](./_context/calls.md). Signalling, ringing and offer creation checked on the owner's phone with `tools/call_peer.py`; the owner tried real calls between two devices and they work. Next: that device test, then release notes/version bump once the hub releases `calls`. Not built: background ringing (needs push), video, group calls, TURN.

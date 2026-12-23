@@ -13,6 +13,8 @@ import kotlinx.serialization.json.JsonElement
 
 @Serializable data class DeviceDto(val id: String, val name: String, val status: String = "active")
 
+@Serializable data class DeviceListResponse(val devices: List<DeviceDto>)
+
 @Serializable data class IssueCredentialResponse(val token: String)
 
 @Serializable

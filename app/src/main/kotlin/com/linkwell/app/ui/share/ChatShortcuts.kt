@@ -4,9 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.Shader
 import android.graphics.Typeface
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.pm.ShortcutInfoCompat
@@ -15,8 +13,6 @@ import androidx.core.graphics.drawable.IconCompat
 import com.linkwell.app.MainActivity
 import com.linkwell.app.data.db.ChatRow
 import com.linkwell.app.ui.components.initials
-import com.linkwell.app.ui.theme.AvatarGradients
-import com.linkwell.app.ui.theme.stableIndex
 
 /**
  * Recent chats as Android shortcuts: long-press the app icon to jump into a chat,
@@ -52,18 +48,15 @@ object ChatShortcuts {
     runCatching { ShortcutManagerCompat.removeAllDynamicShortcuts(context) }
   }
 
-  /** The in-app avatar (gradient + initials) as an adaptive-icon bitmap (108dp canvas, 72dp safe zone). */
+  /** The in-app avatar (soft colour + initials) as an adaptive-icon bitmap (108dp canvas, 72dp safe zone). */
   private fun avatarBitmap(name: String): Bitmap {
     val size = 216
     val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bmp)
-    val colors = AvatarGradients[stableIndex(name, AvatarGradients.size)]
-    val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-      shader = LinearGradient(0f, 0f, size.toFloat(), size.toFloat(), colors[0].toArgb(), colors[1].toArgb(), Shader.TileMode.CLAMP)
-    }
-    canvas.drawRect(0f, 0f, size.toFloat(), size.toFloat(), bg)
+    val tone = com.linkwell.app.ui.theme.LightColors.person(name)
+    canvas.drawColor(tone.soft.toArgb())
     val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-      color = android.graphics.Color.WHITE
+      color = tone.onSoft.toArgb()
       textSize = size * 0.26f
       typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
       textAlign = Paint.Align.CENTER

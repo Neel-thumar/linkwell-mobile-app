@@ -46,9 +46,8 @@ import kotlinx.coroutines.withContext
 
 /** Shows what a phone link leads to (without using it), then joins with an optional name. */
 @Composable
-fun AgentJoinScreen(hub: String, secret: String, back: () -> Unit, joined: (String) -> Unit) {
+fun AgentJoinScreen(link: AgentLink, back: () -> Unit, joined: (String) -> Unit) {
   val container = LocalContext.current.app.container
-  val link = remember(hub, secret) { AgentLink(hub, secret) }
   val snackbar = remember { SnackbarHostState() }
   val runner = rememberRunner(snackbar)
   var preview by remember { mutableStateOf<AgentPreview?>(null) }
@@ -78,7 +77,7 @@ fun AgentJoinScreen(hub: String, secret: String, back: () -> Unit, joined: (Stri
           Text(
             listOfNotNull(
               if (agent?.claimed == true) "With ${agent.name ?: "an agent"}" else "The agent hasn't joined yet",
-              "On " + hub.removePrefix("https://").removePrefix("http://"),
+              "On " + link.hub.removePrefix("https://").removePrefix("http://"),
               "Ends in " + timeLeft(p.room.expiresInSeconds) + if (p.room.extendable) " (you can extend it)" else "",
             ).joinToString("\n"),
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,

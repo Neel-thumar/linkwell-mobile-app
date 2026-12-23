@@ -25,24 +25,45 @@ class SecureStore(context: Context) {
     editor.apply()
   }
 
+  /** Writes several values together: all of them or, when encrypting or saving fails, none (throws). */
+  fun putAll(values: Map<String, String?>) {
+    val ready = values.mapValues { (_, v) -> v?.let(::encrypt) }
+    val editor = prefs.edit()
+    for ((name, v) in ready) if (v == null) editor.remove(name) else editor.putString(name, v)
+    check(editor.commit()) { "Couldn't save on this phone" }
+  }
+
   fun get(name: String): String? = prefs.getString(name, null)?.let { runCatching { decrypt(it) }.getOrNull() }
+
+  /** True when there is an entry, even one that cannot be decrypted right now. */
+  fun has(name: String): Boolean = prefs.contains(name)
 
   fun keys(prefix: String): List<String> = prefs.all.keys.filter { it.startsWith(prefix) }
 
   fun clear() = prefs.edit().clear().apply()
 
-  private fun encrypt(plain: String): String {
-    val cipher = Cipher.getInstance(TRANSFORM).apply { init(Cipher.ENCRYPT_MODE, key()) }
+  private fun encrypt(plain: String): String = withKey { key ->
+    val cipher = Cipher.getInstance(TRANSFORM).apply { init(Cipher.ENCRYPT_MODE, key) }
     val out = cipher.iv + cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
-    return Base64.encodeToString(out, Base64.NO_WRAP)
+    Base64.encodeToString(out, Base64.NO_WRAP)
   }
 
-  private fun decrypt(stored: String): String {
+  private fun decrypt(stored: String): String = withKey { key ->
     val all = Base64.decode(stored, Base64.NO_WRAP)
-    val cipher = Cipher.getInstance(TRANSFORM).apply { init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, all, 0, 12)) }
-    return String(cipher.doFinal(all, 12, all.size - 12), Charsets.UTF_8)
+    val cipher = Cipher.getInstance(TRANSFORM).apply { init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, all, 0, 12)) }
+    String(cipher.doFinal(all, 12, all.size - 12), Charsets.UTF_8)
   }
 
+  /** The handle to the Keystore key (not the key itself). Opening the Keystore for every value cost more than the decryption. */
+  @Volatile private var handle: SecretKey? = null
+
+  private fun <T> withKey(block: (SecretKey) -> T): T {
+    val held = handle
+    if (held != null) runCatching { return block(held) } // a stale handle: open it again once
+    return block(key().also { handle = it })
+  }
+
+  @Synchronized
   private fun key(): SecretKey {
     val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
     (ks.getEntry(ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }

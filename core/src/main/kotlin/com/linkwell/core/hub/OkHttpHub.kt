@@ -4,7 +4,9 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -15,6 +17,8 @@ import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.Cookie
 import okhttp3.CookieJar
+import okhttp3.Dispatcher
+import okhttp3.EventListener
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
@@ -44,7 +48,7 @@ class OkHttpHub(
 
   private val api: HttpUrl = (baseUrl.trimEnd('/') + "/api/v1/").toHttpUrl()
   private val cookies = MemoryCookieJar()
-  private val http = client.newBuilder().cookieJar(cookies).build()
+  private val http = client.newBuilder().cookieJar(cookies).eventListener(SentListener).build()
   /** For file bytes: no cookies, and room for 25 MiB on a slow phone connection (the API client gives up after 90 s). */
   private val transferHttp = client.newBuilder().callTimeout(10, TimeUnit.MINUTES).readTimeout(2, TimeUnit.MINUTES).writeTimeout(2, TimeUnit.MINUTES).build()
   @Volatile private var csrfToken: String? = null
@@ -105,6 +109,13 @@ class OkHttpHub(
     callUnit(request("auth/app-sessions/$sessionId", "DELETE", null).account())
 
   override suspend fun createDevice(name: String): DeviceDto = call(post("devices", obj { put("name", name) }).account())
+
+  override suspend fun devices(): List<DeviceDto> = call<DeviceListResponse>(get("devices?limit=100").account()).devices
+
+  override suspend fun enableDevice(deviceId: String): DeviceDto =
+    call(request("devices/$deviceId", "PATCH", obj { put("status", "active") }).account())
+
+  override suspend fun disableDevice(deviceId: String) = callUnit(post("devices/$deviceId/disable", null).account())
 
   override suspend fun issueDeviceToken(deviceId: String, ttlDays: Int, label: String): String {
     val body = buildJsonObject {
@@ -275,21 +286,26 @@ class OkHttpHub(
     header("Authorization", "Bearer " + (deviceToken() ?: throw HubException.Unauthorized("No device token")))
   }
 
-  private suspend inline fun <reified T> call(builder: Request.Builder): T =
-    HubJson.decodeFromString(execute(builder))
+  // Parsing a page of 100 messages takes milliseconds: never on the caller's (maybe the main) thread.
+  private suspend inline fun <reified T> call(builder: Request.Builder): T {
+    val bytes = executeBytes(builder)
+    return withContext(Dispatchers.Default) { HubJson.decodeFromString(bytes.decodeToString()) }
+  }
 
-  private suspend fun callUnit(builder: Request.Builder) { execute(builder) }
+  private suspend fun callUnit(builder: Request.Builder) { executeBytes(builder) }
 
-  private suspend fun execute(builder: Request.Builder): String = executeBytes(builder).decodeToString()
+  /** Drops idle connections. Call when the phone changes networks: they are dead, and a request sent into one would look half-sent. */
+  fun networkChanged() = http.connectionPool.evictAll()
 
   // enqueue + cancel instead of a blocking execute(), so a cancelled coroutine
   // (app left the screen) also ends a waiting changes request on the hub.
   private suspend fun executeBytes(builder: Request.Builder, plain: OkHttpClient = http): ByteArray = suspendCancellableCoroutine { cont ->
-    val call = plain.newCall(builder.build())
+    val sent = SentFlag()
+    val call = plain.newCall(builder.tag(SentFlag::class.java, sent).build())
     cont.invokeOnCancellation { call.cancel() }
     call.enqueue(object : Callback {
       override fun onFailure(call: Call, e: IOException) {
-        if (cont.isActive) cont.resumeWithException(HubException.Network(e))
+        if (cont.isActive) cont.resumeWithException(HubException.Network(e, requestSent = plain !== http || sent.started))
       }
 
       override fun onResponse(call: Call, response: Response) {
@@ -316,6 +332,13 @@ class OkHttpHub(
     }
   }
 
+  /** Set as soon as OkHttp starts writing the request (on any attempt): from then on the hub may have it. */
+  private class SentFlag { @Volatile var started = false }
+
+  private object SentListener : EventListener() {
+    override fun requestHeadersStart(call: Call) { call.request().tag(SentFlag::class.java)?.started = true }
+  }
+
   private class MemoryCookieJar : CookieJar {
     private val store = mutableMapOf<String, Cookie>()
     @Synchronized override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
@@ -331,10 +354,15 @@ class OkHttpHub(
     private val EMPTY: RequestBody = ByteArray(0).toRequestBody(null)
 
     /** Long read timeout: the hosted hub may take up to a minute to wake from sleep. */
-    fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
-      .connectTimeout(30, TimeUnit.SECONDS)
-      .readTimeout(70, TimeUnit.SECONDS)
-      .callTimeout(90, TimeUnit.SECONDS)
-      .build()
+    private val base: OkHttpClient by lazy {
+      OkHttpClient.Builder()
+        .connectTimeout(30, TimeUnit.SECONDS)
+        .readTimeout(70, TimeUnit.SECONDS)
+        .callTimeout(90, TimeUnit.SECONDS)
+        .build()
+    }
+
+    /** Shares one connection pool and TLS set-up; each caller gets its own dispatcher, so waiting long-polls never queue others. */
+    fun defaultClient(): OkHttpClient = base.newBuilder().dispatcher(Dispatcher()).build()
   }
 }

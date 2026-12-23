@@ -37,8 +37,12 @@ class AppMediaStore(context: Context) : MediaStore {
 
   fun totalBytes(): Long = root.walkTopDown().filter { it.isFile }.sumOf { it.length() }
 
-  /** Paths come from our own database; still refuse anything outside the media folder. */
-  private fun inside(path: String): File? = File(path).takeIf { it.canonicalPath.startsWith(root.canonicalPath + File.separator) }
+  private val rootPath by lazy { root.canonicalPath + File.separator }
 
-  private fun safe(s: String) = s.replace(Regex("[^A-Za-z0-9._-]"), "_")
+  /** Paths come from our own database; still refuse anything outside the media folder. */
+  private fun inside(path: String): File? = File(path).takeIf { it.canonicalPath.startsWith(rootPath) }
+
+  private fun safe(s: String) = s.replace(UNSAFE, "_")
+
+  private companion object { val UNSAFE = Regex("[^A-Za-z0-9._-]") }
 }

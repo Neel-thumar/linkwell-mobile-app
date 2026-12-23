@@ -25,6 +25,7 @@ Verified: 2026-12-20
 - Turning an audio call into video mid-call is not built (would need a new offer over the data channel; the hub is gone after `connected`).
 - `uiautomator dump` can hang while a video surface is on screen, and OPPO may hold `adb install` on a "Continue installation" screen: check with a dump.
 - The laptop has no WebRTC library (no aiortc), so a stand-in peer cannot carry audio.
+- Each finished call leaves a line in the chat on this phone only ([CallLine](../core/src/main/kotlin/com/linkwell/core/chat/CallLine.kt)).
 
 ## Related
-- Hub spec: `/home/neel/commut/mobile-bridge/HUB-UPDATES.md` entry "Peer-to-peer voice calls". [sync](./sync.md), [core/calls](../core/src/main/kotlin/com/linkwell/core/calls/_CONTEXT.md)
+- [redesign core API](./redesign-core-api.md), Hub spec: `/home/neel/commut/mobile-bridge/HUB-UPDATES.md` entry "Peer-to-peer voice calls". [sync](./sync.md), [core/calls](../core/src/main/kotlin/com/linkwell/core/calls/_CONTEXT.md)

@@ -7,7 +7,9 @@ import java.io.IOException
 import java.net.URLEncoder
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import okhttp3.Call
@@ -39,7 +41,9 @@ interface AgentApi {
   suspend fun close(hub: String, token: String): Boolean
 }
 
-class OkHttpAgentApi(private val http: OkHttpClient = OkHttpHub.defaultClient()) : AgentApi {
+class OkHttpAgentApi(client: OkHttpClient? = null) : AgentApi {
+  /** Made on first use: most people never open an AI chat. */
+  private val http by lazy { client ?: OkHttpHub.defaultClient() }
 
   override suspend fun createRoom(hub: String, purpose: String?): CreateAgentRoomResponse {
     val body = buildJsonObject {
@@ -84,7 +88,10 @@ class OkHttpAgentApi(private val http: OkHttpClient = OkHttpHub.defaultClient())
   private fun Request.Builder.auth(token: String) = header("Authorization", "Bearer $token")
   private fun enc(s: String) = URLEncoder.encode(s, Charsets.UTF_8)
 
-  private suspend inline fun <reified T> call(builder: Request.Builder): T = HubJson.decodeFromString(execute(builder))
+  private suspend inline fun <reified T> call(builder: Request.Builder): T {
+    val text = execute(builder)
+    return withContext(Dispatchers.Default) { HubJson.decodeFromString(text) }
+  }
 
   private suspend fun execute(builder: Request.Builder): String = suspendCancellableCoroutine { cont ->
     val c = http.newCall(builder.build())

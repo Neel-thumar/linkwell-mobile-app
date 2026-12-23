@@ -26,7 +26,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.unit.dp
-import com.linkwell.app.ScriptSetupKey
 import com.linkwell.app.ui.components.GradientButton
 import com.linkwell.app.ui.components.LwIcons
 import com.linkwell.app.ui.components.ScreenHeader
@@ -40,7 +39,7 @@ import kotlinx.coroutines.launch
  * They are secrets (pairing code, chat key): kept only in memory, copied as sensitive clips, never shared as text.
  */
 @Composable
-fun ScriptSetupScreen(k: ScriptSetupKey, openChat: (String) -> Unit, back: () -> Unit) {
+fun ScriptSetupScreen(k: com.linkwell.core.account.AccountFlows.ScriptSetup, openChat: (String) -> Unit, back: () -> Unit) {
   val snackbar = remember { SnackbarHostState() }
   val clipboard = LocalClipboard.current
   val scope = rememberCoroutineScope()
@@ -62,7 +61,7 @@ fun ScriptSetupScreen(k: ScriptSetupKey, openChat: (String) -> Unit, back: () ->
         SectionCard {
           SettingRow("Server", k.server, LwIcons.Link, onClick = { copy("Server", k.server) })
           HorizontalDivider(Modifier.padding(start = 70.dp), color = lw.divider)
-          SettingRow("Pairing code", k.code, LwIcons.Key, onClick = { copy("Pairing code", k.code) })
+          SettingRow("Pairing code", k.pairingCode, LwIcons.Key, onClick = { copy("Pairing code", k.pairingCode) })
           HorizontalDivider(Modifier.padding(start = 70.dp), color = lw.divider)
           SettingRow("Chat key", "Tap to copy. Anyone with it can read this chat.", LwIcons.Lock, onClick = { copy("Chat key", k.key) })
           HorizontalDivider(Modifier.padding(start = 70.dp), color = lw.divider)

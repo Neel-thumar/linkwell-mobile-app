@@ -29,7 +29,11 @@ object FileCrypto {
     val iv = ByteArray(12).also { random.nextBytes(it) }
     val cipher = Cipher.getInstance("AES/GCM/NoPadding")
     cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(b64d.decode(key), "AES"), GCMParameterSpec(TAG_BITS, iv))
-    val out = iv + cipher.doFinal(plain)
+    // Written in place: a 25 MB file must not exist three times in memory.
+    val out = ByteArray(iv.size + cipher.getOutputSize(plain.size))
+    iv.copyInto(out)
+    val n = cipher.doFinal(plain, 0, plain.size, out, iv.size)
+    check(iv.size + n == out.size)
     return Encrypted(out, key, sha256Hex(out))
   }
 

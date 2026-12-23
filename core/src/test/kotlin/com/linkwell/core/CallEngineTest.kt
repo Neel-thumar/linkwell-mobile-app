@@ -5,6 +5,8 @@ import com.linkwell.core.calls.CallEngine
 import com.linkwell.core.calls.CallState
 import com.linkwell.core.calls.PeerEvents
 import com.linkwell.core.calls.PeerLink
+import com.linkwell.core.chat.CallLine
+import com.linkwell.core.chat.CallResult
 import com.linkwell.core.hub.CallApi
 import com.linkwell.core.hub.CallDto
 import com.linkwell.core.hub.CallPeerDto
@@ -245,5 +247,43 @@ class CallEngineTest {
     link.events.onFailed(); runCurrent()
     assertTrue("end" in api.log)
     assertEquals(CallEnd.FAILED, (e.state.value as CallState.Ended).why)
+  }
+
+  // ---- the line each call leaves in the chat ----
+
+  private fun TestScope.logged(api: FakeCallApi, link: FakeLink, lines: MutableList<CallLine>) = CallEngine(
+    api, { _, video, events -> link.also { it.events = events; it.video = video } }, { emptyList() }, { 90_000 }, backgroundScope,
+    { testScheduler.currentTime }, onFinished = { chat, line -> assertEquals("ch1", chat); lines += line },
+  )
+
+  @Test fun `each finished call is reported once, with how it went`() = runTest {
+    val lines = mutableListOf<CallLine>()
+    // Answered, 65 seconds, I hang up.
+    var api = FakeCallApi(); var link = FakeLink(); var e = logged(api, link, lines)
+    e.start("ch1", "Bob", video = true); runCurrent(); link.events.onConnected(); runCurrent()
+    advanceTimeBy(65_000); e.hangUp(); runCurrent()
+    assertEquals(CallLine(true, true, CallResult.ANSWERED, 65), lines.single()); assertEquals("You called · 1:05", lines.single().text)
+    // Nobody answers.
+    lines.clear(); api = FakeCallApi(); e = logged(api, FakeLink(), lines)
+    e.start("ch1", "Bob"); runCurrent(); api.reason = "missed"; api.status = "ended"; advanceTimeBy(1_000)
+    assertEquals(CallResult.NO_ANSWER, lines.single().result)
+    // I give up.
+    lines.clear(); e = logged(FakeCallApi(), FakeLink(), lines)
+    e.start("ch1", "Bob"); runCurrent(); e.hangUp(); runCurrent()
+    assertEquals(CallResult.CANCELLED, lines.single().result)
+    // Not there.
+    lines.clear(); api = FakeCallApi().apply { startError = HubException.Conflict("offline") }; e = logged(api, FakeLink(), lines)
+    e.start("ch1", "Bob"); runCurrent()
+    assertEquals(CallResult.OFFLINE, lines.single().result)
+  }
+
+  @Test fun `incoming calls are missed or declined, once`() = runTest {
+    val lines = mutableListOf<CallLine>()
+    var e = logged(FakeCallApi(), FakeLink(), lines)
+    e.onIncoming(incoming); runCurrent(); e.onIncoming(null); advanceTimeBy(60_000)
+    assertEquals(listOf(CallLine(false, false, CallResult.MISSED)), lines)
+    lines.clear(); e = logged(FakeCallApi(), FakeLink(), lines)
+    e.onIncoming(incoming); runCurrent(); e.decline(); e.onIncoming(null); advanceTimeBy(60_000)
+    assertEquals(listOf(CallLine(false, false, CallResult.DECLINED)), lines)
   }
 }

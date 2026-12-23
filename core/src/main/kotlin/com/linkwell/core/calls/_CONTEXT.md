@@ -3,7 +3,7 @@
 
 Purpose: Voice-call logic that is not Android: the call state machine over the hub's set-up endpoints and an abstract audio link.
 Connects to: [core note](../../../../../../../_CONTEXT.md), [hub client](../hub/_CONTEXT.md), topic [calls](../../../../../../../../_context/calls.md). Android side: [app/calls](../../../../../../../../app/src/main/kotlin/com/linkwell/app/calls/_CONTEXT.md).
-Verified: 2026-12-20
+Verified: 2026-12-23
 
 ## Files
 ### [CallEngine.kt](./CallEngine.kt)
@@ -13,3 +13,4 @@ Verified: 2026-12-20
 - Exposes: `CallState` (Idle, Outgoing, Incoming, Connecting, Connected, Ended(why)), `CallEnd`, `PeerLink` / `PeerEvents` / `PeerLinkFactory` (implemented by the app with WebRTC; strings are opaque set-up data).
 - Needs: `CallApi` in [hub](../hub/HubApi.kt). Fed by `ChatEngine.incomingCall`.
 - Careful: `handled` remembers call ids so a late changes answer cannot ring a call again after decline/end. An incoming call also polls `GET /calls/:id` every 2 s, because the changes feed is slow to report a stopped ring (the app's changes loop waits 5 s when the hub answers at once).
+- `onFinished(chatId, CallLine)` fires once per call; the app writes it into the chat ([CallLine](../chat/CallLine.kt)).

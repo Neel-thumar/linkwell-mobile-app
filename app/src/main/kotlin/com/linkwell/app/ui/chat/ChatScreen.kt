@@ -87,8 +87,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavKey
 import com.linkwell.app.ChatInfoKey
-import com.linkwell.app.QrKey
-import com.linkwell.app.ShareKey
 import com.linkwell.app.StarredKey
 import com.linkwell.app.app
 import com.linkwell.app.data.db.StarredEntity
@@ -601,7 +599,7 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
             actionsFor = null
             scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("message", m.body))) }
           }
-          SheetAction("Forward", LwIcons.Forward) { actionsFor = null; open(ShareKey(m.body!!, "Forward to…")) }
+          SheetAction("Forward", LwIcons.Forward) { actionsFor = null; open(com.linkwell.app.shareKey(m.body!!, forward = true)) }
           SheetAction("Share", LwIcons.Share) {
             actionsFor = null
             context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, m.body), null))

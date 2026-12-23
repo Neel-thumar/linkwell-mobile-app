@@ -147,6 +147,8 @@ data class ChatRow(
   val readOnly: Boolean,
   val type: String,
   val markedUnread: Boolean,
+  /** The last message waits for the connection ([lastState] is SENDING then). */
+  val lastQueued: Boolean = false,
 )
 
 /** A message found by search, with its chat's name. */
@@ -163,7 +165,8 @@ data class SearchHit(
 /** Messages and space per chat, for the storage screen. */
 data class ChatUsage(val chatId: String, val title: String, val direct: Boolean, val messages: Int, val bytes: Long)
 
-private const val LAST = "FROM messages m WHERE m.chatId = c.id AND m.hidden = 0 ORDER BY COALESCE(m.cursor, 9223372036854775807) DESC, m.createdAt DESC LIMIT 1"
+/** First unread message of a chat and how many there are. */
+data class UnreadStart(val localId: String, val count: Int)
 
 @Dao
 interface ChatDao {
@@ -173,24 +176,24 @@ interface ChatDao {
   @Upsert suspend fun upsertChat(chat: ChatEntity)
   @Query("DELETE FROM chats WHERE id = :id") suspend fun deleteChat(id: String)
 
+  // The last message is found once per chat through the (chatId, cursor) index: first one without a cursor
+  // (not sent yet, always last), else the highest cursor. Ordering by COALESCE(cursor, ...) read every message.
   @Query(
     """SELECT c.id, COALESCE(p.customName, c.title) AS title, c.title AS hubTitle, c.direct, c.encrypted, c.gone,
-      (SELECT m.body $LAST) AS lastBody,
-      (SELECT m.senderName $LAST) AS lastSender,
-      (SELECT m.mine $LAST) AS lastMine,
-      (SELECT m.deleted $LAST) AS lastDeleted,
-      (SELECT m.content $LAST) AS lastContent,
-      (SELECT a.mime FROM attachments a WHERE a.messageLocalId = (SELECT m.localId $LAST)) AS lastMime,
-      (SELECT a.name FROM attachments a WHERE a.messageLocalId = (SELECT m.localId $LAST)) AS lastFileName,
-      (SELECT m.createdAt $LAST) AS lastAt,
-      (SELECT m.state $LAST) AS lastState,
-      (SELECT m.cursor $LAST) AS lastCursor,
+      m.body AS lastBody, m.senderName AS lastSender, m.mine AS lastMine, m.deleted AS lastDeleted, m.content AS lastContent,
+      a.mime AS lastMime, a.name AS lastFileName, m.createdAt AS lastAt,
+      CASE WHEN m.state = 'QUEUED' THEN 'SENDING' ELSE m.state END AS lastState, m.cursor AS lastCursor,
       c.othersReadCursor AS othersReadCursor,
-      (SELECT COUNT(*) FROM messages m WHERE m.chatId = c.id AND m.mine = 0 AND m.hidden = 0 AND m.content != 'SYSTEM' AND m.cursor > c.readCursor) AS unread,
+      (SELECT COUNT(*) FROM messages n WHERE n.chatId = c.id AND n.mine = 0 AND n.hidden = 0 AND n.content != 'SYSTEM' AND n.cursor > c.readCursor) AS unread,
       p.pinnedAt AS pinnedAt, COALESCE(p.archived, 0) AS archived, p.draft AS draft, p.customName AS customName,
-      c.readOnly AS readOnly, c.type AS type, COALESCE(p.markedUnread, 0) AS markedUnread
+      c.readOnly AS readOnly, c.type AS type, COALESCE(p.markedUnread, 0) AS markedUnread,
+      COALESCE(m.state = 'QUEUED', 0) AS lastQueued
     FROM chats c LEFT JOIN chat_prefs p ON p.chatId = c.id
-    ORDER BY c.gone ASC, (p.pinnedAt IS NULL) ASC, p.pinnedAt DESC, COALESCE(lastAt, '') DESC, c.title""",
+      LEFT JOIN messages m ON m.localId = COALESCE(
+        (SELECT u.localId FROM messages u WHERE u.chatId = c.id AND u.cursor IS NULL AND u.hidden = 0 ORDER BY u.createdAt DESC LIMIT 1),
+        (SELECT s.localId FROM messages s WHERE s.chatId = c.id AND s.cursor IS NOT NULL AND s.hidden = 0 ORDER BY s.cursor DESC, s.createdAt DESC LIMIT 1))
+      LEFT JOIN attachments a ON a.messageLocalId = m.localId
+    ORDER BY c.gone ASC, (p.pinnedAt IS NULL) ASC, p.pinnedAt DESC, COALESCE(m.createdAt, '') DESC, c.title""",
   )
   fun chatRows(): Flow<List<ChatRow>>
 
@@ -249,10 +252,10 @@ interface ChatDao {
   @Query("DELETE FROM reactions WHERE chatId = :chatId") suspend fun deleteReactions(chatId: String)
   @Query("DELETE FROM starred WHERE chatId = :chatId") suspend fun deleteStarred(chatId: String)
   @Query("DELETE FROM pending_ops WHERE chatId = :chatId") suspend fun deletePendingOpsOf(chatId: String)
-  /** Everything stored for one chat, oldest first (for export). */
   /** The newest `hello` (a script's command list) of a chat, as stored raw JSON; null in ordinary chats. */
   @Query("SELECT raw FROM messages WHERE chatId = :chatId AND content = 'CONTROL' AND raw LIKE '{\"k\":\"hello\"%' ORDER BY COALESCE(cursor, 0) DESC LIMIT 1")
   fun latestHello(chatId: String): Flow<String?>
+  /** Everything stored for one chat, oldest first (for export). */
   @Query("SELECT * FROM messages WHERE chatId = :chatId AND hidden = 0 ORDER BY COALESCE(cursor, 9223372036854775807), createdAt")
   suspend fun allMessages(chatId: String): List<MessageEntity>
 
@@ -265,6 +268,52 @@ interface ChatDao {
   @Query("SELECT * FROM messages WHERE chatId = :chatId AND hidden = 0 ORDER BY COALESCE(cursor, 9223372036854775807), createdAt")
   fun messagesFlow(chatId: String): Flow<List<MessageEntity>>
   @Query("DELETE FROM messages WHERE chatId = :chatId") suspend fun deleteMessages(chatId: String)
+  @Query("DELETE FROM messages WHERE localId = :localId") suspend fun deleteMessage(localId: String)
+
+  // A chat on screen shows only the newest part (see ChatWindow): everything from [floor] on, plus what has no cursor yet.
+  @Query(
+    """SELECT * FROM (
+      SELECT * FROM messages WHERE chatId = :chatId AND hidden = 0 AND cursor >= :floor
+      UNION ALL SELECT * FROM messages WHERE chatId = :chatId AND hidden = 0 AND cursor IS NULL)
+    ORDER BY COALESCE(cursor, 9223372036854775807), createdAt""",
+  )
+  fun messagesFrom(chatId: String, floor: Long): Flow<List<MessageEntity>>
+  /** Cursor of the [n]th visible message (0 = first) going back from below [below]; null when there are fewer. */
+  @Query("SELECT cursor FROM messages WHERE chatId = :chatId AND hidden = 0 AND cursor < :below ORDER BY cursor DESC LIMIT 1 OFFSET :n")
+  suspend fun cursorBack(chatId: String, below: Long, n: Int): Long?
+  @Query("SELECT EXISTS(SELECT 1 FROM messages WHERE chatId = :chatId AND hidden = 0 AND cursor < :floor)")
+  suspend fun hasBelow(chatId: String, floor: Long): Boolean
+  /** Fires again whenever any attachment changes. */
+  @Query("SELECT COUNT(*) FROM attachments WHERE chatId = :chatId") fun attachmentTicks(chatId: String): Flow<Int>
+  @Query("SELECT * FROM attachments WHERE messageLocalId IN (:ids)") suspend fun attachmentsOf(ids: List<String>): List<AttachmentEntity>
+  @Query("SELECT * FROM attachments WHERE messageLocalId = :id") fun attachmentFlow(id: String): Flow<AttachmentEntity?>
+  @Query("SELECT * FROM messages WHERE serverId IN (:ids)") suspend fun messagesByServerId(ids: List<String>): List<MessageEntity>
+  /** Search inside one chat, newest first ([searchInChat] escapes the text). */
+  @Query(
+    """SELECT localId FROM messages WHERE chatId = :chatId AND hidden = 0 AND deleted = 0 AND content IN ('TEXT', 'MEDIA')
+      AND body LIKE '%' || :q || '%' ESCAPE '!' ORDER BY COALESCE(cursor, 9223372036854775807) DESC, createdAt DESC LIMIT 500""",
+  )
+  suspend fun searchChat(chatId: String, q: String): List<String>
+
+  @Query("SELECT localId FROM messages WHERE chatId = :chatId AND mine = 0 AND hidden = 0 AND content != 'SYSTEM' AND cursor > :after ORDER BY cursor LIMIT 1")
+  suspend fun firstUnreadId(chatId: String, after: Long): String?
+  @Query("SELECT COUNT(*) FROM messages WHERE chatId = :chatId AND mine = 0 AND hidden = 0 AND content != 'SYSTEM' AND cursor > :after")
+  suspend fun unreadCount(chatId: String, after: Long): Int
+
+  // Sending (core ChatEngine).
+  @Query(
+    """SELECT * FROM messages WHERE chatId = :chatId AND cursor IS NULL AND serverId IS NULL AND mine = 1 AND hidden = 0 AND state != 'SENT'
+    ORDER BY createdAt, rowid""",
+  )
+  suspend fun unsent(chatId: String): List<MessageEntity>
+  @Query("SELECT * FROM messages WHERE chatId = :chatId AND cursor IS NOT NULL ORDER BY cursor DESC, createdAt DESC LIMIT 1")
+  suspend fun newest(chatId: String): MessageEntity?
+  @Query("SELECT * FROM pending_ops WHERE kind = 'local-delete'") suspend fun localDeletes(): List<PendingOpEntity>
+
+  // Sign-out page.
+  @Query("SELECT COUNT(*) FROM messages WHERE hidden = 0 AND content != 'SYSTEM'") suspend fun countMessages(): Int
+  @Query("SELECT COUNT(*) FROM chats") suspend fun countChats(): Int
+  @Query("SELECT COUNT(*) FROM messages WHERE cursor IS NULL AND serverId IS NULL AND hidden = 0 AND state != 'SENT'") suspend fun countUnsent(): Int
 
   @Upsert suspend fun savePendingOp(op: PendingOpEntity)
   @Query("SELECT * FROM pending_ops WHERE ref = :ref ORDER BY serverId") suspend fun pendingOps(ref: String): List<PendingOpEntity>
@@ -306,9 +355,16 @@ abstract class AppDatabase : RoomDatabase() {
 /** Searches message text; [query] is matched literally (no SQL wildcards). */
 suspend fun ChatDao.searchText(query: String): List<SearchHit> {
   val q = query.trim()
-  if (q.isEmpty()) return emptyList()
-  return search(q.replace("!", "!!").replace("%", "!%").replace("_", "!_"))
+  return if (q.isEmpty()) emptyList() else search(literal(q))
 }
+
+/** Local ids of the messages of one chat that contain [query], newest first. Covers all stored history, not only what is on screen. */
+suspend fun ChatDao.searchInChat(chatId: String, query: String): List<String> {
+  val q = query.trim()
+  return if (q.isEmpty()) emptyList() else searchChat(chatId, literal(q))
+}
+
+private fun literal(q: String) = q.replace("!", "!!").replace("%", "!%").replace("_", "!_")
 
 /** Updates this phone's settings for a chat (creates the row if needed). */
 suspend fun ChatDao.updatePrefs(chatId: String, change: (ChatPrefsEntity) -> ChatPrefsEntity) =

@@ -3,7 +3,7 @@
 
 Purpose: Secrets and app settings on the phone.
 Connects to: [app package](../_CONTEXT.md), [db](./db/_CONTEXT.md), [accounts topic](../../../../../../../../_context/accounts-and-devices.md).
-Verified: 2026-12-20
+Verified: 2026-12-23
 
 ## Files
 ### [SecureStore.kt](./SecureStore.kt)
@@ -11,6 +11,7 @@ Verified: 2026-12-20
 - Careful: values cannot be read after an uninstall or on another phone; backups are off for this reason.
 ### [SecureRepos.kt](./SecureRepos.kt)
 - Does: `IdentityRepository` (load/save `Identity`: server, deviceId, deviceName, token, username, appToken, password), `SecureChatKeys` (core `ChatKeys`, entries `chatkey:<chatId>` = newest key, `chatkeyold:<chatId>` = older keys joined by commas, so past messages stay readable after a key change).
+- `SecureChatKeys` keeps keys in memory (`forget` on sign-out), `version` counts key changes, `saveOlder` adds a key for reading only. `SecureInvites` (core `InviteStore`): the last chat code per chat.
 - Careful: saving an identity with an app token writes `password` as null, which deletes a stored password.
 ### [AvatarCache.kt](./AvatarCache.kt)
 - Does: profile photos by `<deviceId>-<avatarVersion>` in the cache dir + memory LRU; fetched via the session's DeviceApi. Used by `PeerAvatar`.
@@ -21,3 +22,9 @@ Verified: 2026-12-20
 - Does: plain SharedPreferences `app_prefs` as StateFlows: `theme`, `appLock`, `lockAfter`, `secureScreen`, `enterSends`, `autoDownload`, `defaultWallpaper`, `textScale`, `myAvatarVersion` (cleared on sign-out).
 - Used by: [MainActivity](../MainActivity.kt), [AppLock](../ui/lock/AppLock.kt), [SettingsScreen](../ui/settings/SettingsScreen.kt), [ChatScreen](../ui/chat/ChatScreen.kt).
 - Careful: kept on sign-out on purpose (phone settings, not account data). Not secret; never put tokens here.
+### [ImageCache.kt](./ImageCache.kt)
+- Does: decoded message pictures and previews in memory, by path and size. Used by [ImageTools](../ui/common/ImageTools.kt); emptied in the background and on sign-out. See [performance](../../../../../../../../_context/performance.md).
+### [NetworkMonitor.kt](./NetworkMonitor.kt)
+- Does: `online` and `changes` (another network took over); runs while [ForegroundSync](../sync/ForegroundSync.kt) runs. Needs ACCESS_NETWORK_STATE.
+### [ChatArchive.kt](./ChatArchive.kt)
+- Does: counts for the sign-out page; all chats as one zip of text files. Never writes keys. Tested in [ChatPageTest](../../../../../../test/kotlin/com/linkwell/app/data/ChatPageTest.kt).

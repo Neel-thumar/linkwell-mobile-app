@@ -74,6 +74,11 @@ data class ChatMessage(
   val state: SendState = SendState.SENT,
   /** Original payload JSON for LOCKED messages (opened once the key arrives), or the `{"k","d"}` of a CONTROL message. */
   val raw: String? = null,
+  /**
+   * Mine, and surely never left this phone: goes out by itself when the hub can be reached.
+   * [state] is SENDING meanwhile (so code that only knows the three states shows a clock).
+   */
+  val queued: Boolean = false,
 )
 
 data class Reaction(val chatId: String, val messageId: String, val deviceId: String, val senderName: String, val emoji: String)
@@ -88,4 +93,10 @@ data class PendingOp(
   val senderName: String,
   val body: String?,
   val emoji: String?,
-)
+) {
+  companion object {
+    /** [kind] and [ref] prefix of a "delete for me" that can still be undone (never sent, never from the hub). */
+    const val LOCAL_DELETE = "local-delete"
+    fun localDelete(m: ChatMessage) = "$LOCAL_DELETE:${m.localId}".let { PendingOp(it, m.chatId, it, LOCAL_DELETE, "", "", null, null) }
+  }
+}

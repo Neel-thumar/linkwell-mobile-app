@@ -62,8 +62,8 @@ import kotlinx.coroutines.launch
 
 /** First screen: sign in, sign up with an invite link, or become a device by scanning a QR. */
 @Composable
-/** [onAgentRooms]: open agent rooms without an account. */
-fun SignInScreen(onAgentRooms: () -> Unit = {}) {
+fun SignInScreen(open: (androidx.navigation3.runtime.NavKey) -> Unit, @Suppress("UNUSED_PARAMETER") back: () -> Unit) {
+  val onAgentRooms = { open(com.linkwell.app.AgentRoomsKey) }
   val context = LocalContext.current
   val container = context.app.container
   val snackbar = remember { SnackbarHostState() }
@@ -137,7 +137,7 @@ fun SignInScreen(onAgentRooms: () -> Unit = {}) {
                 if (agentLink != null) { container.pendingAgentLink.value = agentLink; return@launch }
                 when (val link = QrLink.parse(text)) {
                   is QrLink.Pair -> runner.run { container.pair(link, server) }
-                  is QrLink.Join -> snackbar.showSnackbar("That's a chat invite. Sign in first, then scan it from the + button.")
+                  is QrLink.Join -> container.pendingChatCode.value = link
                   null -> snackbar.showSnackbar("That QR code isn't from LinkWell.")
                 }
               }

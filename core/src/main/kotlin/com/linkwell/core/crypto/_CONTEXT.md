@@ -3,7 +3,7 @@
 
 Purpose: The hub's enc1 end-to-end encryption, and per-file encryption for shared files.
 Connects to: [core note](../../../../../../../_CONTEXT.md), [protocol](../protocol/_CONTEXT.md).
-Verified: 2026-12-20
+Verified: 2026-12-23
 
 ## Files
 ### [KeyRing.kt](./KeyRing.kt)
@@ -14,3 +14,4 @@ Verified: 2026-12-20
 - Careful: must stay byte-compatible with the hub's web chat; the test vector (bytes 00..1f, keyId 630dcd29) is in CodecTest.
 ### [FileCrypto.kt](./FileCrypto.kt)
 - Does: per-file AES-256-GCM over bytes (fresh key, iv(12)+ct+tag, `OVERHEAD` 28), `sha256Hex`. See [files](../../../../../../../../_context/files.md). Tested in FilesTest; tools/peer.py does the same in Python.
+- `FileCrypto.encrypt` writes into one buffer (half the memory); the format is unchanged.

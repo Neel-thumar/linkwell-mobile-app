@@ -1,5 +1,7 @@
 package com.linkwell.core.calls
 
+import com.linkwell.core.chat.CallLine
+import com.linkwell.core.chat.CallResult
 import com.linkwell.core.hub.CallApi
 import com.linkwell.core.hub.CallSignalDto
 import com.linkwell.core.hub.HubException
@@ -103,6 +105,8 @@ class CallEngine(
   private val scope: CoroutineScope,
   private val now: () -> Long = System::currentTimeMillis,
   private val endedShownMs: Long = 2_500,
+  /** Once per call that rang here or that I started: how it went, for the line in the chat. */
+  private val onFinished: (chatId: String, line: CallLine) -> Unit = { _, _ -> },
 ) {
   private val _state = MutableStateFlow<CallState>(CallState.Idle)
   val state: StateFlow<CallState> = _state.asStateFlow()
@@ -137,6 +141,7 @@ class CallEngine(
     var job: Job? = null
     var pollJob: Job? = null
     var connected = false
+    var connectedAt = 0L
     var finished = false
     override fun onLocalIce(candidate: String) { events.trySend(Ev.LocalIce(candidate)) }
     override fun onConnected() { events.trySend(Ev.LinkConnected) }
@@ -198,7 +203,7 @@ class CallEngine(
     val s = _state.value
     if (call == null) {
       // The ring stopped (caller hung up, answered elsewhere, timed out).
-      if (s is CallState.Incoming) { watchJob?.cancel(); _state.value = CallState.Idle }
+      if (s is CallState.Incoming) { watchJob?.cancel(); _state.value = CallState.Idle; missed(s.call) }
       return
     }
     if (s is CallState.Incoming && s.call.id == call.id) return
@@ -217,10 +222,12 @@ class CallEngine(
       }
       synchronized(this@CallEngine) {
         val cur = _state.value
-        if (cur is CallState.Incoming && cur.call.id == call.id) _state.value = CallState.Idle
+        if (cur is CallState.Incoming && cur.call.id == call.id) { _state.value = CallState.Idle; missed(cur.call) }
       }
     }
   }
+
+  private fun missed(call: IncomingCallDto) = onFinished(call.channelId, CallLine(outgoing = false, video = call.video, result = CallResult.MISSED))
 
   /** Answers the ringing call. */
   @Synchronized
@@ -257,6 +264,7 @@ class CallEngine(
     val s = _state.value as? CallState.Incoming ?: return
     watchJob?.cancel()
     _state.value = CallState.Idle
+    onFinished(s.call.channelId, CallLine(outgoing = false, video = s.call.video, result = CallResult.DECLINED))
     scope.launch { runCatching { api.endCall(s.call.id) } }
   }
 
@@ -319,6 +327,7 @@ class CallEngine(
         Ev.Accepted -> if (_state.value is CallState.Outgoing && active === a) _state.value = CallState.Connecting(a.chatId, a.peerName, a.video)
         Ev.LinkConnected -> if (!a.connected) {
           a.connected = true
+          a.connectedAt = now()
           timeout.cancel()
           a.pollJob?.cancel() // set-up is over: nothing stays open on the hub
           if (active === a) _state.value = CallState.Connected(a.chatId, a.peerName, now(), a.video)
@@ -384,6 +393,7 @@ class CallEngine(
       if (!a.connected && id != null && (why == CallEnd.FAILED || why == CallEnd.ERROR)) scope.launch { runCatching { api.endCall(id) } }
       runCatching { a.link?.close() }
       a.events.close()
+      onFinished(a.chatId, CallLine(a.outgoing, a.video, resultOf(a, why), if (a.connected) (now() - a.connectedAt).coerceAtLeast(0) / 1000 else 0))
       if (active === a) {
         active = null
         _state.value = if (why == CallEnd.NONE) CallState.Idle else CallState.Ended(a.chatId, a.peerName, why, a.video)
@@ -397,6 +407,17 @@ class CallEngine(
       }
       a.job?.cancel()
     }
+  }
+
+  private fun resultOf(a: Active, why: CallEnd): CallResult = when {
+    a.connected -> CallResult.ANSWERED
+    !a.outgoing -> if (why == CallEnd.MISSED) CallResult.MISSED else CallResult.FAILED
+    why == CallEnd.NONE -> CallResult.CANCELLED
+    why == CallEnd.MISSED -> CallResult.NO_ANSWER
+    why == CallEnd.DECLINED -> CallResult.DECLINED
+    why == CallEnd.OFFLINE -> CallResult.OFFLINE
+    why == CallEnd.BUSY -> CallResult.BUSY
+    else -> CallResult.FAILED
   }
 
   private fun remember(id: String) {

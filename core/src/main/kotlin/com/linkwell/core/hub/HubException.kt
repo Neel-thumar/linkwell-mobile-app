@@ -19,5 +19,9 @@ sealed class HubException(message: String, cause: Throwable? = null) : Exception
   /** 5xx or an unexpected status. */
   class Server(val status: Int, message: String) : HubException(message)
   /** No connection, DNS, timeout (the hosted hub can take up to a minute to wake). */
-  class Network(cause: Throwable) : HubException(cause.message ?: "Network error", cause)
+  class Network(
+    cause: Throwable,
+    /** False only when no byte of the request can have left the phone (no internet, no connection made). True when in doubt. */
+    val requestSent: Boolean = true,
+  ) : HubException(cause.message ?: "Network error", cause)
 }

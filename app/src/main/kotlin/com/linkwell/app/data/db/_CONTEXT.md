@@ -3,7 +3,7 @@
 
 Purpose: Room database `linkwell.db`: the real chat history.
 Connects to: [data](../_CONTEXT.md), core [ChatStore](../../../../../../../../../core/src/main/kotlin/com/linkwell/core/chat/ChatStore.kt).
-Verified: 2026-12-20
+Verified: 2026-12-23
 
 ## Files
 ### [Database.kt](./Database.kt)
@@ -11,9 +11,13 @@ Verified: 2026-12-20
 - Careful: schema change = bump version + Migration (AutoMigration works only for added tables/columns with defaults); schemas export to `app/schemas/` (commit them). Unsent messages (cursor null) sort last. Never put this phone's settings in `chats`: the engine rewrites chat rows from earlier copies.
 ### [RoomChatStore.kt](./RoomChatStore.kt)
 - Does: core `ChatStore` on Room, plus entity/model mappers (`toModel`, `toEntity`).
+- How: `batch` is a Room transaction. Message state text `QUEUED` = SENDING + `queued` (no schema change).
+### [ChatWindow.kt](./ChatWindow.kt)
+- Does: the shown part of one chat (`page`, `loadOlder`, `reveal`), so a long chat is not read whole. See [performance](../../../../../../../../../_context/performance.md).
 ### [AgentDb.kt](./AgentDb.kt)
 - Does: v3 tables `agent_rooms`, `agent_messages` (unique roomKey+serverId), `AgentDao` (`roomRows` with last message + unread, messages), `RoomAgentStore` (core `AgentStore`), mappers. See [agent rooms](../../../../../../../../../_context/agent-rooms.md).
 
 ## Decisions
+- 2026-12-23 The redesign work kept schema version 5: queued messages, undo marks and call lines fit in existing columns, and a migration of live data could not be tried on a phone.
 - 2026-12-19 This phone's chat settings live in `chat_prefs`, not `chats`, because ChatEngine upserts whole chat rows from copies read before a sync and would undo a pin or rename made meanwhile.
 - 2026-12-19 Search uses LIKE over the local history (no FTS table yet): history is small and FTS would need a migration and triggers. Revisit if search gets slow.

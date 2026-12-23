@@ -3,17 +3,27 @@
 
 Purpose: App entry points and wiring.
 Connects to: [app note](../../../../../../_CONTEXT.md), [accounts topic](../../../../../../../_context/accounts-and-devices.md).
-Verified: 2026-12-19
+Verified: 2026-12-23
 
 ## Files
 ### [LinkWellApp.kt](./LinkWellApp.kt)
 - Does: Application; creates `AppContainer`, installs `ForegroundSync`, the [update manager](./update/_CONTEXT.md) (`app.updates`) and the app lock ([AppLock](./ui/lock/AppLock.kt)). `Context.app` helper.
 ### [AppContainer.kt](./AppContainer.kt)
 - Does: owns `SecureStore`, Room db, `RoomChatStore`, `SecureChatKeys`, and the signed-in `session` (`Session` = live `identity` + live `caps` + `OkHttpHub` + `ChatEngine` + `AccountFlows`). `signIn`/`signUp`/`pair` read `/capabilities` first; `refreshHub` (called by sync on each start) updates caps and upgrades a stored password to an app token; `signOut` (device sign-out, logout, then wipes keys, identity, db). `openChatId`, `signedOutByHub` (device token or app session 401), `prefs` ([AppPrefs](./data/AppPrefs.kt)), `pendingShare`/`pendingOpenChat` (set by MainActivity from intents), `clearHistory(chatId)` (local only), `agents` (core `AgentRooms`), `pendingAgentLink`, `freshAgentInvite`, `agentHub()`, `avatars` ([AvatarCache](./data/AvatarCache.kt)), `media` ([AppMediaStore](./data/AppMediaStore.kt)), `autoFetch` policy, `deleteChatLocally`. Session builds ChatEngine with media + transfer (OkHttpHub) + autoFetch. Sign-out also removes chat shortcuts.
+- For the redesigned screens: `signInAgain`, `addPassword`, `joinChat`, `hasKey`, `unlockFromPhone`, `directCode`, `chatCode`, `previewChatCode`, `pendingChatCode`, `enterChat`/`leaveChat`, `chatRole`/`chatExit`, `localCounts`, `saveAllChats`: see [redesign core API](../../../../../../../_context/redesign-core-api.md). Also `images`, `network`, `signIns`.
+- Careful: the first read of `session` may wait for loading; from a coroutine started at app start read it on Dispatchers.IO. Fields used by `buildSession` must stand above `restored`.
 - Careful: `Session.identity`/`caps` are `@Volatile var`s read through lambdas by hub, engine and flows; never capture them by value. See [accounts topic](../../../../../../../_context/accounts-and-devices.md).
 - Used by: every screen via `LocalContext.current.app.container`; [ForegroundSync](./sync/ForegroundSync.kt).
+### [NavKeys.kt](./NavKeys.kt)
+- Does: every destination, plus `Handoff` (memory-only content behind a ticket: `shareKey`, `sendPreviewKey`).
+- Careful: Android may save the back stack, so a key holds ids and choices only. Checked by [NavKeysTest](../../../../../test/kotlin/com/linkwell/app/NavKeysTest.kt).
 ### [Navigation.kt](./Navigation.kt)
-- Does: Navigation 3 keys (`ChatsKey`, `ChatKey(chatId, focus)`, `ChatInfoKey`, `StarredKey`, `ArchivedKey`, `StorageKey`, `ShareKey`, `QrKey`, `SettingsKey`, `AgentRoomsKey`, `AgentRoomKey`, `AgentJoinKey`, `MediaKey` (photo viewer), `WallpaperKey`, `MediaFilesKey`, `UpdateKey`; `agentEntries` and `GuestAgentNavigation` for signed-out use) and `AppNavigation` (sign-in when no session; signed-out dialog; back stack per identity; routes `pendingShare`/`pendingOpenChat` to a chat or the share picker).
-- Careful: to add a screen add a `@Serializable` key and an `entry<>` here.
+- Does: `AppNavigation`: one back stack per identity and one for signed out (`StartKey`); all screens and what back and "done" do (`Navigator`: open, back, replace, home, chat); `FromOutside` opens the questions for `pendingChatCode` and `pendingAgentLink`, and routes `pendingShare` / `pendingOpenChat`; `SignInAgainGate` over the app when `signedOutByHub`.
+- How: a screen whose memory-only content is gone after process death goes back by itself (`Gone`). A held chat code survives signing in, so its question returns.
+- Careful: screens never navigate by editing the stack; a screen gets lambdas. Entries have their own ViewModel store and saved state.
+- Used by: [MainActivity](./MainActivity.kt); screens: [ui note](./ui/_CONTEXT.md), plan: [redesign screens](../../../../../../../_context/redesign-screens.md)
 ### [MainActivity.kt](./MainActivity.kt)
 - Does: edge-to-edge Compose host: theme from `AppPrefs.theme`, FLAG_SECURE + no Recents screenshot when "Screen privacy" is on, `IntroGate { LockGate { AppNavigation } }`. `handle(intent)`: shared text, direct-share shortcut id, launcher shortcut extra, agent-room links (then clears `intent.data`, a one-time secret).
+
+## Decisions
+- 2026-12-23 `signOut` stays the only call that deletes data; a session ended by the hub is repaired with `signInAgain`, because the phone holds the only copy of the history.

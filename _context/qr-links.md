@@ -19,8 +19,9 @@ Verified: 2026-12-17
 
 ## Careful
 - A pairing QR with many chat keys gets dense; around 25+ chats it may be hard to scan. Future: send keys over an encrypted channel instead.
-- A phone added by pairing has no password, so it cannot create chats or invites (`Identity.canManage`).
+- A phone added by pairing has no password, so it cannot create chats or invites (`Identity.canManage`) until its owner enters the password once (`AppContainer.addPassword`).
 - QR text is never offered as a share or copy action, because it holds secrets.
+- Scanning a chat I am already in is useful: `AppContainer.joinChat` saves the key and opens stored messages. A code scanned before sign-in stays in memory only (`pendingChatCode`).
 
 ## Related
-- [message protocol](./message-protocol.md), [accounts and devices](./accounts-and-devices.md)
+- [redesign core API](./redesign-core-api.md), [message protocol](./message-protocol.md), [accounts and devices](./accounts-and-devices.md)

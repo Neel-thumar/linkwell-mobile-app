@@ -1,218 +1,227 @@
 package com.linkwell.app
 
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
+import androidx.navigation3.runtime.EntryProviderScope
+import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
-import com.linkwell.app.ui.auth.SignInScreen
-import com.linkwell.app.ui.chat.ChatScreen
-import com.linkwell.app.ui.chats.ChatListScreen
+import com.linkwell.app.data.db.updatePrefs
 import com.linkwell.app.ui.agent.AgentJoinScreen
 import com.linkwell.app.ui.agent.AgentRoomScreen
 import com.linkwell.app.ui.agent.AgentRoomsScreen
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.navigation3.runtime.EntryProviderScope
-import androidx.navigation3.runtime.NavBackStack
+import com.linkwell.app.ui.settings.ComputerSetupScreen
+import com.linkwell.app.ui.auth.SignInAgainGate
+import com.linkwell.app.ui.auth.SignInScreen
+import com.linkwell.app.ui.auth.SignUpScreen
+import com.linkwell.app.ui.auth.StartScreen
 import com.linkwell.app.ui.chat.ChatInfoScreen
+import com.linkwell.app.ui.chat.ChatPrivacyScreen
+import com.linkwell.app.ui.chat.ChatScreen
+import com.linkwell.app.ui.chat.MediaFilesScreen
+import com.linkwell.app.ui.chat.PhotoViewerScreen
+import com.linkwell.app.ui.chat.SendPreviewScreen
 import com.linkwell.app.ui.chat.StarredScreen
+import com.linkwell.app.ui.chat.WallpaperScreen
+import com.linkwell.app.ui.chats.ChatListScreen
+import com.linkwell.app.ui.chats.NewGroupScreen
+import com.linkwell.app.ui.qr.ChatCodeScreen
+import com.linkwell.app.ui.qr.JoinChatScreen
+import com.linkwell.app.ui.qr.MyCodeScreen
+import com.linkwell.app.ui.qr.PhoneCodeScreen
+import com.linkwell.app.ui.settings.AddPhoneScreen
+import com.linkwell.app.ui.settings.AdvancedScreen
+import com.linkwell.app.ui.settings.HelpScreen
+import com.linkwell.app.ui.settings.LookScreen
+import com.linkwell.app.ui.settings.PhonesScreen
+import com.linkwell.app.ui.settings.PrivacyScreen
+import com.linkwell.app.ui.settings.SignOutScreen
 import com.linkwell.app.ui.settings.StorageScreen
+import com.linkwell.app.ui.settings.UpdateScreen
+import com.linkwell.app.ui.settings.YouScreen
 import com.linkwell.app.ui.share.SharePickerScreen
-import com.linkwell.app.data.db.updatePrefs
-import com.linkwell.app.ui.common.AppScope
-import com.linkwell.app.ui.qr.QrScreen
-import com.linkwell.app.ui.settings.SettingsScreen
-import kotlinx.coroutines.launch
-import kotlinx.serialization.Serializable
+import com.linkwell.app.ui.theme.Motion
 
-// Screens. Add a key here and an entry below to add a screen.
-@Serializable data object ChatsKey : NavKey
-/** [focus]: local id of a message to scroll to and flash (from search or starred). */
-@Serializable data class ChatKey(val chatId: String, val focus: String? = null) : NavKey
-@Serializable data class ChatInfoKey(val chatId: String) : NavKey
-/** The chat's encryption key: show, copy, enter, change. */
-@Serializable data class ChatKeyKey(val chatId: String) : NavKey
-/** Setup details for a script (pairing code and chat key are secrets: held only in memory with this key). */
-@Serializable data class ScriptSetupKey(val chatId: String, val title: String, val server: String, val code: String, val key: String, val phoneDeviceId: String) : NavKey
-/** Starred messages of one chat, or of all chats when [chatId] is null. */
-@Serializable data class StarredKey(val chatId: String? = null) : NavKey
-@Serializable data object ArchivedKey : NavKey
-@Serializable data object StorageKey : NavKey
-/** Pick a chat for text shared from another app (or forwarded). The text becomes that chat's draft. */
-@Serializable data class ShareKey(val text: String, val title: String = "Send to…") : NavKey
-/** Shows a QR. [qr] holds secrets (invite token, keys); it lives only in this app's memory. */
-@Serializable data class QrKey(
-  val title: String,
-  val hint: String,
-  val qr: String,
-  val openChatId: String? = null,
-  /** Name for the avatar above the code (the chat, or the person showing it). */
-  val avatarName: String = title,
-  val group: Boolean = false,
-) : NavKey
-@Serializable data object SettingsKey : NavKey
-/** Full-screen photo of message [localId]. */
-@Serializable data class MediaKey(val chatId: String, val localId: String) : NavKey
-/** Chat wallpaper; [chatId] null = the default for all chats. */
-@Serializable data class WallpaperKey(val chatId: String? = null) : NavKey
-@Serializable data class MediaFilesKey(val chatId: String) : NavKey
-@Serializable data object UpdateKey : NavKey
-@Serializable data object AgentRoomsKey : NavKey
-@Serializable data class AgentRoomKey(val key: String) : NavKey
-/** [secret] is the one-time phone link secret; it lives only in this app's memory (like QrKey). */
-@Serializable data class AgentJoinKey(val hub: String, val secret: String) : NavKey
+/** The moves a screen can make. Screens get only the ones they need, as lambdas. */
+private class Navigator(private val stack: NavBackStack<NavKey>) {
+  /** Opens a screen; a double tap does not open it twice. */
+  fun open(key: NavKey) { if (stack.lastOrNull() != key) stack.add(key) }
+  /** Never empties the stack: the root's own back leaves the app. */
+  fun back() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
+  /** The present screen is finished; [key] takes its place, so back does not return to it. */
+  fun replace(key: NavKey) { if (stack.size > 1) stack.removeAt(stack.lastIndex); open(key) }
+  fun home() { while (stack.size > 1) stack.removeAt(stack.lastIndex) }
+  /** A chat, straight above the home screen. */
+  fun chat(chatId: String) { home(); open(ChatKey(chatId)) }
+}
 
 @Composable
 fun AppNavigation() {
   val container = LocalContext.current.app.container
   val session by container.session.collectAsStateWithLifecycle()
-  val signedOut by container.signedOutByHub.collectAsStateWithLifecycle()
-
-  val agentLink by container.pendingAgentLink.collectAsStateWithLifecycle()
-  if (session == null) {
-    // Agent rooms need no account: a guest stack on top of the sign-in screen.
-    var guest by remember { mutableStateOf(false) }
-    if (guest || agentLink != null) GuestAgentNavigation(onExit = { guest = false })
-    else SignInScreen(onAgentRooms = { guest = true })
-    return
-  }
-  if (signedOut) {
-    AlertDialog(
-      onDismissRequest = {},
-      title = { Text("Signed out") },
-      text = { Text("The server no longer accepts this phone's sign-in (it was signed out, expired, or the password changed). Sign in again to keep chatting.") },
-      confirmButton = { TextButton(onClick = { AppScope.launch { container.signOut() } }) { Text("Sign in again") } },
-    )
-  }
-  // A new back stack per signed-in identity.
-  key(session!!.identity.deviceId) {
-    val backStack = rememberNavBackStack(ChatsKey)
-    val share by container.pendingShare.collectAsStateWithLifecycle()
-    val openChat by container.pendingOpenChat.collectAsStateWithLifecycle()
-    LaunchedEffect(agentLink) {
-      val link = agentLink ?: return@LaunchedEffect
-      container.pendingAgentLink.value = null
-      backStack.add(AgentJoinKey(link.hub, link.secret))
+  val signedOutByHub by container.signedOutByHub.collectAsStateWithLifecycle()
+  val id = session?.identity?.deviceId
+  // A new back stack per signed-in identity, and one for signed out. Signing in again keeps the identity, so the stack stays.
+  key(id) {
+    val stack = rememberNavBackStack(if (id == null) StartKey else ChatsKey)
+    val go = remember(stack) { Navigator(stack) }
+    FromOutside(stack, go, signedIn = id != null)
+    LaunchedEffect(stack) {
+      snapshotFlow { stack.filterIsInstance<HasTicket>().map { it.ticket }.toSet() }.collect { Handoff.keepOnly(it) }
     }
-    // From outside the app: a launcher shortcut, a direct-share target, or plain shared text.
-    LaunchedEffect(share, openChat) {
-      val text = share
-      val chatId = openChat
-      if (text == null && chatId == null) return@LaunchedEffect
-      container.pendingShare.value = null
-      container.pendingOpenChat.value = null
-      if (chatId != null && container.store.chat(chatId) != null) {
-        if (text != null) container.db.chats().updatePrefs(chatId) { it.copy(draft = text) }
-        while (backStack.size > 1) backStack.removeLastOrNull()
-        backStack.add(ChatKey(chatId))
-      } else if (text != null) {
-        backStack.add(ShareKey(text))
-      }
-    }
+    val forward = screenChange(forward = true)
+    val backward = screenChange(forward = false)
     NavDisplay(
-      backStack = backStack,
-      onBack = { backStack.removeLastOrNull() },
-      // Push: new screen slides in from the right; pop (and predictive back): the reverse.
-      transitionSpec = {
-        (slideInHorizontally(tween(320)) { it } + fadeIn(tween(220))) togetherWith
-          (slideOutHorizontally(tween(320)) { -it / 4 } + fadeOut(tween(220)))
-      },
-      popTransitionSpec = {
-        (slideInHorizontally(tween(320)) { -it / 4 } + fadeIn(tween(220))) togetherWith
-          (slideOutHorizontally(tween(320)) { it } + fadeOut(tween(220)))
-      },
-      predictivePopTransitionSpec = {
-        (slideInHorizontally(tween(320)) { -it / 4 } + fadeIn(tween(220))) togetherWith
-          (slideOutHorizontally(tween(320)) { it } + fadeOut(tween(220)))
-      },
+      backStack = stack,
+      onBack = go::back,
+      entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator(), rememberViewModelStoreNavEntryDecorator()),
+      transitionSpec = { forward },
+      popTransitionSpec = { backward },
+      predictivePopTransitionSpec = { backward },
       entryProvider = entryProvider {
-        entry<ChatsKey> { ChatListScreen(open = { backStack.add(it) }) }
-        entry<ChatKey> { k -> ChatScreen(k.chatId, k.focus, open = { backStack.add(it) }, back = { backStack.removeLastOrNull() }) }
-        entry<ChatInfoKey> { k ->
-          ChatInfoScreen(k.chatId, open = { backStack.add(it) }, back = { backStack.removeLastOrNull() }, closeChat = {
-            // Left the chat: go back to the list.
-            while (backStack.size > 1) backStack.removeLastOrNull()
-          })
-        }
-        entry<ScriptSetupKey> { k -> com.linkwell.app.ui.chat.ScriptSetupScreen(k, openChat = { id -> backStack.removeLastOrNull(); backStack.add(ChatKey(id)) }, back = { backStack.removeLastOrNull() }) }
-        entry<ChatKeyKey> { k -> com.linkwell.app.ui.chat.ChatKeyScreen(k.chatId, back = { backStack.removeLastOrNull() }) }
-        entry<StarredKey> { k -> StarredScreen(k.chatId, open = { backStack.add(it) }, back = { backStack.removeLastOrNull() }) }
-        entry<ArchivedKey> { ChatListScreen(open = { backStack.add(it) }, archived = true, back = { backStack.removeLastOrNull() }) }
-        entry<StorageKey> { StorageScreen(open = { backStack.add(it) }, back = { backStack.removeLastOrNull() }) }
-        entry<ShareKey> { k ->
-          SharePickerScreen(k, back = { backStack.removeLastOrNull() }, picked = { chatId ->
-            backStack.removeLastOrNull()
-            backStack.add(ChatKey(chatId))
-          })
-        }
-        entry<QrKey> { k ->
-          QrScreen(k, done = {
-            backStack.removeLastOrNull()
-            k.openChatId?.let { id -> if (backStack.lastOrNull() != ChatKey(id)) backStack.add(ChatKey(id)) }
-          })
-        }
-        agentEntries(backStack)
-        entry<UpdateKey> { com.linkwell.app.ui.settings.UpdateScreen(back = { backStack.removeLastOrNull() }) }
-        entry<WallpaperKey> { k -> com.linkwell.app.ui.chat.WallpaperScreen(k.chatId, back = { backStack.removeLastOrNull() }) }
-        entry<MediaFilesKey> { k -> com.linkwell.app.ui.chat.MediaFilesScreen(k.chatId, open = { backStack.add(it) }, back = { backStack.removeLastOrNull() }) }
-        entry<MediaKey> { k -> com.linkwell.app.ui.chat.PhotoViewerScreen(k.chatId, k.localId, back = { backStack.removeLastOrNull() }) }
-        entry<SettingsKey> { SettingsScreen(open = { backStack.add(it) }, back = { backStack.removeLastOrNull() }) }
+        connectEntries(go)
+        agentEntries(go)
+        if (id == null) signedOutEntries(go) else { homeEntries(go); chatEntries(go); youEntries(go) }
       },
     )
+    if (id != null && signedOutByHub) SignInAgainGate(useAnotherAccount = { go.open(SignOutKey) }, hidden = stack.lastOrNull() == SignOutKey)
   }
 }
 
-/** Agent room screens, shared by the signed-in stack and the guest stack. */
-fun EntryProviderScope<NavKey>.agentEntries(backStack: NavBackStack<NavKey>) {
-  entry<AgentRoomsKey> { AgentRoomsScreen(open = { backStack.add(it) }, back = { backStack.removeLastOrNull() }) }
-  entry<AgentRoomKey> { k -> AgentRoomScreen(k.key, back = { backStack.removeLastOrNull() }) }
-  entry<AgentJoinKey> { k ->
-    AgentJoinScreen(k.hub, k.secret, back = { backStack.removeLastOrNull() }, joined = { roomKey ->
-      backStack.removeLastOrNull()
-      backStack.add(AgentRoomKey(roomKey))
-    })
-  }
-}
-
-/** Signed out: agent rooms only. Leaving the rooms list returns to sign-in. */
+/** Things that arrive from outside the screens: scanned or tapped links, shared text, launcher shortcuts. */
 @Composable
-private fun GuestAgentNavigation(onExit: () -> Unit) {
+private fun FromOutside(stack: NavBackStack<NavKey>, go: Navigator, signedIn: Boolean) {
   val container = LocalContext.current.app.container
   val agentLink by container.pendingAgentLink.collectAsStateWithLifecycle()
-  val backStack = rememberNavBackStack(AgentRoomsKey)
-  LaunchedEffect(agentLink) {
-    val link = agentLink ?: return@LaunchedEffect
-    container.pendingAgentLink.value = null
-    backStack.add(AgentJoinKey(link.hub, link.secret))
+  val chatCode by container.pendingChatCode.collectAsStateWithLifecycle()
+  // The link stays in the container (memory) until its question is answered; a held chat code survives signing in.
+  LaunchedEffect(agentLink) { if (agentLink != null && AgentJoinKey !in stack) go.open(AgentJoinKey) }
+  LaunchedEffect(chatCode) { if (chatCode != null && JoinChatKey !in stack) go.open(JoinChatKey) }
+  if (!signedIn) return
+  val share by container.pendingShare.collectAsStateWithLifecycle()
+  val openChat by container.pendingOpenChat.collectAsStateWithLifecycle()
+  LaunchedEffect(share, openChat) {
+    val text = share
+    val chatId = openChat
+    if (text == null && chatId == null) return@LaunchedEffect
+    container.pendingShare.value = null
+    container.pendingOpenChat.value = null
+    if (chatId != null && container.store.chat(chatId) != null) {
+      if (text != null) container.db.chats().updatePrefs(chatId) { it.copy(draft = text) }
+      go.chat(chatId)
+    } else if (text != null) {
+      go.open(shareKey(text, forward = false))
+    }
   }
-  NavDisplay(
-    backStack = backStack,
-    onBack = { if (backStack.size > 1) backStack.removeLastOrNull() else onExit() },
-    entryProvider = entryProvider {
-      entry<AgentRoomsKey> { AgentRoomsScreen(open = { backStack.add(it) }, back = onExit) }
-      entry<AgentRoomKey> { k -> AgentRoomScreen(k.key, back = { backStack.removeLastOrNull() }) }
-      entry<AgentJoinKey> { k ->
-        AgentJoinScreen(k.hub, k.secret, back = { if (backStack.size > 1) backStack.removeLastOrNull() else onExit() }, joined = { roomKey ->
-          backStack.removeLastOrNull()
-          backStack.add(AgentRoomKey(roomKey))
-        })
-      }
-    },
-  )
+}
+
+private fun EntryProviderScope<NavKey>.signedOutEntries(go: Navigator) {
+  entry<StartKey> { StartScreen(open = go::open) }
+  entry<SignUpKey> { SignUpScreen(open = go::open, back = go::back) }
+  entry<SignInKey> { SignInScreen(open = go::open, back = go::back) }
+}
+
+/** Signed in or out: the question about a scanned chat code. */
+private fun EntryProviderScope<NavKey>.connectEntries(go: Navigator) {
+  entry<JoinChatKey> {
+    val container = LocalContext.current.app.container
+    val link by container.pendingChatCode.collectAsStateWithLifecycle()
+    // The code is forgotten when the person says no, or has joined; it stays while they set up an account.
+    val code = remember { link }
+    if (code == null) Gone(go) else JoinChatScreen(
+      code, open = go::open,
+      back = { container.pendingChatCode.value = null; go.back() },
+      joined = { chatId -> container.pendingChatCode.value = null; go.chat(chatId) },
+    )
+  }
+}
+
+private fun EntryProviderScope<NavKey>.homeEntries(go: Navigator) {
+  entry<ChatsKey> { ChatListScreen(open = go::open) }
+  entry<ArchivedKey> { ChatListScreen(open = go::open, archived = true, back = go::back) }
+  entry<NewGroupKey> { NewGroupScreen(back = go::back, created = { chatId -> go.replace(ChatCodeKey(chatId, justMade = true)) }) }
+  entry<MyCodeKey> { MyCodeScreen(back = go::back, joined = go::chat) }
+  entry<ChatCodeKey> { k -> ChatCodeScreen(k.chatId, back = { if (k.justMade) go.chat(k.chatId) else go.back() }, openChat = { go.chat(k.chatId) }) }
+  entry<PhoneCodeKey> { PhoneCodeScreen(back = go::back) }
+  entry<ShareKey> { k ->
+    val content = remember(k) { Handoff.get(k.ticket) as? ShareContent }
+    if (content == null) Gone(go) else SharePickerScreen(content, back = go::back, picked = go::chat)
+  }
+}
+
+private fun EntryProviderScope<NavKey>.chatEntries(go: Navigator) {
+  entry<ChatKey> { k -> ChatScreen(k.chatId, k.focus, open = go::open, back = go::back) }
+  entry<SendPreviewKey> { k ->
+    val content = remember(k) { Handoff.get(k.ticket) as? SendContent }
+    if (content == null) Gone(go) else SendPreviewScreen(k.chatId, content, back = go::back, sent = go::back)
+  }
+  entry<ChatInfoKey> { k -> ChatInfoScreen(k.chatId, open = go::open, back = go::back, closeChat = go::home) }
+  entry<ChatPrivacyKey> { k -> ChatPrivacyScreen(k.chatId, k.enterKey, open = go::open, back = go::back) }
+  entry<MediaKey> { k -> PhotoViewerScreen(k.chatId, k.localId, back = go::back) }
+  entry<MediaFilesKey> { k -> MediaFilesScreen(k.chatId, open = go::open, back = go::back) }
+  entry<StarredKey> { k -> StarredScreen(k.chatId, open = go::open, back = go::back) }
+  entry<WallpaperKey> { k -> WallpaperScreen(k.chatId, back = go::back) }
+}
+
+private fun EntryProviderScope<NavKey>.youEntries(go: Navigator) {
+  entry<YouKey> { YouScreen(open = go::open, back = go::back) }
+  entry<AddPhoneKey> { AddPhoneScreen(open = go::open, back = go::back) }
+  entry<PhonesKey> { PhonesScreen(open = go::open, back = go::back) }
+  entry<LookKey> { LookScreen(open = go::open, back = go::back) }
+  entry<PrivacyKey> { PrivacyScreen(open = go::open, back = go::back) }
+  entry<StorageKey> { StorageScreen(open = go::open, back = go::back) }
+  entry<AdvancedKey> { AdvancedScreen(open = go::open, back = go::back) }
+  entry<HelpKey> { k -> HelpScreen(k.topic, back = go::back) }
+  entry<UpdateKey> { UpdateScreen(back = go::back) }
+  // Signing out empties the session, which switches to the signed-out stack by itself.
+  entry<SignOutKey> { SignOutScreen(open = go::open, back = go::back) }
+  entry<ComputerSetupKey> { ComputerSetupScreen(back = go::back, openChat = go::chat) }
+}
+
+/** AI chats: the same screens signed in and signed out. */
+private fun EntryProviderScope<NavKey>.agentEntries(go: Navigator) {
+  entry<AgentRoomsKey> { AgentRoomsScreen(open = go::open, back = go::back) }
+  entry<AgentRoomKey> { k -> AgentRoomScreen(k.key, back = go::back) }
+  entry<AgentJoinKey> {
+    val container = LocalContext.current.app.container
+    val link by container.pendingAgentLink.collectAsStateWithLifecycle()
+    val one = remember { link }
+    if (one == null) Gone(go) else AgentJoinScreen(
+      one, back = { container.pendingAgentLink.value = null; go.back() },
+      joined = { roomKey -> container.pendingAgentLink.value = null; go.replace(AgentRoomKey(roomKey)) },
+    )
+  }
+}
+
+/** The content of this screen was only in memory and Android ended the app since: step back instead of showing an empty page. */
+@Composable
+private fun Gone(go: Navigator) = LaunchedEffect(Unit) { go.back() }
+
+/** A short slide with a fade; the reverse on the way back. Nothing moves with reduced motion. */
+@Composable
+private fun screenChange(forward: Boolean): ContentTransform {
+  if (Motion.reduced) return EnterTransition.None togetherWith ExitTransition.None
+  val slide = tween<androidx.compose.ui.unit.IntOffset>(Motion.SCREEN, easing = Motion.easing)
+  val way = if (forward) 1 else -1
+  return (slideInHorizontally(slide) { way * it / 8 } + fadeIn(tween(Motion.STANDARD))) togetherWith
+    (slideOutHorizontally(slide) { -way * it / 8 } + fadeOut(tween(Motion.QUICK)))
 }

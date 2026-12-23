@@ -33,6 +33,8 @@ Verified: 2026-12-18
 - Members (not only owners) may assign their own devices to a channel; the hub checks the device owner is a member.
 - `PUT /devices/{id}/channels/{channelId}` must be sent without a body (an empty JSON body is a 400).
 - Sign-out while offline wipes the phone but leaves the device active on the hub.
+- Session ended by the hub: `AppContainer.signInAgain` (same account, same device id, nothing lost). A phone added by QR gets account access with `addPassword`. See [redesign core API](./redesign-core-api.md).
+- Lost phone: `flows.disableDevice` stops its device token; its account session is separate (`revokeAppSession`).
 
 ## Related
-- [QR links](./qr-links.md), [sync](./sync.md), [core/account notes](../core/src/main/kotlin/com/linkwell/core/account/_CONTEXT.md), [core/hub notes](../core/src/main/kotlin/com/linkwell/core/hub/_CONTEXT.md)
+- [redesign core API](./redesign-core-api.md), [QR links](./qr-links.md), [sync](./sync.md), [core/account notes](../core/src/main/kotlin/com/linkwell/core/account/_CONTEXT.md), [core/hub notes](../core/src/main/kotlin/com/linkwell/core/hub/_CONTEXT.md)

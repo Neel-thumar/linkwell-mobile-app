@@ -2,10 +2,10 @@
 > Context note. Follows the Context Notes Protocol: read `AGENTS.md` in the project root before editing this file or the code it describes.
 
 Summary: How messages get from the hub to the phone, only while the app is open: a long-poll change feed on new hubs, a timer over every chat on old hubs. The phone's database is the real history.
-Verified: 2026-12-20
+Verified: 2026-12-23
 
 ## How it works
-1. [ForegroundSync](../app/src/main/kotlin/com/linkwell/app/sync/ForegroundSync.kt) runs only while the app is visible (ProcessLifecycleOwner). On every start it calls `AppContainer.refreshHub` (reads `/capabilities`), then picks a mode from [HubCapabilities](../core/src/main/kotlin/com/linkwell/core/hub/HubCapabilities.kt) `changesFeed` (features `changes` + `changes-wait`).
+1. [ForegroundSync](../app/src/main/kotlin/com/linkwell/app/sync/ForegroundSync.kt) runs only while the app is visible (ProcessLifecycleOwner). On every start it settles unfinished sends (`ChatEngine.recover`), reads `/capabilities` (first when unknown, alongside when known), then picks a mode from [HubCapabilities](../core/src/main/kotlin/com/linkwell/core/hub/HubCapabilities.kt) `changesFeed` (features `changes` + `changes-wait`).
 2. Changes feed (new hubs):
    - Full check on start/resume, on `refreshNow()`, and every `catchUpEveryMs` (5 min): [ChatEngine.catchUp](../core/src/main/kotlin/com/linkwell/core/chat/ChatEngine.kt) calls `GET /devices/me/changes` WITHOUT `after` and syncs every chat whose `latestCursor` is above its local `syncCursor`.
    - Loop: `ChatEngine.awaitChanges(cursor, wait=25)` → `changes?after=<cursor>&wait=25`; syncs only the listed chats, returns the new cursor; the loop keeps it only after those syncs succeed.
@@ -15,13 +15,14 @@ Verified: 2026-12-20
    - Read ticks (feature `read-events`): every changes call sends `readsAfter` (empty the first time, then the returned `reads.cursor`, kept in memory in ChatEngine); `reads.events` of other devices move `othersReadCursor`. Hubs without it: the open chat is re-read every `readTicksPollMs` (15 s).
    - Presence (feature `presence`): every call sends `peersVersion`; when the answer's version differs, `refreshPeers()` loads `GET /devices/me/peers` into `ChatEngine.peers` (online dot, "last seen", photo versions).
    - Calls (feature `calls`): every changes call sends `calls=1` (keeps this phone ringable for 60 s); `incomingCall` in the answer goes to `ChatEngine.incomingCall`. See [calls](./calls.md).
-   - On start: `recoverFiles` + fetch pending files, see [files](./files.md).
+   - After the first contact in a session: fetch pending files, see [files](./files.md).
    - `refreshNow()` cancels a waiting request (calls are cancellable in OkHttpHub) and does a full check.
-3. Old hubs: every 20 s refresh the chat list and sync every chat; every 5 s sync the open chat and mark it read. If capabilities were unknown (hub unreachable), the loop returns every 5 min to ask again.
+3. Old hubs: every 20 s refresh the chat list and sync every chat; every 5 s sync the open chat and mark it read. Unknown capabilities (hub unreachable) are asked for again with backoff, without polling; only a hub that answers them oddly is polled this way, and asked again every 30 s.
 4. [ChatEngine.sync](../core/src/main/kotlin/com/linkwell/core/chat/ChatEngine.kt) follows the hub's sync recipe: first time, the newest 100; then `after=<syncCursor>&peek=true` until a short page. One lock per chat so send and sync never race. Per-chat `syncCursor` is the source of truth; the feed cursor is a hint.
 5. Older history: `loadOlder` uses `before=<olderCursor>` when scrolled to the top.
 6. Read receipts: `markRead` stores the local read cursor and makes one tiny non-peek read (`limit=1`). Other devices' positions come back as `readers` and set `othersReadCursor` (✓✓). The changes call never marks anything read.
-7. Failures: 429 waits `Retry-After`; network errors back off 5 s to 30 s and show "Offline"; 401 signs out. An empty answer that comes back in under 1 s (no chats, or hub refused to hold it) waits `openChatPollMs` so the loop never spins.
+7. Failures: 429 waits `Retry-After`; errors back off 5 s to 30 s (from 1.5 s when nothing reached the hub), and a new network or `refreshNow()` ends the pause; 401 sets `signedOutByHub` and waits for `signInAgain`, nothing is deleted. What the UI shows: [Connection](../app/src/main/kotlin/com/linkwell/app/sync/Connection.kt). An empty answer that comes back in under 1 s (no chats, or hub refused to hold it) waits `openChatPollMs` so the loop never spins.
+8. Offline sending: messages that never left are `queued`; ForegroundSync calls `flushQueued` once the hub answers. See [core/chat](../core/src/main/kotlin/com/linkwell/core/chat/_CONTEXT.md).
 
 ## Why it is this way
 - Hosted hub: REST only, sleeps when idle (Render Free + Neon), poll no faster than 5 s, but a `changes?wait=25` long-poll may be repeated at once. Owner's rule: fetch only while the app is open.
@@ -38,4 +39,4 @@ Verified: 2026-12-20
 - Gaps are not detected: if more than retention messages arrive while away, the oldest are simply gone.
 
 ## Related
-- [message protocol](./message-protocol.md), [accounts and devices](./accounts-and-devices.md), [app sync notes](../app/src/main/kotlin/com/linkwell/app/sync/_CONTEXT.md)
+- [redesign core API](./redesign-core-api.md), [performance](./performance.md), [message protocol](./message-protocol.md), [accounts and devices](./accounts-and-devices.md), [app sync notes](../app/src/main/kotlin/com/linkwell/app/sync/_CONTEXT.md)

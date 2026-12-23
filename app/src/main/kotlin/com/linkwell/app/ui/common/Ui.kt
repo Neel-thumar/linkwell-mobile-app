@@ -7,6 +7,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import com.linkwell.app.sync.Connection
+import com.linkwell.app.ui.components.ConnectionState
 import com.linkwell.core.account.NeedsAccountException
 import com.linkwell.core.hub.HubException
 import java.time.Instant
@@ -22,32 +24,52 @@ import kotlinx.coroutines.withContext
 /** Work that must finish even if the user leaves the screen (sending, creating a chat). */
 val AppScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-/** Words a person understands, for any failure. */
+/** What the home line shows for the sync state. */
+val Connection.line: ConnectionState
+  get() = when (this) {
+    Connection.CONNECTED, Connection.QUIET -> ConnectionState.Fine
+    Connection.CONNECTING -> ConnectionState.Connecting
+    Connection.WAKING -> ConnectionState.WakingUp
+    Connection.CANT_CONNECT -> ConnectionState.CannotConnect
+    Connection.NO_INTERNET -> ConnectionState.NoInternet
+  }
+
+/**
+ * Words a person understands, for any failure (spec: redesign-behaviour.md, sections 5 and 6). Never the exception's own text.
+ * A screen that knows more (sign-in, a scanned code, a file) says it itself and uses this for the rest.
+ */
 fun friendlyError(e: Throwable): String = when (e) {
-  is HubException.Network -> "Can't reach the server. It may be waking up (up to a minute) or you're offline."
-  is HubException.Unauthorized -> "Signed out or wrong username/password."
-  is HubException.RateLimited -> "Too many tries. Wait ${e.retryAfterSeconds} seconds."
-  is HubException.NotFound -> "Not found, or you no longer have access."
-  is HubException.BadRequest -> e.message?.takeIf { it != "Bad request." } ?: "That link or input isn't valid (it may be used up or expired)."
-  is HubException.Forbidden -> e.message ?: "Not allowed."
-  is HubException.Server -> "Server problem (${e.status}). Try again shortly."
-  is NeedsAccountException -> e.message!!
-  else -> e.message ?: "Something went wrong."
+  is HubException.Network -> "Couldn't connect. Check your internet, or try again in a minute."
+  is HubException.Server -> "LinkWell has a problem right now. Try again in a minute."
+  is HubException.RateLimited -> "Too many tries. Wait ${plural(e.retryAfterSeconds.toInt().coerceAtLeast(1), "second")} and try again."
+  is HubException.Unauthorized -> "Please sign in again."
+  is HubException.NotFound -> "This isn't available anymore."
+  is HubException.Forbidden -> "You're not allowed to do that here."
+  is NeedsAccountException -> "This phone needs your password for that."
+  else -> "Something went wrong. Please try again."
 }
 
-/** Runs [block] in [AppScope]; shows failures in [snackbar]. [busy] is true while it runs. */
+/**
+ * Runs one piece of work at a time in [AppScope], so it finishes even if the screen is left. While it runs [busy] is true:
+ * give it to the button (`busy = runner.busy`) so a second tap is visibly impossible, never silently ignored.
+ * With several buttons on a page pass a [run] `tag` and use `busy = runner.isBusy("leave")`, `enabled = !runner.busy`.
+ * Failures go to `onError` when given and it returns true (shown in a field or on the page), else to the snackbar.
+ */
 class Runner(private val snackbar: SnackbarHostState, private val ui: CoroutineScope) {
   var busy by mutableStateOf(false)
     private set
+  private var tag by mutableStateOf<Any?>(null)
+  fun isBusy(tag: Any): Boolean = busy && this.tag == tag
 
-  fun run(onDone: suspend () -> Unit = {}, block: suspend () -> Unit) {
+  fun run(onDone: suspend () -> Unit = {}, tag: Any? = null, onError: ((Throwable) -> Boolean)? = null, block: suspend () -> Unit) {
     if (busy) return
     busy = true
+    this.tag = tag
     AppScope.launch {
       val result = runCatching { block() }
       withContext(Dispatchers.Main) {
         busy = false
-        result.onSuccess { onDone() }.onFailure { e -> ui.launch { snackbar.showSnackbar(friendlyError(e)) } }
+        result.onSuccess { onDone() }.onFailure { e -> if (onError?.invoke(e) != true) ui.launch { snackbar.showSnackbar(friendlyError(e)) } }
       }
     }
   }

@@ -23,6 +23,7 @@ Verified: 2026-12-20
 - Prefs are never written into `chats` rows (engine overwrites them). Clearing history deletes messages, reactions, stars, pending ops, and sets `olderCursor = null` so paging doesn't refetch.
 - Shortcut titles are chat names only, never message text.
 - Archive is sticky: new messages do not unarchive (unlike WhatsApp's default). Change in `chatRows` users if the owner wants otherwise.
+- Save all chats as a zip: [ChatArchive](../app/src/main/kotlin/com/linkwell/app/data/ChatArchive.kt). Delete only for me has an undo window in `ChatEngine.deleteWithUndo`.
 
 ## Related
-- [ui notes](../app/src/main/kotlin/com/linkwell/app/ui/_CONTEXT.md), [db notes](../app/src/main/kotlin/com/linkwell/app/data/db/_CONTEXT.md), [data notes](../app/src/main/kotlin/com/linkwell/app/data/_CONTEXT.md), [app package](../app/src/main/kotlin/com/linkwell/app/_CONTEXT.md), [core/chat](../core/src/main/kotlin/com/linkwell/core/chat/_CONTEXT.md)
+- [redesign core API](./redesign-core-api.md), [ui notes](../app/src/main/kotlin/com/linkwell/app/ui/_CONTEXT.md), [db notes](../app/src/main/kotlin/com/linkwell/app/data/db/_CONTEXT.md), [data notes](../app/src/main/kotlin/com/linkwell/app/data/_CONTEXT.md), [app package](../app/src/main/kotlin/com/linkwell/app/_CONTEXT.md), [core/chat](../core/src/main/kotlin/com/linkwell/core/chat/_CONTEXT.md)

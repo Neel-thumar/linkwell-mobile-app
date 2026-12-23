@@ -17,6 +17,7 @@ import com.linkwell.core.chat.ChatStore
 import com.linkwell.core.chat.Content
 import com.linkwell.core.chat.PendingOp
 import com.linkwell.core.chat.Reaction
+import com.linkwell.core.chat.SendState
 import com.linkwell.core.crypto.Enc1Key
 import com.linkwell.core.hub.ChangesResponse
 import com.linkwell.core.hub.ChannelChangeDto
@@ -41,6 +42,16 @@ class FakeStore : ChatStore {
   val reactions = mutableMapOf<Pair<String, String>, Reaction>()
   val names = mutableMapOf<String, String>()
   val attachments = linkedMapOf<String, Attachment>()
+  /** Every write of a chat row or of device names, to prove that unchanged data is not written again. */
+  var chatWrites = 0
+  var nameWrites = 0
+
+  override suspend fun deleteMessage(localId: String) { messages.remove(localId) }
+  override suspend fun unsentMessages(chatId: String) =
+    messages.values.filter { it.chatId == chatId && it.mine && !it.hidden && it.serverId == null && it.state != SendState.SENT }.sortedBy { it.createdAt }
+  override suspend fun newestMessage(chatId: String) =
+    messages.values.filter { it.chatId == chatId && it.cursor != null }.maxWithOrNull(compareBy({ it.cursor }, { it.createdAt }))
+  override suspend fun localDeletes() = ops.filter { it.kind == PendingOp.LOCAL_DELETE }
 
   override suspend fun attachment(messageLocalId: String) = attachments[messageLocalId]
   override suspend fun upsertAttachment(attachment: Attachment) { attachments[attachment.messageLocalId] = attachment }
@@ -50,11 +61,11 @@ class FakeStore : ChatStore {
 
   override suspend fun chats() = chats.values.toList()
   override suspend fun chat(id: String) = chats[id]
-  override suspend fun upsertChat(chat: Chat) { chats[chat.id] = chat }
+  override suspend fun upsertChat(chat: Chat) { chatWrites++; chats[chat.id] = chat }
   override suspend fun message(serverId: String) = messages.values.firstOrNull { it.serverId == serverId }
   override suspend fun messageByLocalId(localId: String) = messages[localId]
   override suspend fun upsertMessage(message: ChatMessage) { messages[message.localId] = message }
-  override suspend fun lockedMessages(chatId: String) = messages.values.filter { it.chatId == chatId && it.content == Content.LOCKED }
+  override suspend fun lockedMessages(chatId: String) = messages.values.filter { it.chatId == chatId && it.content == Content.LOCKED && !it.hidden }
   override suspend fun otherSenderName(chatId: String) =
     messages.values.lastOrNull { it.chatId == chatId && !it.mine && it.content == Content.TEXT }?.senderName
   override suspend fun savePendingOp(op: PendingOp) { ops.removeAll { it.serverId == op.serverId }; ops += op }
@@ -62,7 +73,7 @@ class FakeStore : ChatStore {
   override suspend fun deletePendingOps(ref: String) { ops.removeAll { it.ref == ref } }
   override suspend fun setReaction(reaction: Reaction) { reactions[reaction.messageId to reaction.deviceId] = reaction }
   override suspend fun removeReaction(messageId: String, deviceId: String) { reactions.remove(messageId to deviceId) }
-  override suspend fun saveDeviceNames(names: Map<String, String>) { this.names += names }
+  override suspend fun saveDeviceNames(names: Map<String, String>) { nameWrites++; this.names += names }
   override suspend fun deviceName(deviceId: String) = names[deviceId]
 
   fun visible(chatId: String) = messages.values.filter { it.chatId == chatId && !it.hidden }
@@ -71,10 +82,13 @@ class FakeStore : ChatStore {
 class FakeKeys : ChatKeys {
   val map = mutableMapOf<String, Enc1Key>()
   private val older = mutableMapOf<String, List<Enc1Key>>()
+  /** How often a send, sync or page read the keys (each is a Keystore call in the app). */
+  var historyReads = 0
   override suspend fun key(chatId: String) = map[chatId]
-  override suspend fun history(chatId: String) = (listOfNotNull(map[chatId]) + older[chatId].orEmpty()).distinctBy { it.keyId }
+  override suspend fun history(chatId: String): List<Enc1Key> { historyReads++; return known(chatId) }
+  private fun known(chatId: String) = (listOfNotNull(map[chatId]) + older[chatId].orEmpty()).distinctBy { it.keyId }
   override suspend fun save(chatId: String, key: Enc1Key) {
-    older[chatId] = history(chatId).filter { it.keyId != key.keyId }
+    older[chatId] = known(chatId).filter { it.keyId != key.keyId }
     map[chatId] = key
   }
   override suspend fun all() = map.toMap()
@@ -103,6 +117,14 @@ class FakeHub {
   private var blobSeq = 0
   /** Fails the next N uploads (network). */
   var failUploads = 0
+  /** Next publishes fail with these; [storedAnyway] first stores the message (a lost answer). */
+  val publishErrors = ArrayDeque<Exception>()
+  var storedAnyway = false
+  /** Next message reads fail with these (null = this one works). */
+  val readErrors = ArrayDeque<Exception?>()
+  var published = 0
+  var deviceNames = mapOf<String, String>()
+  val memberErrors = ArrayDeque<Exception>()
 
   val transfer = object : FileTransfer {
     override suspend fun upload(url: String, headers: Map<String, String>, bytes: ByteArray) {
@@ -131,18 +153,29 @@ class FakeHub {
     override suspend fun session() = DeviceSessionResponse(DeviceDto(deviceId, deviceId), channels = channels.toList())
     override suspend fun messages(channelId: String, limit: Int, before: String?, after: String?, peek: Boolean): MessageListResponse {
       reads += channelId
+      readErrors.removeFirstOrNull()?.let { throw it }
+      val devices = deviceNames.map { com.linkwell.core.hub.DeviceNameDto(it.key, it.value) }
       val all = messages.filter { it.channelId == channelId }
       if (after != null) {
-        return MessageListResponse(all.filter { it.cursor.toLong() > after.toLong() }.take(limit))
+        return MessageListResponse(all.filter { it.cursor.toLong() > after.toLong() }.take(limit), devices = devices)
       }
       val older = all.filter { before == null || it.cursor.toLong() < before.toLong() }.reversed()
       val page = older.take(limit)
-      return MessageListResponse(page, nextCursor = if (older.size > limit) page.last().cursor else null)
+      return MessageListResponse(page, nextCursor = if (older.size > limit) page.last().cursor else null, devices = devices)
     }
-    override suspend fun publish(channelId: String, payload: JsonElement, replyTo: String?): MessageDto =
-      MessageDto("m${++cursor}", channelId, deviceId, "json.message", payload, "2026-12-17T00:00:00Z", cursor.toString(), replyTo)
-        .also { messages += it }
-    override suspend fun members(channelId: String) = members[channelId].orEmpty()
+    override suspend fun publish(channelId: String, payload: JsonElement, replyTo: String?): MessageDto {
+      val error = publishErrors.removeFirstOrNull()
+      if (error != null && !storedAnyway) throw error
+      published++
+      val stored = MessageDto("m${++cursor}", channelId, deviceId, "json.message", payload, "2026-12-17T00:00:00Z", cursor.toString(), replyTo)
+      messages += stored
+      if (error != null) throw error
+      return stored
+    }
+    override suspend fun members(channelId: String): List<MemberDto> {
+      memberErrors.removeFirstOrNull()?.let { throw it }
+      return members[channelId].orEmpty()
+    }
     // Like the hub: one global cursor; per channel the newest message after `after`.
     override suspend fun peers() = PeersResponse(peers.filter { it.deviceId != deviceId }, peersVersion)
     override suspend fun setAvatar(bytes: ByteArray, type: String): AvatarResponse { avatars[deviceId] = bytes; return AvatarResponse("v${bytes.size}", type, bytes.size) }

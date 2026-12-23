@@ -43,7 +43,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavKey
-import com.linkwell.app.AgentJoinKey
 import com.linkwell.app.AgentRoomKey
 import com.linkwell.app.app
 import com.linkwell.app.data.db.AgentRoomRow
@@ -92,7 +91,7 @@ fun AgentRoomsScreen(open: (NavKey) -> Unit, back: () -> Unit) {
   fun handle(text: String) {
     val link = AgentLinks.parse(text)
     when {
-      link != null -> open(AgentJoinKey(link.hub, link.secret))
+      link != null -> container.pendingAgentLink.value = link
       AgentLinks.isAgentSeatLink(text) -> scope.launch { snackbar.showSnackbar("That link is for the AI agent, not for your phone. Paste it into your agent.") }
       else -> scope.launch { snackbar.showSnackbar("That isn't an agent room link.") }
     }

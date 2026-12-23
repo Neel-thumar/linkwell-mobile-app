@@ -3,7 +3,7 @@
 
 Purpose: Agent rooms (hub "agent connect", phone seat): links, HTTP client and room logic. No account, no encryption.
 Connects to: [core note](../../../../../../../_CONTEXT.md), topic: [agent rooms](../../../../../../../../_context/agent-rooms.md).
-Verified: 2026-12-19
+Verified: 2026-12-23
 
 ## Files
 ### [AgentLinks.kt](./AgentLinks.kt)
@@ -19,3 +19,4 @@ Verified: 2026-12-19
 - How: send holds the room lock through the POST; sync fetches without the lock and applies under it, so our own message is never stored twice. Local id doubles as Idempotency-Key, so a retry after a lost answer is stored once.
 - Careful: any 401 = room ended or our seat replaced elsewhere → status `ENDED`, token removed. The hub gives no room id to seat holders, hence the local key.
 - Used by: app [AppContainer](../../../../../../../../app/src/main/kotlin/com/linkwell/app/AppContainer.kt), [ui/agent](../../../../../../../../app/src/main/kotlin/com/linkwell/app/ui/_CONTEXT.md). Tests: [AgentRoomsTest](../../../../../../test/kotlin/com/linkwell/core/AgentRoomsTest.kt).
+- 2026-12-23: the HTTP client is made on first use; `sync` writes the room only when it changed.

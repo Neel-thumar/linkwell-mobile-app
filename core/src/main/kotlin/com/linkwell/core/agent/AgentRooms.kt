@@ -146,7 +146,9 @@ class AgentRooms(
           store.upsertMessage(AgentMessage(m.id, key, m.id, m.cursor.toLongOrNull(), m.from == current.you, m.text, m.sentAt))
           count++
         }
-        store.upsertRoom(update(current, page.room).copy(cursor = page.nextCursor ?: current.cursor))
+        // A quiet long-poll changes nothing: no write, so no redraw every 25 s.
+        val next = update(current, page.room).copy(cursor = page.nextCursor ?: current.cursor)
+        if (next != current) store.upsertRoom(next)
       }
       after = page.nextCursor ?: after
       if (!page.more) break

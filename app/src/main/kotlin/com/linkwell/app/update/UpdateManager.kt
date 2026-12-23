@@ -13,6 +13,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.linkwell.app.BuildConfig
 import com.linkwell.core.crypto.FileCrypto
+import com.linkwell.core.hub.OkHttpHub
 import com.linkwell.core.update.AppRelease
 import com.linkwell.core.update.Updates
 import java.io.File
@@ -54,7 +55,10 @@ sealed interface UpdateState {
 class UpdateManager(private val context: Context) : DefaultLifecycleObserver {
   private val prefs = context.getSharedPreferences("updates", Context.MODE_PRIVATE)
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-  private val http = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
+  /** Made on first use (minutes after start at the earliest). No limit on the whole call: an update may download slowly. */
+  private val http: OkHttpClient by lazy {
+    OkHttpHub.defaultClient().newBuilder().callTimeout(0, TimeUnit.SECONDS).connectTimeout(20, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
+  }
   private var quietJob: Job? = null
   private var download: Job? = null
 

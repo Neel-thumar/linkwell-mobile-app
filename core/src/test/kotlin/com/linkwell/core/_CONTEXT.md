@@ -3,7 +3,7 @@
 
 Purpose: JVM tests for core. Run `./gradlew :core:test`.
 Connects to: [core note](../../../../../../_CONTEXT.md).
-Verified: 2026-12-20
+Verified: 2026-12-23
 
 ## Files
 ### [CodecTest.kt](./CodecTest.kt)
@@ -23,3 +23,11 @@ Verified: 2026-12-20
 - Careful: never point it at production; it signs in test user A twice and disables both devices at the end.
 ### [Fakes.kt](./Fakes.kt)
 - Does: `FakeStore` (incl. `otherSenderName`, attachments), `FakeKeys`, `FakeMedia`, `FakeHub` (+ read events, peers, avatars, blobs with an in-memory object store `transfer`) (cursor rules like the real hub, global-cursor `changes`, `inject` for out-of-order messages, `reads` log).
+### [SendingTest.kt](./SendingTest.kt)
+- Does: offline queue and order, unclear → FAILED, no second copy on retry, recovery after a kill.
+### [EngineWorkTest.kt](./EngineWorkTest.kt)
+- Does: how many writes a sync makes, delete with undo (incl. kill), keys and unlocking, watching joins, call lines.
+### [AccountAgainTest.kt](./AccountAgainTest.kt)
+- Does: sign in again (same device, other account refused, failure changes nothing), password once, joining a known chat, invite reuse, keys from my other phone, roles.
+### [CallEngineTest.kt](./CallEngineTest.kt)
+- Does: the call state machine and the line each call leaves in the chat.

@@ -6,17 +6,49 @@ import com.linkwell.core.crypto.Enc1Key
 import com.linkwell.core.hub.AccountApi
 import com.linkwell.core.hub.AppSessionDto
 import com.linkwell.core.hub.DeviceApi
+import com.linkwell.core.hub.DeviceDto
 import com.linkwell.core.hub.HubCapabilities
 import com.linkwell.core.hub.HubException
 import com.linkwell.core.hub.OkHttpHub
 import com.linkwell.core.hub.PublicApi
 import com.linkwell.core.links.QrLink
 import com.linkwell.core.protocol.ChannelFormat
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /** The user needs a password sign-in for this (phone was added by QR). */
 class NeedsAccountException(message: String = "Sign in with your username and password to do this.") : Exception(message)
+
+/** The login is valid, or the code real, but it belongs to another account than this phone's. Nothing was changed. */
+class DifferentAccountException(message: String = "That is a different account. This phone's chats belong to another one.") : Exception(message)
+
+/** The code was made on another server than the one this phone uses. */
+class OtherServerException(val server: String) : Exception("This code is for another LinkWell server.")
+
+/** The group owner has to approve first; the request was filed. */
+class ApprovalNeededException : Exception("Your request was sent. The group's owner has to approve it first.")
+
+/** A chat's code as shown on screen. [qr] holds secrets: draw it, never log or share it. */
+data class ChatCode(val chatId: String, val qr: String, val expiresAt: Long)
+
+/** An invite this phone made and can show again. [solo]: made while nobody else was in the two-person chat. */
+data class SavedInvite(val token: String, val expiresAt: Long, val solo: Boolean)
+
+/** Keeps the invites this phone made (they are secrets), because the hub shows a token once and allows 20 live ones per chat. */
+interface InviteStore {
+  suspend fun get(chatId: String): SavedInvite?
+  suspend fun put(chatId: String, invite: SavedInvite?)
+}
+
+private class MemoryInvites : InviteStore {
+  private val map = java.util.concurrent.ConcurrentHashMap<String, SavedInvite>()
+  override suspend fun get(chatId: String) = map[chatId]
+  override suspend fun put(chatId: String, invite: SavedInvite?) { if (invite == null) map.remove(chatId) else map[chatId] = invite }
+}
+
+enum class ChatRole { OWNER, MEMBER, READ_ONLY }
 
 /** Hub, account and device APIs of one server, as one object. */
 typealias Hub = OkHttpHub
@@ -33,6 +65,8 @@ class AccountFlows(
   private val keys: ChatKeys,
   private val caps: () -> HubCapabilities = { HubCapabilities.CURRENT },
   private val onAccountSignedOut: () -> Unit = {},
+  private val invites: InviteStore = MemoryInvites(),
+  private val now: () -> Long = System::currentTimeMillis,
 ) {
   private val sessionLock = Mutex()
 
@@ -42,7 +76,8 @@ class AccountFlows(
       return try {
         block(hub)
       } catch (e: HubException.Unauthorized) {
-        onAccountSignedOut()
+        // An answer to a request from before "sign in again" says nothing about the new session.
+        if (identity()?.appToken == id.appToken) onAccountSignedOut()
         throw e
       }
     }
@@ -97,23 +132,91 @@ class AccountFlows(
   }
 
   /** QR text that lets one person (direct) or anyone with it (group) join the chat. */
-  suspend fun inviteQr(chat: Chat): String {
+  suspend fun inviteQr(chat: Chat): String = inviteCode(chat).qr
+
+  /**
+   * The chat's code. An invite made earlier is shown again while it is valid, unless [fresh]. A two-person
+   * chat's invite works once, so one made while waiting is not reused after someone joined.
+   */
+  suspend fun inviteCode(chat: Chat, fresh: Boolean = false): ChatCode {
     val id = identity() ?: throw HubException.Unauthorized("Not signed in")
-    val token = withSession { it.createInvite(chat.id, maxUses = if (chat.direct) 1 else null, ttlDays = caps().inviteDays, history = "all") }
-    return QrLink.join(id.server, token, keys.key(chat.id)?.encoded, chat.direct)
+    val solo = chat.direct && chat.title == id.username
+    val invite = invites.get(chat.id)?.takeIf { !fresh && it.solo == solo && it.expiresAt - now() > REUSE_MARGIN_MS } ?: run {
+      val days = caps().inviteDays
+      val token = withSession { it.createInvite(chat.id, maxUses = if (chat.direct) 1 else null, ttlDays = days, history = "all") }
+      SavedInvite(token, now() + days * 24 * 60 * 60_000L, solo).also { invites.put(chat.id, it) }
+    }
+    return ChatCode(chat.id, QrLink.join(id.server, invite.token, keys.key(chat.id)?.encoded, chat.direct), invite.expiresAt)
   }
 
   /** Joins a chat from a scanned invite. Returns the chat id. */
-  suspend fun join(link: QrLink.Join): String {
+  suspend fun join(link: QrLink.Join): String = accept(link).chatId
+
+  data class Accepted(val chatId: String, val alreadyMember: Boolean)
+
+  /**
+   * Accepts a scanned invite; as a member already, the hub does not use it up. The key in the code is
+   * saved at once (it cannot be fetched again), but next to a key this phone has it is only kept for
+   * reading: [com.linkwell.core.chat.ChatEngine.addKey] decides which one is current.
+   */
+  suspend fun accept(link: QrLink.Join): Accepted {
     val id = identity() ?: throw HubException.Unauthorized("Not signed in")
+    checkServer(link, id)
     return withSession { api ->
       val r = api.acceptInvite(link.inviteToken)
-      val chatId = r.channelId ?: throw HubException.BadRequest("This invite is waiting for the owner's approval.")
-      link.key?.let(Enc1Key::parse)?.let { keys.save(chatId, it) }
+      val chatId = r.channelId
+      if (r.status == "pending" || chatId == null) throw ApprovalNeededException()
+      link.key?.let(Enc1Key::parse)?.let { if (keys.key(chatId) == null) keys.save(chatId, it) else keys.saveOlder(chatId, it) }
       api.assignDevice(id.deviceId, chatId)
-      chatId
+      Accepted(chatId, r.status == "already_member")
     }
   }
+
+  /**
+   * Chat keys from another phone of this account, out of the code its "Add another phone" shows.
+   * That code stands for a new device; it is redeemed and switched off at once, so it takes no slot.
+   * With an account session here that also proves the code is this account's; without one, the
+   * username in the code has to do.
+   */
+  suspend fun keysFromPhone(link: QrLink.Pair, deviceApi: (String) -> DeviceApi): Map<String, Enc1Key> {
+    val id = identity() ?: throw HubException.Unauthorized("Not signed in")
+    checkServer(link, id)
+    if (!link.username.equals(id.username, ignoreCase = true)) throw DifferentAccountException()
+    // Without an account session only the new device itself can switch itself off (scope `device:write`).
+    if (!id.canManage && !(caps().deviceSignOut && caps().channelManage)) throw NeedsAccountException()
+    val made = hub.pair(link.code)
+    val device = deviceApi(made.token)
+    if (id.canManage) {
+      try {
+        val deviceId = device.session().device.id
+        withSession { it.disableDevice(deviceId) }
+      } catch (e: HubException) {
+        runCatching { device.signOutDevice() }
+        throw if (e is HubException.NotFound) DifferentAccountException() else e
+      }
+    } else device.signOutDevice()
+    return link.keys.mapNotNull { (chatId, k) -> Enc1Key.parse(k)?.let { chatId to it } }.toMap()
+  }
+
+  private fun checkServer(link: QrLink, id: Identity) {
+    val server = link.server ?: return
+    fun norm(s: String) = s.trim().trimEnd('/').lowercase()
+    if (norm(server) != norm(id.server)) throw OtherServerException(server)
+  }
+
+  /** My role in [chatId], from the hub; null when it does not list me. */
+  suspend fun role(chatId: String): ChatRole? {
+    val id = identity() ?: return null
+    val role = if (id.canManage) withSession { it.channels() }.firstOrNull { it.id == chatId }?.role
+    else hub.members(chatId).firstOrNull { it.username == id.username }?.role
+    return when (role) { null -> null; "owner" -> ChatRole.OWNER; "readonly" -> ChatRole.READ_ONLY; else -> ChatRole.MEMBER }
+  }
+
+  /** All devices of this account: phones and computers, switched-off ones included. */
+  suspend fun devices(): List<DeviceDto> = withSession { it.devices() }
+
+  /** Switches another phone or computer off: it gets no more messages. It keeps its account session; see [revokeAppSession]. */
+  suspend fun disableDevice(deviceId: String) = withSession { it.disableDevice(deviceId) }
 
   /** Makes a new device on this account and returns the QR another phone scans to become it. */
   suspend fun addDeviceQr(newDeviceName: String): String {
@@ -196,6 +299,8 @@ class AccountFlows(
   }
 
   companion object {
+    /** A code about to expire is not worth showing. */
+    private const val REUSE_MARGIN_MS = 60 * 60_000L
     private val SCRIPT_SCOPES = listOf("device:read", "device:write", "channel:read", "channel:publish")
     private val PAIRED_SCOPES = listOf("device:read", "device:write", "channel:read", "channel:publish", "channel:manage")
 
@@ -214,6 +319,32 @@ class AccountFlows(
       }
       hub.login(username, password)
       return registerDevice(hub, server, username, deviceName, caps, password = password, appToken = null)
+    }
+
+    /**
+     * Signs [old] in again with its account's password. The device id stays: turning the device back on
+     * works only for its owner (404 otherwise), which is the proof that this is the same account. That
+     * way nothing stored under the device id (what is "mine", edits, reactions, read positions) changes.
+     * [newToken] false keeps the device token (adding account access to a phone added by QR).
+     * Returns the new identity; the caller saves it. On failure the new session is ended and nothing else happened.
+     */
+    suspend fun signInAgain(
+      hub: Hub, old: Identity, username: String?, password: String, caps: HubCapabilities, newToken: Boolean, deviceApi: (String) -> DeviceApi,
+    ): Identity {
+      val name = username?.trim()?.ifEmpty { null } ?: old.username
+      val appToken: String?
+      val account: String
+      if (caps.appSessions) hub.appLogin(name, password, label(old.deviceName)).let { appToken = it.token; account = it.account.username }
+      else hub.login(name, password).let { appToken = null; account = it.account.username }
+      return try {
+        try { hub.enableDevice(old.deviceId) } catch (e: HubException.NotFound) { throw DifferentAccountException() }
+        val token = if (newToken) hub.issueDeviceToken(old.deviceId, caps.deviceTokenDays, "LinkWell app") else old.token
+        if (newToken) check(deviceApi(token).session().device.id == old.deviceId) { "The server answered for another device" }
+        old.copy(token = token, username = account, password = if (appToken == null) password else null, appToken = appToken)
+      } catch (e: Exception) {
+        withContext(NonCancellable) { runCatching { hub.logout() } }
+        throw e
+      }
     }
 
     /** Creates an account from an admin's signup invite, then registers this phone. */

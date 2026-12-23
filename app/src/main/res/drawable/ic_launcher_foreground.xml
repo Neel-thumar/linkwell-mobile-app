@@ -1,10 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- LinkWell mark: two linked rings, inside the 66dp adaptive-icon safe zone. Also the monochrome (themed) icon. -->
+<!-- LinkWell mark: two interlinked rings, marigold (mine) and petal (yours). Same geometry as linkRings() in ui/components/People.kt, at 0.88. The leaf-coloured arcs are the gaps where one ring passes over the other. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="5.5" android:fillColor="#00000000"
-        android:pathData="M31,54a13,13 0,1 0,26 0a13,13 0,1 0,-26 0" />
-    <path android:strokeColor="#D9FFFFFF" android:strokeWidth="5.5" android:fillColor="#00000000"
-        android:pathData="M51,54a13,13 0,1 0,26 0a13,13 0,1 0,-26 0" />
+    <path android:strokeColor="#FFFBC952" android:strokeWidth="5.28" android:fillColor="#00000000"
+        android:pathData="M32.44,54a13.64,13.64 0,1 0,27.28 0a13.64,13.64 0,1 0,-27.28 0" />
+    <path android:strokeColor="#FF14382C" android:strokeWidth="8.80" android:fillColor="#00000000"
+        android:pathData="M50.68,46.27A13.64,13.64 0 0,1 58.28,40.86" />
+    <path android:strokeColor="#FFF4F1E6" android:strokeWidth="5.28" android:fillColor="#00000000"
+        android:pathData="M48.28,54a13.64,13.64 0,1 0,27.28 0a13.64,13.64 0,1 0,-27.28 0" />
+    <path android:strokeColor="#FF14382C" android:strokeWidth="8.80" android:fillColor="#00000000"
+        android:pathData="M57.32,61.73A13.64,13.64 0 0,1 49.72,67.14" />
+    <path android:strokeColor="#FFFBC952" android:strokeWidth="5.28" android:fillColor="#00000000"
+        android:pathData="M57.71,61.13A13.64,13.64 0 0,1 49.03,67.32" />
 </vector>

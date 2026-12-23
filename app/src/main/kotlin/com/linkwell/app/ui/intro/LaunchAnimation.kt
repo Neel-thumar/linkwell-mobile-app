@@ -5,7 +5,6 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,12 +19,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
-import com.linkwell.app.ui.theme.HeroGradient
+import com.linkwell.app.ui.components.LinkRings
+import com.linkwell.app.ui.theme.Brand
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
@@ -53,19 +50,15 @@ fun LaunchAnimation(onFinished: () -> Unit) {
     onFinished()
   }
 
-  Box(Modifier.fillMaxSize().background(HeroGradient), contentAlignment = Alignment.Center) {
+  Box(Modifier.fillMaxSize().background(Brand.Leaf), contentAlignment = Alignment.Center) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-      Canvas(Modifier.size(120.dp).graphicsLayer { scaleX = pulse.value; scaleY = pulse.value; alpha = ringAlpha.value }) {
-        val r = size.minDimension * 0.24f
-        val stroke = Stroke(width = size.minDimension * 0.085f)
-        val linked = r * 0.62f
-        val spread = linked + apart.value * size.minDimension * 0.55f
-        drawCircle(Color.White, radius = r, center = Offset(center.x - spread, center.y), style = stroke)
-        drawCircle(Color.White.copy(alpha = 0.85f), radius = r, center = Offset(center.x + spread, center.y), style = stroke)
-      }
+      LinkRings(
+        Modifier.size(120.dp).graphicsLayer { scaleX = pulse.value; scaleY = pulse.value; alpha = ringAlpha.value },
+        under = Brand.Leaf, apart = { apart.value },
+      )
       Spacer(Modifier.height(12.dp))
       Text(
-        "LinkWell", style = MaterialTheme.typography.headlineLarge, color = Color.White,
+        "LinkWell", style = MaterialTheme.typography.headlineLarge, color = Brand.Petal,
         modifier = Modifier.graphicsLayer { alpha = word.value; translationY = (1f - word.value) * 24.dp.toPx() },
       )
     }

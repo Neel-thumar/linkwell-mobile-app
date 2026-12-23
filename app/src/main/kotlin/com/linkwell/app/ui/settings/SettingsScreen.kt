@@ -50,7 +50,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavKey
 import com.linkwell.app.BuildConfig
-import com.linkwell.app.QrKey
 import com.linkwell.app.StarredKey
 import com.linkwell.app.StorageKey
 import com.linkwell.app.app
@@ -128,12 +127,7 @@ fun SettingsScreen(open: (NavKey) -> Unit, back: () -> Unit) {
           SettingRow(
             "Add a device", "Sign in another phone with a QR. Your chat keys go with it.", LwIcons.Devices,
             onClick = {
-              runner.run {
-                val qr = session.flows.addDeviceQr("LinkWell · added device")
-                withContext(Dispatchers.Main) {
-                  open(QrKey("Add a device", "On the new phone open LinkWell and tap \"Scan from my other phone\". Works once, for 10 minutes.", qr, avatarName = id.username))
-                }
-              }
+              open(com.linkwell.app.AddPhoneKey)
             },
             trailing = { Icon(LwIcons.ArrowForward, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) },
           )
@@ -158,7 +152,7 @@ fun SettingsScreen(open: (NavKey) -> Unit, back: () -> Unit) {
       SectionCard {
         SettingRow(
           "Sign out", "Removes chats, history and keys from this phone.", LwIcons.Logout,
-          tint = lw.danger, titleColor = lw.danger, onClick = { confirmSignOut = true },
+          tint = lw.danger, titleColor = lw.danger, onClick = { open(com.linkwell.app.SignOutKey) },
         )
       }
       val upd by context.app.updates.state.collectAsStateWithLifecycle()

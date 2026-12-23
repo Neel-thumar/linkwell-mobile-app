@@ -25,6 +25,12 @@ class LinkWellApp : Application() {
     lock = com.linkwell.app.ui.lock.AppLock(container.prefs).also { it.install() }
     updates = com.linkwell.app.update.UpdateManager(this).also { it.install() }
   }
+
+  override fun onTrimMemory(level: Int) {
+    super.onTrimMemory(level)
+    // In the background nothing is drawn: give the pictures back, so Android keeps the app alive longer.
+    if (level >= TRIM_MEMORY_BACKGROUND) container.images.clear() else if (level >= TRIM_MEMORY_UI_HIDDEN) container.images.trim()
+  }
 }
 
 val Context.app: LinkWellApp get() = applicationContext as LinkWellApp
