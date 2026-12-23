@@ -83,6 +83,7 @@ Files: `chat/ChatScreen.kt`, `ChatMenu.kt`, `ChatItems.kt`, `MessageBubble.kt`, 
 
 **Chat** `ChatScreen(chatId, focus, open, back)`: `ChatTopBar` (tap → ChatInfoKey; video, call, ⋮) → messages on the wallpaper → floating composer. Pictures: `ChatPreviews.kt`.
 - Use `ChatWindow`, `enterChat`/`leaveChat`; open at `UnreadStart` with `UnreadDivider`.
+- Locked messages: one `ChatNote` with a lock per run of them (`ChatItem.Locked`), a tap opens the Unlock sheet.
 - Bubble: `Bubble { BubbleText(richText, mine, above = { SenderName; BubbleQuote }) { BubbleMeta } }`. With a photo: `Bubble(flush = true)`, `MediaFrame`, then `BubbleText(modifier = Modifier.fillMaxWidth())` so the time sits right. `BubbleNote` for "Not sent yet. Keep LinkWell open to send it." and "Not sent. Tap to try again".
 - A photo, file or voice message on its way: percent ring and X (`engine.uploads`, `cancelUpload`); one that waits has only the X. Too late: "Already sent".
 - Composer: `ComposerButton(Add)` → plain sheet (photos, file); `ComposerField` with the camera in it while empty; right button is mic, or send when there is text. Voice: `RecordingBar`; hold the mic (letting go stops) or tap it. Back with a recording asks "Delete recording?". Reply and edit: `ComposerContext`. Computer chats: `CommandBar` above.
@@ -134,7 +135,7 @@ Files: `settings/*`, `common/Markdown.kt`, `chat/ControlCards.kt`, `chat/Control
 ## Decisions
 - 2026-12-23 Code screens make their own codes instead of receiving them, so no code passes through navigation.
 - 2026-12-23 The page for an unreadable sign-in is not a destination: it stands in place of the whole signed-out stack, so no code or link can open a sign-up behind it.
-- 2026-12-23 Undo uses a normal short snackbar (about 4 s, longer with accessibility settings) instead of exactly 5 s; the core window is 6 s.
+- 2026-12-23 Undo of "delete only for me" shows for 8 s (longer with accessibility settings), in step with the core window (replaces 2026-12-23 about 4 s: too short for the tester). Star and archive keep the usual short bar.
 
 ## Related
 - [root](../_CONTEXT.md), [ui notes](../app/src/main/kotlin/com/linkwell/app/ui/_CONTEXT.md), [app notes](../app/src/main/kotlin/com/linkwell/app/_CONTEXT.md), [design system](./design-system.md), [behaviour](./redesign-behaviour.md), [core API](./redesign-core-api.md), [performance](./performance.md)

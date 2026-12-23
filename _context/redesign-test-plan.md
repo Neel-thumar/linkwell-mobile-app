@@ -1,12 +1,43 @@
 # Redesign test plan
 > Context note. Follows the Context Notes Protocol: read `AGENTS.md` in the project root before editing this file or the code it describes.
 
-Summary: What the separate testing session must prove on real phones before the redesign (branch `redesign`) goes to `main` or into a release. It was built on 2026-12-23 without any device: it compiles, JVM tests and lint pass, screens were seen only as previews. Expect surprises.
-Verified: 2026-12-23 (plan written, nothing run)
+Summary: What the separate testing session must prove on real phones before the redesign (branch `redesign`) goes to `main` or into a release. A first session on one phone (OPPO, Android 17, 720x1604) ran on 2026-12-23; most of the everyday use passed, but parts below are still untried.
+Verified: 2026-12-23 (first phone session done, see Results)
+
+## Results of 2026-12-23
+One phone, debug builds up to commit 6570cd2, local hub, laptop peer. No crash, no message lost or doubled by the app.
+
+| Part | Result |
+|---|---|
+| 1.1 update over 1.3.0 | pass (row counts equal); with app lock on: not tried |
+| 1.2 sign in again | pass; offline and "Use another account" not tried |
+| 1.3 kill | pass while queued and right after Send; during download, Undo, sign-out not tried |
+| 1.4 offline | pass with the server unreachable; real flight mode and photos not tried |
+| 1.5 sign out | pass; "Save my chats" not tried |
+| 2.1 sign up, sign in | pass; sign in by scanning not tried |
+| 2.3 show my code | pass with a laptop peer; brightness not checked |
+| 2.2, 2.4 to 2.9 | not tried |
+| 3.1 first unread, jumps, 350 missed messages | pass |
+| 3.2 | keyboard and drafts pass; rotation, split screen not tried |
+| 3.3 mic | pass; call or lock while recording not tried |
+| 3.4 photos | receiving passes; sending, camera, cancel not tried |
+| 3.5 | pass; forward not tried |
+| 3.6 share, shortcuts | not tried |
+| 4.1 app lock | not tried |
+| 4.2 calls | incoming voice and Decline pass; everything else not tried |
+| 4.3 | hub side proved by `LiveHubTest`; on phones not tried. 4.4 not tried |
+| 5 AI chats, computer | not tried |
+| 6.1 | 200% and light pass on a few screens; TalkBack not tried |
+| 6.2 speed | non-debuggable build: 0.4% slow frames, cold start 0.40 to 0.46 s. A debug build stutters (42%): never judge speed on it |
+| 6.4 two new people | not tried |
+
+Fixed after or late in the session, still to be seen on a phone: red "Not sent" text sends again, "Sign in" above the keyboard, a single "Not sent yet" line, two-line AI chat strip, Pause on a held voice message; incoming call in a renamed chat; signed out from another phone, write two messages, sign in again; Undo for 8 s and two deletes in a row; a locked chat folded into "8 locked messages", unlocking it, "Show older messages".
+Next session: 4.1 first, then 3.4, 2.x with two phones, 4.2, 5.
 
 ## Rules
 - Use only LinkWell Dev (`com.linkwell.app.debug`). Never touch `com.linkwell.app`: it holds the owner's real chats.
 - Local hub and test users only; set-up, traps and tools: [dev and testing](./dev-and-testing.md). Two phones, or one phone and `tools/peer.py`.
+- For first start, sign-up, sign-out and speed, build a second copy in a git worktree: suffix `.debug2` and `isDebuggable = false` in `app/build.gradle.kts` (never commit that). Copy untracked files too. OPPO asks "Continue installation" on every install.
 - Stop the hub, emulator and `adb reverse` rules afterwards.
 - Write the result next to each line (`pass`, `fail: what happened`, `not tried`). Fix failures before going on to the next part; a failure in part 1 stops everything.
 

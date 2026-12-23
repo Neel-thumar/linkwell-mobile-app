@@ -42,6 +42,9 @@ Verified: 2026-12-23
 - 2026-12-23 `retry` refuses commands; `sendControlAgain` looks for the first one, then replaces the failed row with a new command (fresh id and `ts`), because the script calls an old `ts` stale and ignores a known id. No `trace` of the old row stays: if it arrives late after all, the chat shows both, since both ran.
 - 2026-12-23 Delete for me leaves an empty hidden row with the hub id, because sync would otherwise fetch the message again.
 
+- 2026-12-23 A message refused with 401 is queued, not FAILED: the hub checks the token before anything else, so it surely was not stored. `send`/`sendFile`/`retry` return it `queued`; only `flushQueued` throws `Unauthorized`, so that the app asks for the password. 403, 400, 404 and unclear errors stay FAILED; commands always do.
+- 2026-12-23 Undo of "delete only for me" lasts `UNDO_MS` = 8 s (replaces 2026-12-23 6 s, 4 s shown), because the tester did not reach it in time. The screen shows the bar exactly that long and erases 0.5 s later.
+
 ## Lessons
 - 2026-12-23 The hub lists every message page newest first, also pages asked for with `after` (those hold the oldest messages after the cursor). The engine took the last one as the newest, so with the overlap `syncCursor` never moved and chats stayed unread; 1.3.0 made the same mistake but crept forward. `applyPage` now sorts each page itself; never rely on the hub's order. The test fake answered oldest first and hid it.
 - 2026-12-23 Rows without a hub cursor are ordered by ISO text, so `createdAt` must always have milliseconds: "…:00Z" sorts after "…:00.500Z".

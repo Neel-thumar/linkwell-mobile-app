@@ -152,7 +152,7 @@ fun CallOverlay() {
   }
 
   val name = when (s) {
-    is CallState.Incoming -> s.call.from.name
+    is CallState.Incoming -> s.peerName
     is CallState.Outgoing -> s.peerName
     is CallState.Connecting -> s.peerName
     is CallState.Connected -> s.peerName

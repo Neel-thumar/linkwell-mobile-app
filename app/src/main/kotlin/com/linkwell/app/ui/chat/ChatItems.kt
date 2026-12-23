@@ -12,7 +12,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.abs
 
-/** One row of the message list: a day header, the "new messages" line, or a message with its place in a run. */
+/** One row of the message list: a day header, the "new messages" line, a message with its place in a run, or a line for locked ones. */
 @Immutable
 sealed interface ChatItem {
   val key: String
@@ -23,6 +23,15 @@ sealed interface ChatItem {
   data class Unread(val count: Int) : ChatItem { override val key = "unread" }
 
   /**
+   * Messages in a row that this phone cannot open, of one day and from anyone: one quiet line. [ids], oldest first, are never empty.
+   * The key is the newest one: older pages lengthen the line without renaming it, and after unlocking that message takes its place.
+   */
+  data class Locked(val ids: List<String>, val theirs: Int, val newest: ChatMessage) : ChatItem {
+    override val key get() = newest.localId
+    val words: String get() = if (ids.size == 1) "1 locked message" else "${ids.size} locked messages"
+  }
+
+  /**
    * [first]/[last]: first and last bubble of a run of messages from the same sender
    * within a few minutes. Runs sit closer together. [waitsHere]: more unsent ones follow, and the last of them says so for all. [time] ("14:05") and [control] are worked out
    * with the list, so drawing a row does neither.
@@ -31,6 +40,8 @@ sealed interface ChatItem {
 }
 
 private const val RUN_GAP_SECONDS = 5 * 60
+
+private fun folds(m: ChatMessage) = m.content == Content.LOCKED && !m.deleted
 
 /**
  * Builds list rows in time order (oldest first). Pure, so it can be unit tested.
@@ -46,18 +57,27 @@ fun buildChatItems(
   fun sameRun(i: Int, j: Int): Boolean {
     val a = messages.getOrNull(i) ?: return false
     val b = messages.getOrNull(j) ?: return false
-    if (a.senderDeviceId != b.senderDeviceId || a.content == Content.SYSTEM || b.content == Content.SYSTEM || b.localId == unreadFrom) return false
+    if (a.senderDeviceId != b.senderDeviceId || a.content == Content.SYSTEM || b.content == Content.SYSTEM || folds(a) || folds(b) || b.localId == unreadFrom) return false
     return times[i].toLocalDate() == times[j].toLocalDate() && abs(times[j].toEpochSecond() - times[i].toEpochSecond()) <= RUN_GAP_SECONDS
   }
   var lastDay: LocalDate? = null
+  val locked = ArrayList<ChatMessage>()
+  fun closeLocked() {
+    if (locked.isEmpty()) return
+    out += ChatItem.Locked(locked.map { it.localId }, locked.count { !it.mine }, locked.last())
+    locked.clear()
+  }
   for ((i, m) in messages.withIndex()) {
     val day = times[i].toLocalDate()
+    if (!folds(m) || day != lastDay || m.localId == unreadFrom) closeLocked()
     // The key gets its number below: with clocks that differ a day can come twice, and equal keys crash the list.
     if (day != lastDay) { out += ChatItem.Day(dayLabel(day, today), "day-$day"); lastDay = day }
     if (m.localId == unreadFrom) out += ChatItem.Unread(unreadCount)
+    if (folds(m)) { locked += m; continue }
     val control = if (m.content == Content.CONTROL) ControlCodec.parseRaw(m.raw, m.mine) else null
     out += ChatItem.Msg(m, first = !sameRun(i - 1, i), last = !sameRun(i, i + 1), time = times[i].format(clock), control = control, waitsHere = m.queued && messages.getOrNull(i + 1)?.queued == true)
   }
+  closeLocked()
   // Counted from the newest, so loading older messages does not rename the headers on screen.
   val seen = HashMap<String, Int>()
   for (i in out.indices.reversed()) (out[i] as? ChatItem.Day)?.let { d ->

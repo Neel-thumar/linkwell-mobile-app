@@ -233,10 +233,10 @@ fun UnreadDivider(count: Int) = Box(Modifier.fillMaxWidth().padding(vertical = S
 
 /** Something that happened: a call line, a new group name, someone joined, "Private: only people in this chat can read it." */
 @Composable
-fun ChatNote(text: String, modifier: Modifier = Modifier, icon: Painter? = null, onClick: (() -> Unit)? = null) = Box(modifier.fillMaxWidth().padding(vertical = 6.dp, horizontal = Space.xl), contentAlignment = Alignment.Center) {
+fun ChatNote(text: String, modifier: Modifier = Modifier, icon: Painter? = null, onClick: (() -> Unit)? = null, clickLabel: String? = null) = Box(modifier.fillMaxWidth().padding(vertical = 6.dp, horizontal = Space.xl), contentAlignment = Alignment.Center) {
   val c = LinkWellTheme.colors
   Row(
-    Modifier.clip(Corners.inset).background(c.chatBackground).then(if (onClick != null) Modifier.clickable(onClick = onClick).heightIn(min = Space.target) else Modifier)
+    Modifier.clip(Corners.inset).background(c.chatBackground).then(if (onClick != null) Modifier.clickable(onClickLabel = clickLabel, onClick = onClick).heightIn(min = Space.target) else Modifier)
       .padding(horizontal = Space.m, vertical = 6.dp),
     horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
   ) {

@@ -13,6 +13,7 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import com.linkwell.app.AppContainer
 import com.linkwell.core.calls.CallState
+import com.linkwell.core.chat.Chat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -23,6 +24,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/**
+ * What an incoming call is called here: my own name for its chat, else the chat's title, as on its page and in
+ * outgoing calls. Null (use the caller's name) when the chat is unknown or does not know its other person yet.
+ */
+internal fun callerName(chat: Chat?, customName: String?, me: String): String? =
+  customName?.ifBlank { null } ?: chat?.title?.takeIf { it.isNotBlank() && !(chat.direct && it == me) }
 
 /**
  * Connects the signed-in session's [com.linkwell.core.calls.CallEngine] to the phone: feeds it
@@ -65,12 +73,15 @@ class CallController(private val context: Context, private val container: AppCon
         session = s
         if (s == null) { settle(CallState.Idle); return@collectLatest }
         coroutineScope {
-          launch { s.engine.incomingCall.collect { s.calls.onIncoming(it) } }
+          launch { s.engine.incomingCall.collect { s.calls.onIncoming(it, it?.let { call -> chatName(s, call.channelId) }) } }
           launch { s.calls.state.collect { settle(it) } }
         }
       }
     }
   }
+
+  private suspend fun chatName(s: com.linkwell.app.Session, chatId: String): String? =
+    runCatching { callerName(container.store.chat(chatId), container.db.chats().prefs(chatId)?.customName, s.identity.username) }.getOrNull()
 
   fun setSpeaker(on: Boolean) {
     _speaker.value = on

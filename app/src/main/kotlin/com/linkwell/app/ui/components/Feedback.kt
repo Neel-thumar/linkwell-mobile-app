@@ -57,6 +57,7 @@ import com.linkwell.app.ui.theme.Motion
 import com.linkwell.app.ui.theme.Sizes
 import com.linkwell.app.ui.theme.Space
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Nothing here yet: art, a title, one or two sentences and what to do next ([actions] in a [ButtonStack]). */
 @Composable
@@ -238,9 +239,14 @@ fun LwSnackbarHost(state: SnackbarHostState, modifier: Modifier = Modifier) {
   }
 }
 
-/** Shows [message] with Undo. True when the person tapped it. Do the real deletion only after this returns false. */
-suspend fun SnackbarHostState.offerUndo(message: String): Boolean {
+/**
+ * Shows [message] with Undo. True when the person tapped it. Do the real deletion only after this returns false.
+ * [forMs]: exactly this long, counted from now even if another message is in the way, so that the bar never
+ * offers an Undo that is over. Null: the usual time.
+ */
+suspend fun SnackbarHostState.offerUndo(message: String, forMs: Long? = null): Boolean {
   currentSnackbarData?.dismiss()
+  if (forMs != null) return withTimeoutOrNull(forMs) { showSnackbar(message, actionLabel = "Undo", duration = SnackbarDuration.Indefinite) } == SnackbarResult.ActionPerformed
   return showSnackbar(message, actionLabel = "Undo", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed
 }
 

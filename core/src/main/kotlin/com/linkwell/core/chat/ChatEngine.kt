@@ -535,7 +535,8 @@ class ChatEngine(
     if (!canTry()) return queue(m)
     if (!m.queued && chat.id !in _queuedChats.value) return null
     if (m.queued) _queuedChats.update { it + chat.id }
-    val empty = flushChat(chat)
+    // Signed out by the hub: wait with the others.
+    val empty = try { flushChat(chat) } catch (e: HubException.Unauthorized) { return queue(m) }
     val now = store.messageByLocalId(m.localId) ?: return m
     if (now.state != SendState.SENDING || now.hidden) return now
     return if (empty) null else if (now.queued) now else queue(m)
@@ -575,8 +576,12 @@ class ChatEngine(
     Unit
   }
 
-  /** One try. Queues what surely never reached the hub; anything else is marked FAILED and thrown. */
-  private suspend fun attempt(chat: Chat, m: ChatMessage): ChatMessage {
+  /**
+   * One try. Queues what the hub surely did not take: it never arrived, or was refused because the sign-in had
+   * ended (it goes out after signing in again). Anything else is marked FAILED and thrown. [fromQueue]: the
+   * end of the sign-in is thrown as well, so that the queue stops and the app asks for the password.
+   */
+  private suspend fun attempt(chat: Chat, m: ChatMessage, fromQueue: Boolean = false): ChatMessage {
     // From here a kill leaves a plain SENDING row, which counts as unclear at the next start.
     val row = updateMessage(m.localId) { it.copy(state = SendState.SENDING, queued = false) } ?: return m
     return try {
@@ -584,6 +589,9 @@ class ChatEngine(
     } catch (e: Exception) {
       if (e is HubException.RateLimited) heldUntil = System.currentTimeMillis() + e.retryAfterSeconds * 1000
       val neverLeft = e is RemovedMeanwhile || e is NotTried || e is HubException.RateLimited || (e is HubException.Network && !e.requestSent) || atTheDoor(e)
+      if (e is HubException.Unauthorized && row.content != Content.CONTROL) {
+        return withContext(NonCancellable) { queue(row) }.also { if (fromQueue) throw e }
+      }
       if (neverLeft && row.content != Content.CONTROL) queue(row) else { withContext(NonCancellable) { markFailed(row) }; throw e.takeIf { it !is NotTried } ?: e.cause!! }
     } finally {
       unclear -= row.localId
@@ -728,12 +736,12 @@ class ChatEngine(
       if (!canTry() || !attempting.add(next.localId)) return false
       try {
         // The app may leave the screen right now: the request already running still finishes and is noted.
-        val sent = fetchScope.async { try { runCatching { attempt(chat, next) } } finally { attempting -= next.localId } }.await().getOrThrow()
+        val sent = fetchScope.async { try { runCatching { attempt(chat, next, fromQueue = true) } } finally { attempting -= next.localId } }.await().getOrThrow()
         if (sent.queued) return false
       } catch (e: CancellationException) {
         throw e
       } catch (e: HubException.Unauthorized) {
-        queue(next); throw e // refused at the door: surely not stored
+        throw e // it waits again, see [attempt]
       } catch (e: HubException.Network) {
         return false
       } catch (e: HubException.Server) {
@@ -858,15 +866,18 @@ class ChatEngine(
    * Hides a message at once and erases text and file after [windowMs], unless [undoDelete] comes first.
    * The pending delete is stored, so a kill in between finishes it at the next start ([recover]).
    */
-  suspend fun deleteWithUndo(localId: String, windowMs: Long = 6_000) {
-    deleteLock.withLock {
-      store.batch {
-        val m = store.messageByLocalId(localId) ?: return@batch
-        store.savePendingOp(PendingOp.localDelete(m))
-        store.upsertMessage(m.copy(hidden = true))
+  suspend fun deleteWithUndo(localId: String, windowMs: Long = UNDO_MS) {
+    // Leaving the chat at this very moment must not leave a hidden message that nothing erases.
+    withContext(NonCancellable) {
+      deleteLock.withLock {
+        store.batch {
+          val m = store.messageByLocalId(localId) ?: return@batch
+          store.savePendingOp(PendingOp.localDelete(m))
+          store.upsertMessage(m.copy(hidden = true))
+        }
+        deleteJobs.remove(localId)?.cancel()
+        deleteJobs[localId] = fetchScope.launch { delay(windowMs); finishDelete(localId) }
       }
-      deleteJobs.remove(localId)?.cancel()
-      deleteJobs[localId] = fetchScope.launch { delay(windowMs); finishDelete(localId) }
     }
   }
 
@@ -1245,6 +1256,8 @@ class ChatEngine(
     private const val SETTLE_MS = 10_000L
     private val ISO = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'").withZone(ZoneOffset.UTC)
     /** True when sending failed because the device token is dead (user must sign in again). */
+    /** How long "Undo" is offered after a delete on this phone only. */
+    const val UNDO_MS = 8_000L
     fun isSignedOut(e: Throwable) = e is HubException.Unauthorized
   }
 }

@@ -286,4 +286,21 @@ class CallEngineTest {
     e.onIncoming(incoming); runCurrent(); e.decline(); e.onIncoming(null); advanceTimeBy(60_000)
     assertEquals(listOf(CallLine(false, false, CallResult.DECLINED)), lines)
   }
+
+  @Test fun `an incoming call keeps this phone's name for the chat from ringing to the end`() = runTest {
+    val api = FakeCallApi(); val link = FakeLink(); val e = engine(api, link)
+    e.onIncoming(incoming, "Mum")
+    assertEquals("Mum", (e.state.value as CallState.Incoming).peerName)
+    e.accept(); assertEquals("Mum", (e.state.value as CallState.Connecting).peerName)
+    runCurrent(); link.events.onConnected(); runCurrent()
+    assertEquals("Mum", (e.state.value as CallState.Connected).peerName)
+    link.events.onRemoteHangup(); runCurrent()
+    assertEquals("Mum", (e.state.value as CallState.Ended).peerName)
+  }
+
+  @Test fun `an incoming call from an unknown chat keeps the caller's name`() = runTest {
+    val e = engine(FakeCallApi(), FakeLink())
+    e.onIncoming(incoming, null)
+    assertEquals("Bob", (e.state.value as CallState.Incoming).peerName)
+  }
 }

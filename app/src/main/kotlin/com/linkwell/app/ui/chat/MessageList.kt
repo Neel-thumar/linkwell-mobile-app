@@ -1,5 +1,6 @@
 package com.linkwell.app.ui.chat
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,11 +27,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.linkwell.app.ui.components.ButtonKind
 import com.linkwell.app.ui.components.ChatNote
 import com.linkwell.app.ui.components.DayDivider
@@ -39,6 +44,7 @@ import com.linkwell.app.ui.components.LwButton
 import com.linkwell.app.ui.components.LwIcons
 import com.linkwell.app.ui.components.Spinner
 import com.linkwell.app.ui.components.UnreadDivider
+import com.linkwell.app.ui.theme.LinkWellTheme
 import com.linkwell.app.ui.theme.Motion
 import com.linkwell.app.ui.theme.Space
 import com.linkwell.core.chat.Content
@@ -63,6 +69,8 @@ data class ListLook(
   val dangerous: Set<String> = emptySet(),
   /** The other person's name, to tell once when the first message will be seen. Null in groups and with computers. */
   val otherName: String? = null,
+  /** Not after I left or was removed: then a line of locked messages does nothing. */
+  val canUnlock: Boolean = true,
 )
 
 /** Shown instead of messages in an empty chat. */
@@ -87,6 +95,7 @@ internal fun MessageList(
         when (item) {
           is ChatItem.Day -> Box(place) { DayDivider(item.label) }
           is ChatItem.Unread -> Box(place) { UnreadDivider(item.count) }
+          is ChatItem.Locked -> LockedLine(item.words, flash = look.flash in item.ids, place, onClick = if (look.canUnlock) ({ events.tap(item.newest) }) else null)
           is ChatItem.Msg -> Message(item, rows, look, events, peers, place)
         }
       }
@@ -97,6 +106,7 @@ internal fun MessageList(
             Older.Idle -> Unit
             Older.Loading -> LateSpinner()
             Older.Failed -> ChatNote("Couldn't get older messages. Tap to try again.", icon = LwIcons.Refresh, onClick = onRetryOlder)
+            Older.Paused -> ChatNote("Show older messages", onClick = onRetryOlder)
           }
         }
       }
@@ -107,7 +117,20 @@ internal fun MessageList(
 private fun kindOf(item: ChatItem): Any = when (item) {
   is ChatItem.Day -> "day"
   is ChatItem.Unread -> "unread"
+  is ChatItem.Locked -> "locked"
   is ChatItem.Msg -> item.m.content
+}
+
+/** Messages this phone cannot open yet. A tap leads to the ways to unlock; [flash] after a jump to one of them. */
+@Composable
+private fun LockedLine(words: String, flash: Boolean, modifier: Modifier, onClick: (() -> Unit)?) {
+  val lit by animateFloatAsState(if (flash) 1f else 0f, Motion.spec(400), label = "flash")
+  val accent = LinkWellTheme.colors.accent
+  ChatNote(words, modifier.drawBehind {
+    // From edge to edge of the screen, as for a bubble.
+    val side = Space.m.toPx()
+    if (lit > 0f) drawRect(accent, Offset(-side, 0f), Size(size.width + 2 * side, size.height), alpha = 0.22f * lit)
+  }, LwIcons.LockOutline, onClick, clickLabel = "Unlock")
 }
 
 @Composable
@@ -159,6 +182,7 @@ internal fun Conversation(
   model: ConversationModel, rows: Rows, look: ListLook, events: MessageEvents, state: LazyListState, peers: Peers, empty: EmptyChat?, modifier: Modifier = Modifier,
 ) {
   val now by rememberUpdatedState(rows)
+  val chat by model.chat.collectAsStateWithLifecycle()
   val reduced = Motion.reduced
 
   suspend fun place(jump: Jump, index: Int) {
@@ -230,17 +254,22 @@ internal fun Conversation(
   }
 
   // Older messages, from this phone or the server, a little before they are needed.
-  LaunchedEffect(state, model.placed, model.older == Older.Failed) {
-    if (!model.placed || model.older == Older.Failed) return@LaunchedEffect
+  LaunchedEffect(state, model.placed, model.older == Older.Failed || model.older == Older.Paused) {
+    if (!model.placed || model.older == Older.Failed || model.older == Older.Paused) return@LaunchedEffect
     fun near(): Boolean {
       val info = state.layoutInfo
       return now.page.hasOlder && info.totalItemsCount > 0 && (info.visibleItemsInfo.lastOrNull()?.index ?: 0) >= info.totalItemsCount - 12
     }
+    // Locked messages of a day are one row: without a limit a long locked chat would be fetched whole to fill the screen.
+    var fruitless = 0
     snapshotFlow { near() to now.items.size }.distinctUntilChanged().filter { it.first }.collect {
       while (near()) {
+        val before = now.items.size
         if (!model.loadOlder()) break
         withFrameNanos {} // the list has to know the new rows before it is asked again
         withFrameNanos {}
+        fruitless = fruitlessLoads(fruitless, now.items.size - before)
+        if (fruitless >= MAX_FRUITLESS && now.page.hasOlder) { model.pauseOlder(); break }
       }
     }
   }
@@ -249,7 +278,7 @@ internal fun Conversation(
   val away by remember(state) { derivedStateOf { state.firstVisibleItemIndex > 2 } }
   val scope = rememberCoroutineScope()
   Box(modifier.fillMaxSize()) {
-    MessageList(rows, look, events, state, Modifier.graphicsLayer { alpha = if (model.placed) 1f else 0f }, peers, empty, model::retryOlder)
+    MessageList(rows, look.copy(canUnlock = chat?.gone != true), events, state, Modifier.graphicsLayer { alpha = if (model.placed) 1f else 0f }, peers, empty, model::retryOlder)
     JumpToLatest(away && model.placed, below, {
       // A place still waited for must not pull the list back up.
       model.jump = null
@@ -262,6 +291,10 @@ private suspend fun toNewest(state: LazyListState, reduced: Boolean) = goToNewes
   place = { state.firstVisibleItemIndex }, atEnd = { !state.canScrollBackward }, reduced,
   jump = { state.scrollToItem(it) }, glide = { state.animateScrollToItem(0) }, frame = { withFrameNanos {} },
 )
+
+/** Pages in a row that brought (almost) nothing to see. A day header or two do not count as something. */
+internal fun fruitlessLoads(before: Int, newRows: Int): Int = if (newRows > 3) 0 else before + 1
+internal const val MAX_FRUITLESS = 5
 
 /** So far the list glides; from further away it first jumps to here. */
 internal const val GLIDE_ROWS = 12

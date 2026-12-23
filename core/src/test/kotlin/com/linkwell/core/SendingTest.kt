@@ -311,6 +311,66 @@ class SendingTest {
     assertTrue(a.store.messages.values.none { it.body?.contains("secret") == true })
   }
 
+  @Test fun `undo works for eight seconds, also when another delete follows`() = runTest {
+    val a = phone(); val one = a.engine.send("c1", "one"); val two = a.engine.send("c1", "two")
+    a.engine.deleteWithUndo(one.localId); advanceTimeBy(3_000); a.engine.deleteWithUndo(two.localId)
+    advanceTimeBy(4_900); assertTrue("7.9 s", a.engine.undoDelete(one.localId))
+    advanceTimeBy(3_200); assertFalse("8.1 s", a.engine.undoDelete(two.localId))
+    assertEquals(listOf("one"), a.store.visible("c1").map { it.body })
+  }
+
+  // ---- signed out by the hub ----
+
+  private val signedOut get() = HubException.Unauthorized("Authentication required.")
+
+  @Test fun `what was refused because the sign-in had ended goes out after signing in again, once and in order`() = runTest {
+    val a = phone()
+    hub.publishErrors += signedOut
+    val one = a.engine.send("c1", "one")
+    assertTrue(one.queued); assertEquals(SendState.SENDING, one.state)
+    // Still signed out: later messages wait behind the first.
+    hub.readErrors += signedOut
+    assertTrue(a.engine.send("c1", "two").queued)
+    hub.readErrors += signedOut
+    try { a.engine.flushQueued(); fail("sync must hear that the sign-in ended") } catch (e: HubException.Unauthorized) { }
+    assertEquals(setOf("c1"), a.engine.queuedChats.value); assertEquals(0, hub.published)
+    // Signed in again.
+    a.engine.flushQueued(); a.engine.flushQueued()
+    assertEquals(2, hub.published); assertEquals(listOf("one", "two"), bodies(this)); assertEquals(SendState.SENT, a.row(one).state)
+  }
+
+  @Test fun `it also waits over the end of the app`() = runTest {
+    val a = phone(); hub.publishErrors += signedOut; a.engine.send("c1", "one")
+    val later = phone(store = a.store)
+    later.engine.recover(); later.engine.flushQueued()
+    assertEquals(listOf("one"), bodies(this)); assertEquals(1, hub.published)
+  }
+
+  @Test fun `a file refused because the sign-in had ended waits too`() = runTest {
+    val a = phone(); hub.publishErrors += signedOut
+    val sent = a.engine.sendFile("c1", ByteArray(10) { 1 }, FileMeta("image/jpeg", "a.jpg"), null, null)
+    assertTrue(sent.queued)
+    a.engine.flushQueued()
+    assertEquals(SendState.SENT, a.row(sent).state); assertEquals(1, hub.published)
+  }
+
+  @Test fun `other refusals, unclear messages and commands stay for the user`() = runTest {
+    val a = phone()
+    val errors = listOf(HubException.Forbidden("no access"), HubException.BadRequest("too long"), HubException.NotFound("gone"), unclear)
+    for ((i, e) in errors.withIndex()) { hub.publishErrors += e; assertTrue(runCatching { a.engine.send("c1", "m$i") }.isFailure) }
+    hub.publishErrors += signedOut
+    try { a.engine.sendControl("c1", "cmd", command()); fail("must throw") } catch (e: HubException.Unauthorized) { }
+    a.engine.recover(); a.engine.flushQueued()
+    assertEquals(5, a.store.visible("c1").count { it.state == SendState.FAILED }); assertEquals(0, hub.published)
+  }
+
+  @Test fun `an unclear message that is tried again while signed out stays for the user`() = runTest {
+    val a = phone(); hub.publishErrors += unclear; runCatching { a.engine.send("c1", "maybe") }
+    hub.readErrors += signedOut
+    try { a.engine.retry(a.store.visible("c1").single().localId); fail("must throw") } catch (e: HubException.Unauthorized) { }
+    assertEquals(SendState.FAILED, a.store.visible("c1").single().state)
+  }
+
   // ---- receiving ----
 
   @Test fun `new messages move the sync and read position to the newest`() = runTest {

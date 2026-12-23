@@ -43,6 +43,7 @@ All `suspend` functions are safe to call from the main thread. Failures are thro
 
 ## 4. Sending while offline
 - `engine.send`, `engine.sendFile` and `engine.retry` return a message with `queued = true` (`state` is `SENDING`) when the request surely never left: no internet, or no connection could be made. They do not throw then. Show the clock and "Will send when connected".
+- A message refused because the sign-in had ended (401) is `queued` too and goes out after `signInAgain`; nothing is thrown for it. Other refusals (no access, too long) are FAILED and thrown.
 - Queued messages go out in order, per chat, when the connection is back; later messages wait behind them. They survive an app restart.
 - When the connection breaks during a send, the engine looks into the chat once and sends again only if the message is missing. Allow a few seconds before `SENT`.
 - Anything unclear after that (timeout, 5xx) becomes `FAILED` and throws, as before. The hub has no idempotency key for chat messages. `retry` first fetches the chat: if the message did arrive, it becomes `SENT` and is not sent again. Ordinary sync also corrects such a message.
@@ -83,9 +84,9 @@ All `suspend` functions are safe to call from the main thread. Failures are thro
 `engine.waitingForOther(chat)`: a "Waiting for your friend" row. For rows of the list: `row.direct && row.hubTitle == identity.username`.
 
 ## 7. Delete only for me, with undo
-`suspend fun ChatEngine.deleteWithUndo(localId: String, windowMs: Long = 6_000)`: gone from every list at once.
+`suspend fun ChatEngine.deleteWithUndo(localId: String, windowMs: Long = ChatEngine.UNDO_MS)`: gone from every list at once.
 `suspend fun ChatEngine.undoDelete(localId: String): Boolean`: false when too late.
-- The engine erases text and file itself after the window; the UI only shows the 5 s snackbar. A kill inside the window finishes the delete at the next start. An empty hidden row with the hub id stays so the message can never come back.
+- The engine erases text and file itself after the window; `UNDO_MS` is 8 s. The UI shows the bar for `UNDO_MS` (longer when Android's accessibility settings ask for it) with `offerUndo(message, forMs)` and passes that time plus 0.5 s. A kill inside the window finishes the delete at the next start. An empty hidden row with the hub id stays so the message can never come back.
 - `engine.deleteForMe(message)` deletes at once, without undo.
 - A deleted "not sent" message that did arrive after all stays deleted here.
 - `container.clearHistory(chatId)` and `container.deleteChatLocally(chatId)` do not wait for a running request. The second also deletes the chat's own wallpaper pictures, unless another chat or the default uses the file.

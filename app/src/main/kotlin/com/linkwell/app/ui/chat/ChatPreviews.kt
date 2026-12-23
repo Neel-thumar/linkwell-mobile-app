@@ -71,6 +71,12 @@ private val others = listOf(
   mine("g7", "09:30", "I bring the drinks 🥤"),
 )
 
+/** Locked ones across people, around the unread line, and one alone. */
+private val someLocked = listOf(theirs("k0", "08:50", "Here is the plan for Saturday", name = "Ravi")) +
+  (1..8).map { theirs("k$it", "09:0$it", null, Content.LOCKED, name = if (it % 2 == 0) "Ravi" else "Zoya") } +
+  listOf(theirs("k9", "09:20", "Can you all read this?", name = "Zoya"), mine("k10", "09:21", "Now I can"), theirs("k11", "09:30", null, Content.LOCKED, name = "Zoya"), theirs("k12", "09:31", "Good", name = "Zoya")) +
+  (13..15).map { theirs("k$it", "09:4${it - 10}", null, Content.LOCKED, name = "Ravi") } + (16..17).map { theirs("k$it", "09:5${it - 10}", null, Content.LOCKED, name = "Zoya") }
+
 private val priya = ChatHead("Priya Shah", "Online", online = true)
 
 @Composable
@@ -106,6 +112,11 @@ private val answer = ReplyTo("6", "6", "Priya Shah", "Sorry, was driving. 7 is f
 @Preview(widthDp = 360, heightDp = 1500, fontScale = 2f) @Composable fun MediaBig() = LinkWellTheme(false, true) { Media() }
 @Preview(widthDp = 360, heightDp = 760) @Composable fun GroupLight() = LinkWellTheme(false, true) { Group() }
 @Preview(widthDp = 360, heightDp = 760, fontScale = 2f) @Composable fun GroupBig() = LinkWellTheme(true, true) { Group() }
+
+@Composable private fun LockedOnes() = Screen(someLocked, ChatHead("Goa trip", "2 online · Ravi, Zoya, You", kind = AvatarKind.Group), ListLook(group = true, canReply = true, flash = "k11"), unread = UnreadStart("k16", 2))
+@Preview(widthDp = 360, heightDp = 760) @Composable fun LockedLight() = LinkWellTheme(false, true) { LockedOnes() }
+@Preview(widthDp = 360, heightDp = 760) @Composable fun LockedDark() = LinkWellTheme(true, true) { LockedOnes() }
+@Preview(widthDp = 360, heightDp = 1100, fontScale = 2f) @Composable fun LockedBig() = LinkWellTheme(false, true) { LockedOnes() }
 
 @Preview(widthDp = 720, heightDp = 640) @Composable
 fun EmptyAndLocked() = Row {

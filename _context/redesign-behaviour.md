@@ -129,7 +129,7 @@ After any of these call `engine.unlock` and re-check `hasKey`. If some messages 
 
 **4.12 AI agent.** AI chats → **Start an AI chat** → optional topic → "1. Copy this invitation. 2. Paste it into your AI app. 3. Come back here." → **Copy invitation** (Share second) → "Waiting for your AI agent to join" → chat. Always visible: "Not private: LinkWell can read AI chats" and "Ends tomorrow at 14:05" with **Keep longer**. End and Remove both live in ⋮. Joining is one row: "Join with a code or link".
 
-**4.13 Leave and delete.** Member: "Leave chat". Owner: "End this chat" (or group) in Chat info, with Archive offered instead; never show Leave to an owner. Message: one **Delete** → "Delete for everyone" / "Delete only for me" / Cancel. "Only for me" also offers Undo for 5 s; delay removing its file until then **[core]**.
+**4.13 Leave and delete.** Member: "Leave chat". Owner: "End this chat" (or group) in Chat info, with Archive offered instead; never show Leave to an owner. Message: one **Delete** → "Delete for everyone" / "Delete only for me" / Cancel. "Only for me" also offers Undo for 8 s; delay removing its file until then **[core]**.
 
 ## 5. Words
 
@@ -162,7 +162,8 @@ Copy rules: one idea per sentence, about 12 words; say what happened, then what 
 | QR, group | **Scan to join {group}** / "Anyone who scans this can join, for 7 days. Show it only to people you trust." |
 | QR, own phone | **Scan with your new phone** / "This code opens your chats. Show it to nobody else." |
 | Waiting row, locked row | "Waiting. Tap to show the code" / "Locked. Tap to open" (one line at 360 dp) |
-| Locked message | "Locked message" |
+| Locked messages | "1 locked message" / "8 locked messages", a tap unlocks; "Locked message" in quotes and on home |
+| Many pages of only locked messages | "Show older messages" |
 | Top bar of a chat of two | "Online" / "Seen 17:59" / "Seen yesterday" / "Seen 12 Dec"; Chat info has the long form |
 | First message sent, once | "Priya will see this when they open LinkWell." |
 | Notice after first chat, closable | "Open LinkWell to get messages. It can't alert you yet." |
@@ -252,7 +253,7 @@ State 2026-12-23. `[x]` met by the code (read, and unit-tested or rendered where
 - [x] ⋮ is a dropdown at its button with at most 6 items; owners never see Leave. **Met.**
 - [~] A locked chat has an Unlock button; after a valid scan old messages open without leaving the chat. **Needs a device: all three ways are wired; needs real codes.**
 - [x] Picked photos never send without a Send tap. **Met.**
-- [x] Message delete always asks for scope; "only for me" can be undone. **Met; Undo shows about 4 s instead of 5 s (see decisions in redesign screens).**
+- [x] Message delete always asks for scope; "only for me" can be undone. **Met; Undo shows for 8 s (see decisions in redesign screens).**
 - [x] Opens at the first unread message with a divider. **Met, seen on the phone with 14, 16 and 353 waiting.**
 - [~] Offline text says "Not sent yet. Keep LinkWell open to send it."; no message shows the clock after an app restart. **Needs a device: kill the app while sending. A queued message keeps its clock on purpose, because it is still sent.**
 - [~] Back with a recording asks first; holding the mic records and letting go stops, a tap records until send. **Needs a device: gesture and timing.**

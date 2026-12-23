@@ -72,12 +72,17 @@ import kotlinx.serialization.json.JsonObject
 /** The conversation as the list draws it, newest first. Made off the main thread. */
 @Immutable
 class Rows(val items: List<ChatItem>, val page: ChatPage, val answered: Set<String>) {
-  /** Place of each row by key. */
-  val index: Map<String, Int> = HashMap<String, Int>(items.size * 2).also { m -> items.forEachIndexed { i, it -> m[it.key] = i } }
-  val newest: ChatItem.Msg? = items.firstOrNull() as? ChatItem.Msg
+  /** Place of each row by key; of every message in a line of locked ones too, so jumps and the reading place find it. */
+  val index: Map<String, Int> = HashMap<String, Int>(items.size * 2).also { m ->
+    items.forEachIndexed { i, it -> m[it.key] = i; if (it is ChatItem.Locked) it.ids.forEach { id -> m[id] = i } }
+  }
   /** For each place, how many messages of others are newer. */
   private val theirsBefore = IntArray(items.size + 1).also { n ->
-    items.forEachIndexed { i, it -> n[i + 1] = n[i] + if (it is ChatItem.Msg && !it.m.mine && it.m.content != Content.SYSTEM) 1 else 0 }
+    items.forEachIndexed { i, it -> n[i + 1] = n[i] + when (it) {
+      is ChatItem.Msg -> if (!it.m.mine && it.m.content != Content.SYSTEM) 1 else 0
+      is ChatItem.Locked -> it.theirs
+      else -> 0
+    } }
   }
   fun theirsNewerThan(place: Int): Int = theirsBefore[place.coerceIn(0, items.size)]
 }
@@ -106,7 +111,7 @@ internal fun reactionsOf(all: List<ReactionEntity>, me: String, pending: Map<Str
 @Immutable
 data class Jump(val key: String, val top: Boolean = false, val flash: Boolean = true)
 
-enum class Older { Idle, Loading, Failed }
+enum class Older { Idle, Loading, Failed, /** Several pages brought no new row (all locked): the next ones only on a tap. */ Paused }
 enum class Recording { Off, Running, /** Stopped by letting go of the mic, leaving the chat or a call; can still be sent. */ Held }
 
 /**
@@ -277,9 +282,10 @@ internal class ConversationModel(app: LinkWellApp, val session: Session, val cha
     }
   }
   fun retryOlder() { older = Older.Idle }
+  fun pauseOlder() { older = Older.Paused }
 
   /** After a long way back the window is big, and every change reads all of it: start again small. Only at the bottom, so nothing moves. */
-  fun shrink() { if ((rows.value?.items?.size ?: 0) > BIG) window.value = newWindow() }
+  fun shrink() { if ((rows.value?.page?.messages?.size ?: 0) > BIG) window.value = newWindow() }
 
   // ---- search in this chat ----
 
@@ -401,7 +407,8 @@ internal class ConversationModel(app: LinkWellApp, val session: Session, val cha
     }
   }
 
-  suspend fun deleteForMe(m: ChatMessage) { forget(m); session.engine.deleteWithUndo(m.localId) }
+  /** [undoMs]: how long Undo is shown. The message is erased just after, so a tap at the last moment still counts. */
+  suspend fun deleteForMe(m: ChatMessage, undoMs: Long) { forget(m); session.engine.deleteWithUndo(m.localId, undoMs + 500) }
   suspend fun undoDelete(m: ChatMessage) { if (!session.engine.undoDelete(m.localId)) say("It was already deleted.") }
 
   /** A deleted message is no longer answered or edited. */

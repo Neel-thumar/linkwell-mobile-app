@@ -25,7 +25,7 @@ sealed interface CallState {
   /** I called; the other phone is ringing. */
   data class Outgoing(val chatId: String, val peerName: String, val video: Boolean = false) : CallState
   /** A call is ringing here; answer with [CallEngine.accept] or [CallEngine.decline]. */
-  data class Incoming(val call: IncomingCallDto) : CallState
+  data class Incoming(val call: IncomingCallDto, val peerName: String = call.from.name) : CallState
   /** Answered; the phones are finding each other. */
   data class Connecting(val chatId: String, val peerName: String, val video: Boolean = false) : CallState
   data class Connected(val chatId: String, val peerName: String, val sinceMs: Long, val video: Boolean = false) : CallState
@@ -197,9 +197,12 @@ class CallEngine(
 
   // ---- incoming ----
 
-  /** Feed with the changes answer's `incomingCall` (null when none is ringing). */
+  /**
+   * Feed with the changes answer's `incomingCall` (null when none is ringing). [name]: what this phone calls the
+   * chat; without one the caller's own name is shown.
+   */
   @Synchronized
-  fun onIncoming(call: IncomingCallDto?) {
+  fun onIncoming(call: IncomingCallDto?, name: String? = null) {
     val s = _state.value
     if (call == null) {
       // The ring stopped (caller hung up, answered elsewhere, timed out).
@@ -210,7 +213,7 @@ class CallEngine(
     if (call.id in handled) return
     if (s !is CallState.Idle && s !is CallState.Ended) return
     remember(call.id)
-    _state.value = CallState.Incoming(call)
+    _state.value = CallState.Incoming(call, name ?: call.from.name)
     watchJob?.cancel()
     // The changes answer is not the only way to learn the ring stopped: ask the call itself now and then.
     watchJob = scope.launch {
@@ -234,7 +237,7 @@ class CallEngine(
   fun accept() {
     val s = _state.value as? CallState.Incoming ?: return
     watchJob?.cancel()
-    val a = Active(s.call.channelId, s.call.from.name, outgoing = false, video = s.call.video)
+    val a = Active(s.call.channelId, s.peerName, outgoing = false, video = s.call.video)
     a.callId = s.call.id
     active = a
     resetMedia()

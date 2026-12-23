@@ -47,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -100,6 +101,7 @@ import com.linkwell.core.calls.CallState
 import com.linkwell.core.chat.AttState
 import com.linkwell.core.chat.Attachment
 import com.linkwell.core.chat.Chat
+import com.linkwell.core.chat.ChatEngine
 import com.linkwell.core.chat.ChatMessage
 import com.linkwell.core.chat.Content
 import com.linkwell.core.chat.Peer
@@ -481,10 +483,12 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
       }
     }
   }
+  // Longer for people who asked Android for more time to act.
+  val undoMs = LocalAccessibilityManager.current?.calculateRecommendedTimeoutMillis(ChatEngine.UNDO_MS, containsControls = true)?.coerceIn(ChatEngine.UNDO_MS, 120_000) ?: ChatEngine.UNDO_MS
   deleting?.let { m ->
     DeleteMessageDialog(
       onDismiss = { deleting = null }, onForEveryone = if (messageCan(m, null, canWrite, protocol, false).deleteForEveryone) ({ model.deleteForEveryone(m) }) else null,
-      onForMe = { scope.launch { model.deleteForMe(m); if (snackbar.offerUndo("Deleted from this phone")) model.undoDelete(m) } },
+      onForMe = { scope.launch { model.deleteForMe(m, undoMs); if (snackbar.offerUndo("Deleted from this phone", undoMs)) model.undoDelete(m) } },
     )
   }
 

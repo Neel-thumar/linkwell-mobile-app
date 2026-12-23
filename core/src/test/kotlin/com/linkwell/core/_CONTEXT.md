@@ -25,7 +25,7 @@ Verified: 2026-12-23
 - Does: `FakeStore` (incl. `otherSenderName`, attachments), `FakeKeys`, `FakeMedia`, `FakeHub` (+ read events, peers, avatars, blobs with an in-memory object store `transfer`) (cursor rules like the real hub, global-cursor `changes`, `inject` for out-of-order messages, `reads` log).
 - Careful: pages are newest first like the hub's, also with `after`. Still unlike the hub: ids are in order (the hub's are random UUIDs), pages carry no `readers`, old messages are never trimmed, an unknown `replyTo` is accepted (the hub refuses it).
 ### [SendingTest.kt](./SendingTest.kt)
-- Does: offline queue and order, unclear → FAILED, no second copy on retry, recovery after a kill, commands sent again; receiving: position moves to the newest, 250 missed messages, edits and a delete in one page, a stuck position repairs itself.
+- Does: offline queue and order, unclear → FAILED, no second copy on retry, recovery after a kill, commands sent again; receiving: position moves to the newest, 250 missed messages, edits and a delete in one page, a stuck position repairs itself; signed out by the hub: refused messages wait, other refusals and commands do not.
 ### [ReviewBugsTest.kt](./ReviewBugsTest.kt)
 - Does: one test per bug proven in the 2026-12-23 review (double send, missed late commit, file left after delete, stale app token), now fixed; also hosting error pages and making a new key (refused, lost answer, kill).
 ### [EngineWorkTest.kt](./EngineWorkTest.kt)

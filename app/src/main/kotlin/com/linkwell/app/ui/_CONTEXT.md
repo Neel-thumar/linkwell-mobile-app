@@ -96,6 +96,8 @@ Verified: 2026-12-23
 - Careful: a Runner's `onDone` is skipped once the screen is left; what must happen in any case goes in `block`.
 
 ## Decisions
+- 2026-12-23 Locked messages in a row (one day, any sender, not across the "new messages" line) are one line, `ChatItem.Locked`, because a locked chat was a wall of equal bubbles. Its key is its newest message, so loading older pages and unlocking keep the place; `Rows.index` knows every message in it. A tap unlocks; the message actions (long press) are not offered on it.
+- 2026-12-23 After `MAX_FRUITLESS` pages that bring no rows, older ones load only on a tap (`Older.Paused`), because a long locked chat never fills the screen and would be fetched whole.
 - 2026-12-23 A sent draft is recognised at the next start (`wasSent`) instead of being cleared before sending, because a kill in between would lose the text. Price: a draft that repeats my last message word for word is not restored.
 - 2026-12-23 "Go to the newest message" jumps to `GLIDE_ROWS` rows from the end and glides the rest (`goToNewest`), because gliding over 350 rows took seconds.
 - 2026-12-23 A voice message that waits can be heard before sending (`hearRecording`, `VoicePlayer` id `HEARD`).
@@ -113,7 +115,6 @@ Verified: 2026-12-23
 - 2026-12-23 Day headers need unique keys: phones with different clocks can bring the same day twice, and equal LazyColumn keys crash.
 
 ## Open items
-- An incoming call shows the caller's device name instead of the name I gave the chat (tester, 2026-12-23, D12). [CallOverlay](./calls/CallOverlay.kt) shows the name inside the call state; the notification takes it from `CallController.peerName`.
 - A used sign-up link is refused only after step 2; checking it at step 1 needs to know what the server offers (unverified).
 - `JumpToLatest` covers the end of long incoming messages (tester, 2026-12-23).
 - The redesign has only been rendered as previews, never run on a device.

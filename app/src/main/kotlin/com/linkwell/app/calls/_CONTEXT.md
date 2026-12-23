@@ -11,6 +11,7 @@ Verified: 2026-12-23
 - Careful: remote ICE is queued until the remote description is set. `close()` waits 400 ms so the hang-up message leaves. Needs RECORD_AUDIO granted before it is created; without CAMERA permission a video call sends no picture (receives still). Camera start/stop run on their own thread (they block).
 ### [CallController.kt](./CallController.kt)
 - Does: pauses the camera when the app leaves the screen and resumes it on return (video calls); speaker on for video. Collects the session's `engine.incomingCall` into `session.calls`; reacts to `CallState`: ringtone + vibration (incoming), ringback tone (outgoing), `MODE_IN_COMMUNICATION` + audio focus + speaker switch, starts/stops [CallService](./CallService.kt). Created in `LinkWellApp`.
+- `callerName`: an incoming call carries this phone's name for its chat (own name, else title; the caller's device name only when the chat is unknown or still waiting), so the call screen and the notification agree with outgoing calls. Tested in [CallerNameTest](../../../../../../test/kotlin/com/linkwell/app/calls/CallerNameTest.kt).
 - Careful: reads the session off the main thread (its first read may wait) and keeps it in `session` for the lifecycle callbacks.
 ### [CallService.kt](./CallService.kt)
 - Does: foreground service (type microphone) with the "Call in progress" notification, only while a call is on.
