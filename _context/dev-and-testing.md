@@ -39,6 +39,8 @@ Verified: 2026-12-19
 - OPPO phones show an "install finished" screen over the app after `adb install`; press BACK first. `adb shell input text` breaks on `(`; use `%s` for spaces. Select all in a field: `adb shell input keycombination KEYCODE_CTRL_LEFT KEYCODE_A`.
 
 - Laptop memory (7 GB): run one Gradle build at a time and `./gradlew --stop` after it. With the daemons, the hub and a browser running, memory and swap filled up, the hub answered 500 and the app rightly said "Not sent". `--stop` also kills a build started elsewhere.
+- One Gradle daemon used from several worktrees grows until the laptop swaps and a build hangs (2026-12-24: 40 minutes without an end). End each build with `./gradlew --stop` inside the shared lock, and count a time limit only from when the lock is held.
+- The hub shows a phone as online for 45 s after its last sign of life, also after a clean goodbye.
 - App lock on LinkWell Dev without the owner: closing the prompt, rotation, sharing and calls can be tried; opening needs their finger. The switch is `app_lock` in `shared_prefs/app_prefs.xml` (`run-as`, app stopped).
 
 ## Related

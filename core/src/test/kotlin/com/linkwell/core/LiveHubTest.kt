@@ -8,10 +8,20 @@ import com.linkwell.core.crypto.Enc1Key
 import com.linkwell.core.hub.HubCapabilities
 import com.linkwell.core.hub.HubException
 import com.linkwell.core.hub.OkHttpHub
+import com.linkwell.core.links.QrLink
+import com.linkwell.core.live.LiveEnd
+import com.linkwell.core.live.LiveEnded
+import com.linkwell.core.live.LiveSync
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -122,7 +132,8 @@ class LiveHubTest {
         delay(1_500)
 
         mine.flows.disableDevice(lost.id.deviceId)
-        refused("sending") { lost.engine.send(chatId, "after") }
+        refused("sending") { lost.hub.publish(chatId, JsonPrimitive("after")) }
+        assertTrue("waits on that phone for a new sign-in", lost.engine.send(chatId, "after").queued)
         refused("reading") { lost.hub.messages(chatId, 10, null, null, true) }
         // Half done: the account session can still turn the device on again.
         assertEquals("active", lost.hub.enableDevice(lost.id.deviceId).status)
@@ -138,6 +149,8 @@ class LiveHubTest {
         refused("receiving") { lost.engine.catchUp() }
         refused("the device token") { lost.hub.session() }
         assertTrue(lost.store.messages.values.none { it.body == "secret after sign-out" })
+        mine.engine.sync(chatId)
+        assertTrue(mine.store.visible(chatId).any { it.body == "before" } && mine.store.visible(chatId).none { it.body == "after" })
         assertEquals("disabled", mine.flows.devices().single { it.id == lost.id.deviceId }.also { assertTrue(it.createdAt!!.startsWith("20")) }.status)
       } finally {
         lost.flows.signOut()
@@ -147,5 +160,81 @@ class LiveHubTest {
     }
   }
 
-  private companion object { const val CHAT = "LinkWell live check"; const val LOST = "LinkWell live check, lost phone" }
+  /** The live connection against the real hub: B listens over the socket, A acts over REST. Two people, for the call. */
+  @Test fun `live connection brings messages, ticks, typing and calls, and says goodbye`() = runBlocking {
+    assumeTrue(System.getenv("LINKWELL_LIVE_HUB") == "1")
+    val a = Phone(FakeKeys(), "a"); val b = Phone(FakeKeys(), "b", "TEST_USER_B")
+    a.signIn("LinkWell live check 5")
+    try {
+      b.signIn("LinkWell live check 6")
+      try {
+        assertTrue("hub without live events", b.caps.liveUpdates)
+        val chatId = a.hub.channels().firstOrNull { it.name == LIVE }?.id ?: a.flows.createChat(LIVE, direct = false)
+        a.keys.map[chatId] = Enc1Key.generate()
+        a.engine.refreshChats(); a.engine.sync(chatId)
+        b.flows.accept(QrLink.parse(a.flows.inviteQr(a.store.chats.getValue(chatId))) as QrLink.Join)
+        b.engine.refreshChats(); b.engine.sync(chatId)
+        suspend fun eventually(what: String, withinMs: Long = 5_000, ok: suspend () -> Boolean) =
+          assertTrue("$what did not arrive", withTimeoutOrNull(withinMs) { while (!ok()) delay(50); true } ?: false)
+        suspend fun CoroutineScope.connect(p: Phone, open: MutableStateFlow<String?>, checked: MutableStateFlow<Int>, asks: MutableStateFlow<Int> = MutableStateFlow(0)) =
+          async { runCatching { LiveSync(p.engine, p.hub.live(), open, { 300_000 }).run(asks) { checked.value++ } }.exceptionOrNull() }
+
+        val openB = MutableStateFlow<String?>(null); val openA = MutableStateFlow<String?>(null)
+        val upB = MutableStateFlow(0); val upA = MutableStateFlow(0)
+        val missed = "missed ${System.nanoTime()}"
+        a.engine.send(chatId, missed)
+        val liveB = connect(b, openB, upB); val liveA = connect(a, openA, upA)
+        withTimeout(15_000) { upA.first { it > 0 }; upB.first { it > 0 } }
+        eventually("a message from before") { b.store.visible(chatId).any { it.body == missed } }
+
+        val texts = List(5) { "live $it ${System.nanoTime()}" }
+        texts.forEach { a.engine.send(chatId, it) }
+        eventually("every message") { b.store.visible(chatId).map { it.body }.containsAll(texts) }
+        assertEquals("shown once, in order", texts, b.store.visible(chatId).sortedBy { it.cursor }.map { it.body }.filter { it in texts })
+        assertEquals("no doubles of my own", texts, a.store.visible(chatId).sortedBy { it.cursor }.map { it.body }.filter { it in texts })
+        a.engine.react(a.store.visible(chatId).last { it.body == texts.last() }, "\uD83D\uDC4D")
+        eventually("a reaction") { b.store.reactions.keys.any { (m, _) -> m == b.store.visible(chatId).last { it.body == texts.last() }.serverId } }
+
+        val newest = a.store.visible(chatId).last { it.body == texts.last() }.cursor!!
+        assertTrue(a.store.chats.getValue(chatId).othersReadCursor < newest)
+        openB.value = chatId; b.engine.markRead(chatId) // as AppContainer.enterChat does
+        eventually("the read tick") { a.store.chats.getValue(chatId).othersReadCursor >= newest }
+
+        a.engine.sendTyping(chatId, true)
+        eventually("typing") { a.id.deviceId in b.engine.typing.chats.value[chatId].orEmpty() }
+        a.engine.sendTyping(chatId, false)
+        eventually("the end of typing") { b.engine.typing.chats.value.isEmpty() }
+
+        val call = a.hub.startCall(chatId)
+        eventually("the ring") { b.engine.incomingCall.value?.id == call.id }
+        assertEquals(a.id.deviceId, b.engine.incomingCall.value!!.from.deviceId)
+        a.hub.endCall(call.id)
+        eventually("the end of the ring") { b.engine.incomingCall.value == null }
+
+        eventually("online") { a.engine.peers.value.byDevice(b.id.deviceId)?.online == true }
+        liveB.cancel(); liveB.join()
+        // The hub shows a phone as online for 45 s after its last sign of life. With the socket still open it would stay online.
+        eventually("offline after goodbye", 60_000) { a.engine.peers.value.byDevice(b.id.deviceId)?.online == false }
+
+        // Back again: what came meanwhile is there; then the device is switched off.
+        val away = "while away ${System.nanoTime()}"
+        a.engine.send(chatId, away)
+        upB.value = 0
+        val again = connect(b, openB, upB)
+        withTimeout(15_000) { upB.first { it > 0 } }
+        eventually("a message from the pause") { b.store.visible(chatId).any { it.body == away } }
+        b.flows.disableDevice(b.id.deviceId)
+        val end = withTimeout(10_000) { again.await() }
+        assertEquals(LiveEnd.SignedOut, (end as LiveEnded).why)
+        b.hub.enableDevice(b.id.deviceId)
+        liveA.cancel()
+      } finally {
+        runCatching { b.flows.signOut() }
+      }
+    } finally {
+      a.flows.signOut()
+    }
+  }
+
+  private companion object { const val CHAT = "LinkWell live check"; const val LOST = "LinkWell live check, lost phone"; const val LIVE = "LinkWell live check, socket" }
 }

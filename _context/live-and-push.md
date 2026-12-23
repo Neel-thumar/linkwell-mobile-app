@@ -1,15 +1,15 @@
 # Live connection and push
 > Context note. Follows the Context Notes Protocol: read `AGENTS.md` in the project root before editing this file or the code it describes.
 
-Summary: Plan (2026-12-24) for the hub features of 2026-12-23: one WebSocket while the app is on screen, Firebase push (FCM) while it is not. Hub side is local only until the hub project releases it; every part is feature-detected, so the app also runs on today's production.
+Summary: Plan (2026-12-24) for the hub features of 2026-12-23: one WebSocket while the app is on screen, Firebase push (FCM) while it is not. Every part is feature-detected, so the app also runs on today's production.
 Verified: 2026-12-24 (live part checked against the hub's code and the app's; for push see Status)
 
 ## What the user gets
 - Messages, ticks, online dots and typing at once while the app is open.
 - A "New message" notification and a real incoming-call screen while it is closed. Mute per chat.
 
-## Blocker found
-The hub pushes only `chat.message` (`packages/application/src/push.ts`, `messagePublished`). Every chat this app creates is a JSON channel (`json.message`), so normal LinkWell messages send NO push. Requested as R-13 in the bridge: an optional `notify: true` on publish (feature `push-notify`). The hub cannot read encrypted messages, so only the sender knows a text from a reaction. Call pushes are not affected.
+## Message pushes need `notify`
+The hub pushes `chat.message` by itself, but every chat this app creates is a JSON channel (`json.message`). Since 2026-12-24 (R-13, feature `push-notify`, live on production) the sender adds `notify: true` to publish for real messages. The hub cannot read encrypted messages, so only the sender knows a text from a reaction. Phones with 1.4.0 or older do not send it: their messages arrive without a notification.
 
 ## How it works: live (app on screen)
 1. `HubCapabilities.liveUpdates` = `liveWebSocket` + feature `live-events`. Else the long-poll stays, as in [sync](./sync.md).
@@ -48,8 +48,9 @@ The hub pushes only `chat.message` (`packages/application/src/push.ts`, `message
 - The owner's old rule "no background work until the hub has push" is met by this: nothing runs in the background, Google wakes the app.
 
 ## Status
-- 2026-12-24 plan written, flags added, R-13 requested. Part B in progress on branch `live-push`.
-- 2026-12-24 Part A (live) built and tested on the JVM only; not yet tried against a real hub or on a phone.
+- 2026-12-24 Hub: WebSocket, push, push-calls and push-notify are on in production.
+- 2026-12-24 Part A (live) merged into `live-push`. Checked against the real hub code on the laptop ([LiveHubTest](../core/src/test/kotlin/com/linkwell/core/LiveHubTest.kt), `live connection ...`): missed messages, five quick ones in order without doubles, reaction, read tick, typing, ring and its end, goodbye, coming back, device switched off (4401). Not tried: the app's own loop on a phone, network changes, hub restart.
+- Part B (push) in progress on `part-push`.
 
 ## Related
 - [sync](./sync.md), [core/live](../core/src/main/kotlin/com/linkwell/core/live/_CONTEXT.md), [app sync](../app/src/main/kotlin/com/linkwell/app/sync/_CONTEXT.md), [calls](./calls.md), [accounts and devices](./accounts-and-devices.md), [local chat features](./local-chat-features.md), hub spec: `/home/neel/commut/mobile-bridge/HUB-UPDATES.md` entry 2026-12-23 "WebSocket for everything while open"
