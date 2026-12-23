@@ -27,3 +27,4 @@ Verified: 2026-12-23
 
 ## Decisions
 - 2026-12-23 `signOut` stays the only call that deletes data; a session ended by the hub is repaired with `signInAgain`, because the phone holds the only copy of the history.
+- 2026-12-23 `signOut`, `finish`, `signInAgain` and the token upgrade share one lock (`renewing`), and the session is closed before the wipe, because a page on its way or a late save could otherwise land after it.

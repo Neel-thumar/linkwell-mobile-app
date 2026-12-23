@@ -8,6 +8,7 @@ Verified: 2026-12-23
 ## Files
 ### [SecureStore.kt](./SecureStore.kt)
 - Does: SharedPreferences "secure" whose values are AES-GCM encrypted with an Android Keystore key (`linkwell_secure_store`).
+- Careful: chat keys here are the only copy. A master key that seems missing is never created again under its name while values need it (new values use `linkwell_secure_store_2` and start with `2:`); `putAll(keepUnreadable)` moves a value it cannot read to `kept:<name>:…`, and `SecureChatKeys` reads those again later. Tested in [SecureStoreTest](../../../../../../test/kotlin/com/linkwell/app/data/SecureStoreTest.kt).
 - Careful: values cannot be read after an uninstall or on another phone; backups are off for this reason.
 ### [SecureRepos.kt](./SecureRepos.kt)
 - Does: `IdentityRepository` (load/save `Identity`: server, deviceId, deviceName, token, username, appToken, password), `SecureChatKeys` (core `ChatKeys`, entries `chatkey:<chatId>` = newest key, `chatkeyold:<chatId>` = older keys joined by commas, so past messages stay readable after a key change).
@@ -28,3 +29,10 @@ Verified: 2026-12-23
 - Does: `online` and `changes` (another network took over); runs while [ForegroundSync](../sync/ForegroundSync.kt) runs. Needs ACCESS_NETWORK_STATE.
 ### [ChatArchive.kt](./ChatArchive.kt)
 - Does: counts for the sign-out page; all chats as one zip of text files. Never writes keys. Tested in [ChatPageTest](../../../../../../test/kotlin/com/linkwell/app/data/ChatPageTest.kt).
+### [HubMemory.kt](./HubMemory.kt)
+- Does: the last `/capabilities` answer per server (prefs `hubs`), so a cold start offline still knows that files can be shared. Used by [AppContainer](../AppContainer.kt).
+### [WallpaperFiles.kt](./WallpaperFiles.kt)
+- Does: deletes the user's wallpaper pictures with their chat (unless still used elsewhere) and all of them on sign-out. Used by [AppContainer](../AppContainer.kt); pictures are written by [WallpaperScreen](../ui/chat/WallpaperScreen.kt).
+
+## Lessons
+- 2026-12-23 The Android Keystore can answer "no such key" in a bad moment; generating the key again then destroys everything encrypted with it.

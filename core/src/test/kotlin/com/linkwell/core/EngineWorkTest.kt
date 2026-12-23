@@ -112,6 +112,65 @@ class EngineWorkTest {
     assertEquals(key.keyId, b.keys.key("c1")!!.keyId)
   }
 
+  @Test fun `a key the chat goes on with becomes current although the hub's label is behind`() = runTest {
+    hub.channels[0] = hub.channels[0].copy(keyId = key.keyId)
+    val made = Enc1Key.generate() // by a member who could not publish its id
+    inject(1, "before"); inject(2, "after", made)
+    val a = Phone("dA", "alice"); a.engine.refreshChats(); a.engine.sync("c1")
+    assertEquals(0, a.engine.addKey("c1", made))
+    assertEquals(made.keyId, a.keys.key("c1")!!.keyId)
+  }
+
+  @Test fun `any member can type a key`() = runTest {
+    val typed = Enc1Key.generate()
+    hub.channels[0] = hub.channels[0].copy(keyId = key.keyId)
+    val a = Phone("dA", "alice"); a.engine.refreshChats()
+    a.engine.changeKey("c1", typed); a.engine.refreshChats()
+    assertEquals(typed.keyId, a.keys.key("c1")!!.keyId)
+  }
+
+  // ---- clearing, signing out, late messages ----
+
+  @Test fun `a cleared chat stays empty, with a page on its way and after later messages`() = runTest {
+    for (i in 1L..60L) inject(i, "m$i")
+    val a = Phone("dA", "alice", pageSize = 30); a.engine.refreshChats(); a.engine.sync("c1")
+    hub.onRead = { hub.onRead = null; a.engine.clearHistory("c1") }
+    assertEquals(false, a.engine.loadOlder("c1"))
+    assertTrue(a.store.visible("c1").isEmpty()); assertNull(a.store.chats["c1"]!!.olderCursor)
+    assertTrue(a.store.messages.values.all { it.body == null })
+    inject(61, "new"); a.engine.sync("c1"); a.engine.sync("c1")
+    assertEquals(listOf("new"), a.store.visible("c1").map { it.body })
+    assertEquals(false, a.engine.loadOlder("c1"))
+  }
+
+  @Test fun `a chat cleared by an older version is not filled again`() = runTest {
+    inject(1, "a"); inject(2, "b")
+    val a = Phone("dA", "alice"); a.engine.refreshChats(); a.engine.sync("c1")
+    a.store.messages.clear() // 1.3.0 left no trace
+    a.engine.sync("c1"); assertTrue(a.store.visible("c1").isEmpty())
+    inject(9, "later")
+    hub.messages.replaceAll { if (it.cursor == "9") it.copy(createdAt = "2026-12-19T00:00:00Z") else it }
+    a.engine.sync("c1"); a.engine.sync("c1")
+    assertEquals(listOf("later"), a.store.visible("c1").map { it.body })
+  }
+
+  @Test fun `a message that was committed late counts as unread`() = runTest {
+    val a = Phone("dA", "alice"); a.engine.refreshChats(); a.engine.sync("c1")
+    inject(10, "ten"); inject(12, "twelve"); a.engine.sync("c1"); a.engine.markRead("c1")
+    inject(11, "eleven")
+    assertEquals(1, a.engine.sync("c1")); assertEquals(0, a.engine.sync("c1"))
+    assertEquals(10L, a.store.chats["c1"]!!.readCursor); assertEquals("12", a.store.chats["c1"]!!.syncCursor)
+  }
+
+  @Test fun `after signing out a page on its way is not stored`() = runTest {
+    val a = Phone("dA", "alice"); a.engine.refreshChats(); a.engine.sync("c1")
+    inject(5, "late")
+    hub.onRead = { hub.onRead = null; a.engine.close(); a.store.messages.clear(); a.store.chats.clear() }
+    assertTrue(runCatching { a.engine.sync("c1") }.isFailure)
+    assertTrue(runCatching { a.engine.refreshChats() }.isFailure)
+    assertTrue(a.store.messages.isEmpty()); assertTrue(a.store.chats.isEmpty())
+  }
+
   // ---- code screen ----
 
   @Test fun `an unused waiting chat is found, a used or joined one is not`() = runTest {

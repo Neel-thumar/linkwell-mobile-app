@@ -81,7 +81,11 @@ class MessageApplier(private val store: ChatStore, private val media: MediaStore
         val ref = e.ref ?: return
         val op = PendingOp(dto.id, dto.channelId, ref, e.kind, dto.senderDeviceId, name, e.body, e.emoji)
         val target = store.message(ref)
-        if (target == null) store.savePendingOp(op) else applyOp(op, target)
+        when {
+          target != null -> applyOp(op, target)
+          // The newest messages are read again and again: do not write what already waits.
+          op !in store.pendingOps(ref) -> store.savePendingOp(op)
+        }
       }
       Envelope.Kind.FILE -> {
         val f = e.file ?: return
@@ -129,11 +133,11 @@ class MessageApplier(private val store: ChatStore, private val media: MediaStore
     val sameSender = op.senderDeviceId == target.senderDeviceId
     return when (op.kind) {
       Envelope.Kind.EDIT -> if (sameSender && !target.deleted) {
-        target.copy(body = op.body.orEmpty(), edited = true).also { store.upsertMessage(it) }
+        target.copy(body = op.body.orEmpty(), edited = true).also { if (it != target) store.upsertMessage(it) }
       } else target
       Envelope.Kind.DELETE -> if (sameSender) {
         dropAttachment(target.localId)
-        target.copy(body = null, deleted = true, raw = null).also { store.upsertMessage(it) }
+        target.copy(body = null, deleted = true, raw = null).also { if (it != target) store.upsertMessage(it) }
       } else target
       Envelope.Kind.REACT -> {
         val sid = target.serverId ?: return target

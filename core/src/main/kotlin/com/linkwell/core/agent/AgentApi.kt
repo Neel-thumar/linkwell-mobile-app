@@ -2,6 +2,7 @@ package com.linkwell.core.agent
 
 import com.linkwell.core.hub.HubException
 import com.linkwell.core.hub.HubJson
+import com.linkwell.core.hub.hubError
 import com.linkwell.core.hub.OkHttpHub
 import java.io.IOException
 import java.net.URLEncoder
@@ -108,16 +109,7 @@ class OkHttpAgentApi(client: OkHttpClient? = null) : AgentApi {
   private fun read(response: Response): String = response.use { r ->
     val text = try { r.body.string() } catch (e: IOException) { throw HubException.Network(e) }
     if (r.isSuccessful) return@use text
-    val message = runCatching { HubJson.decodeFromString<com.linkwell.core.hub.ErrorBody>(text).error.message }.getOrNull()
-      ?.takeIf { it.isNotBlank() } ?: "HTTP ${r.code}"
-    throw when (r.code) {
-      400 -> HubException.BadRequest(message)
-      401 -> HubException.Unauthorized(message)
-      403 -> HubException.Forbidden(message)
-      404 -> HubException.NotFound(message)
-      429 -> HubException.RateLimited(r.header("Retry-After")?.toLongOrNull() ?: 5)
-      else -> HubException.Server(r.code, message)
-    }
+    throw hubError(r.code, text, r.header("Retry-After"))
   }
 
   private companion object { val JSON = "application/json".toMediaType() }

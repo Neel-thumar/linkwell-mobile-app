@@ -14,10 +14,18 @@ interface ChatStore {
   suspend fun message(serverId: String): ChatMessage?
   suspend fun messageByLocalId(localId: String): ChatMessage?
   suspend fun upsertMessage(message: ChatMessage)
-  /** Removes the row. Only for messages the hub never saw; others keep an empty hidden row so sync cannot bring them back. */
+  /** Removes the row. Only for messages the hub surely never saw; others keep an empty hidden row so sync cannot bring them back. */
   suspend fun deleteMessage(localId: String)
   /** My visible messages of [chatId] without a hub id that are not SENT (sending, queued or failed), oldest first. */
   suspend fun unsentMessages(chatId: String): List<ChatMessage>
+  /** Like [unsentMessages], but the hidden ones: deleted on this phone while nobody knew whether they had arrived. */
+  suspend fun hiddenUnsent(chatId: String): List<ChatMessage>
+  /**
+   * Empties [chatId]: messages, files' rows, reactions, stars and waiting ops. Messages with a hub id and a
+   * cursor above [keepAfter] stay as empty hidden rows (sync reads those again), and so do hidden deleted
+   * rows without a hub id.
+   */
+  suspend fun clearChat(chatId: String, keepAfter: Long)
   /** The last row of [chatId] in chat order that has a cursor, hidden ones included; null when the chat is empty. */
   suspend fun newestMessage(chatId: String): ChatMessage?
   suspend fun lockedMessages(chatId: String): List<ChatMessage>
@@ -60,4 +68,19 @@ interface ChatKeys {
     if (current != null) save(chatId, current)
   }
   suspend fun all(): Map<String, Enc1Key>
+
+  /**
+   * Id of a key made on this phone that the hub may or may not have heard of yet; the key itself is in
+   * [history]. Must survive a kill. Null: none.
+   */
+  suspend fun pendingKeyId(chatId: String): String?
+  suspend fun setPendingKeyId(chatId: String, keyId: String?)
+
+  /** The hub names [hubKeyId] as the chat's key: if that is the pending one, it becomes the newest. True when it did. */
+  suspend fun settle(chatId: String, hubKeyId: String?): Boolean {
+    if (hubKeyId == null || pendingKeyId(chatId) != hubKeyId) return false
+    save(chatId, history(chatId).firstOrNull { it.keyId == hubKeyId } ?: return false)
+    setPendingKeyId(chatId, null)
+    return true
+  }
 }

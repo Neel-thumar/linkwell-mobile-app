@@ -28,7 +28,14 @@ Verified: 2026-12-23
 - Used by: app [ForegroundSync](../../../../../../../../app/src/main/kotlin/com/linkwell/app/sync/ForegroundSync.kt) and screens.
 - Careful: ops are applied locally right after publish and again when synced (idempotent).
 
+### [ClosableStore.kt](./ClosableStore.kt)
+- Does: the engine's view of the store; after `ChatEngine.close` every write is refused inside its transaction, so nothing lands in the wiped database.
+
 ## Decisions
+- 2026-12-23 Sync reads the last 20 cursor numbers again (`OVERLAP`) and looks once more at a chat that went quiet (`unsettled`), because the hub gives out cursors before it commits: 202 can be visible before 201. An unknown older message is taken only when a stored one after it is about as old, or chats cleared by 1.3.0 would fill up again.
+- 2026-12-23 After a broken connection (not a timeout) a text or file message is looked for, and sent again once when the hub is awake and does not have it. Never a command.
+- 2026-12-23 A deleted or cleared message without hub id leaves a hidden row with a hash of what it said (`trace`), so a lost answer can still be matched. `clearHistory` keeps empty rows for the numbers sync reads again.
+- 2026-12-23 `ChatKeys.settle`: a new key made here is pending until the hub names it.
 - 2026-12-23 A message is sent again by itself only when its request surely never left, because the hub has no idempotency key for chat messages and a second copy cannot be taken back.
 - 2026-12-23 `sendControl` is never queued, because a command that runs an hour later could surprise.
 - 2026-12-23 Delete for me leaves an empty hidden row with the hub id, because sync would otherwise fetch the message again.

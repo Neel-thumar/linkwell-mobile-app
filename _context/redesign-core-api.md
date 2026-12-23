@@ -20,7 +20,7 @@ All `suspend` functions are safe to call from the main thread. Failures are thro
 `suspend fun AppContainer.joinChat(link: QrLink.Join): JoinedChat`
 - `JoinedChat(chatId, alreadyMember, stillLocked)`. Joins (or recognises a chat I am in; the code is then not used up), saves the key, opens stored messages, refreshes the chat list. Just open `chatId` afterwards. `stillLocked` > 0: "Some older messages can't be opened on this phone."
 - Use it instead of `flows.join`. Throws `OtherServerException` when the code is for another server, `ApprovalNeededException` when a group owner must approve first (no chat row is made).
-- An old code never replaces a newer key: it is kept for reading only (needs hub feature `key-id`; without it the scanned key becomes current, as before).
+- An old code never replaces a newer key: it is kept for reading only (needs hub feature `key-id`; without it the scanned key becomes current, as before). When the chat visibly went on with the scanned key, it becomes current even if the hub names another.
 
 `fun AppContainer.hasKey(chatId: String): Flow<Boolean>`: live key state; collect it instead of reading `keys.key()` once.
 `suspend fun ChatEngine.changeKey(chatId, key): Int`: typed, pasted or new key; returns how many messages stay locked.
@@ -30,6 +30,12 @@ All `suspend` functions are safe to call from the main thread. Failures are thro
 - Uses up the code and at once switches off the device that code made, so it takes no device slot. A switched-off entry remains in the hub's own device list; the hub cannot delete devices.
 - Throws `DifferentAccountException` (other account), `OtherServerException`, `NeedsAccountException` (this hub or phone cannot switch that device off again, so it is refused instead of leaving an active one), `HubException.BadRequest`/`NotFound` (code used or expired).
 
+**Making a new key** (Privacy › Advanced)
+- `suspend fun AppContainer.canMakeKey(chatId: String): Boolean`: offer "Make a new key" only when true. On hubs with `key-id` only the owner can; false also while my role is unknown (offline). On hubs without the feature: always true.
+- `suspend fun AppContainer.makeNewKey(chatId: String): Int`: the whole sequence in one call; returns how many stored messages stay locked. Do **not** generate a key, call `publishKeyId`, read the id back or restore anything around it. Then open the chat's code.
+- Throws when the old key stays in force: `NeedsAccountException` (not the owner, or this phone may not manage chats), `HubException` (could not reach the hub). After a lost answer or a kill, the next sync settles by what the hub names which key is current, so the new key can still take effect a little later. Calling it again reuses that key.
+- Typing a key by hand stays open to every member, in script chats too: `engine.changeKey`. Old: `flows.publishKeyId` (hides failures).
+
 ## 3. Password once on a phone added by QR
 `suspend fun AppContainer.addPassword(password: String, username: String? = null)`
 - When `session.identity.canManage` is false. Same proof and same errors as `signInAgain`; adds account access to the existing identity. The device token and all data stay. Afterwards `canManage` is true and the original action can continue without leaving the page.
@@ -38,8 +44,12 @@ All `suspend` functions are safe to call from the main thread. Failures are thro
 ## 4. Sending while offline
 - `engine.send`, `engine.sendFile` and `engine.retry` return a message with `queued = true` (`state` is `SENDING`) when the request surely never left: no internet, or no connection could be made. They do not throw then. Show the clock and "Will send when connected".
 - Queued messages go out in order, per chat, when the connection is back; later messages wait behind them. They survive an app restart.
-- Anything unclear (timeout after sending, 5xx) becomes `FAILED` and throws, as before. The hub has no idempotency key for chat messages. `retry` first fetches the chat: if the message did arrive, it becomes `SENT` and is not sent again. Ordinary sync also corrects such a message.
+- When the connection breaks during a send, the engine looks into the chat once and sends again only if the message is missing. Allow a few seconds before `SENT`.
+- Anything unclear after that (timeout, 5xx) becomes `FAILED` and throws, as before. The hub has no idempotency key for chat messages. `retry` first fetches the chat: if the message did arrive, it becomes `SENT` and is not sent again. Ordinary sync also corrects such a message.
 - After an app kill nothing stays in `SENDING`: unclear ones become `FAILED`, queued ones stay queued.
+- An error page of the hosting (hub down or deploying) keeps messages queued; it is not "no access".
+- Photos and files can be sent offline after a cold start too: the hub's abilities are remembered (`session.caps`).
+- A photo or file that waited so long that the relay dropped its upload is uploaded again.
 - Leaving the screen no longer cancels a send.
 - Not queued on purpose: commands to a computer (`sendControl`), edits, reactions, delete for everyone. A late command could surprise.
 - Chat list: `ChatRow.lastQueued`; `lastState` is `SENDING` for it.
@@ -77,10 +87,12 @@ All `suspend` functions are safe to call from the main thread. Failures are thro
 `suspend fun ChatEngine.undoDelete(localId: String): Boolean`: false when too late.
 - The engine erases text and file itself after the window; the UI only shows the 5 s snackbar. A kill inside the window finishes the delete at the next start. An empty hidden row with the hub id stays so the message can never come back.
 - `engine.deleteForMe(message)` deletes at once, without undo.
+- A deleted "not sent" message that did arrive after all stays deleted here.
+- `container.clearHistory(chatId)` and `container.deleteChatLocally(chatId)` do not wait for a running request. The second also deletes the chat's own wallpaper pictures, unless another chat or the default uses the file.
 
 ## 8. First unread
 `suspend fun AppContainer.enterChat(chatId: String): UnreadStart?` and `fun AppContainer.leaveChat(chatId: String)`
-- Call `enterChat` once when the chat opens, **instead of** setting `openChatId`: it reads the position first and only then lets the chat be marked read. `UnreadStart(localId, count)` is the first unread message; null = nothing unread. Keep it in `rememberSaveable`; a second call finds nothing unread.
+- Call `enterChat` once when the chat opens, **instead of** setting `openChatId`: it reads the position first and only then lets the chat be marked read. `UnreadStart(localId, count)` is the first unread message; null = nothing unread. Keep it in `rememberSaveable`; a second call finds nothing unread. A message that reached the hub late, below others already read, counts as unread and can be the first one.
 - `leaveChat` when the screen goes. It ignores a chat that is no longer the open one.
 
 ## 9. Call lines
@@ -91,6 +103,7 @@ They do not count as unread.
 ## 10. Sign-out page and saving chats
 `suspend fun AppContainer.localCounts(): LocalCounts`: `LocalCounts(messages, chats, unsent)`.
 `suspend fun AppContainer.saveAllChats(out: OutputStream, onChat: (done: Int, total: Int) -> Unit = {_, _ -> })`
+- `container.signOut()` also deletes every wallpaper picture; a default wallpaper that was a picture goes back to the LinkWell one.
 - One zip with a text file per chat. Use `CreateDocument("application/zip")` and `allChatsFileName()`. Does not close `out`. Say that the copy is not protected. Photos and files are named, not included; chat keys are never included.
 
 ## 11. Chat code before sign-in

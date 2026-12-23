@@ -28,6 +28,7 @@ import com.linkwell.core.hub.DeviceApi
 import com.linkwell.core.hub.IncomingCallDto
 import com.linkwell.core.hub.HubCapabilities
 import com.linkwell.core.hub.HubException
+import com.linkwell.core.hub.HubJson
 import com.linkwell.core.hub.MessageDto
 import com.linkwell.core.hub.MessageListResponse
 import com.linkwell.core.crypto.KeyRing
@@ -35,6 +36,8 @@ import com.linkwell.core.protocol.Decoded
 import com.linkwell.core.protocol.ChannelFormat
 import com.linkwell.core.protocol.Envelope
 import com.linkwell.core.protocol.PayloadCodec
+import java.io.InterruptedIOException
+import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -93,7 +96,7 @@ data class ChangeCheck(val cursor: String?, val synced: List<String>)
  */
 class ChatEngine(
   private val api: DeviceApi,
-  private val store: ChatStore,
+  store: ChatStore,
   private val keys: ChatKeys,
   private val me: () -> Me,
   private val capsOf: () -> HubCapabilities = { HubCapabilities.CURRENT },
@@ -110,8 +113,9 @@ class ChatEngine(
   constructor(api: DeviceApi, store: ChatStore, keys: ChatKeys, me: () -> Me, caps: HubCapabilities) :
     this(api, store, keys, me, { caps })
 
+  private val store = ClosableStore(store)
   private val caps get() = capsOf()
-  private val applier = MessageApplier(store, media)
+  private val applier = MessageApplier(this.store, media)
   private val locks = ConcurrentHashMap<String, Mutex>()
   private fun lock(chatId: String) = locks.getOrPut(chatId) { Mutex() }
 
@@ -122,6 +126,13 @@ class ChatEngine(
 
   /** Chat ids the change feed reported last; a difference means the chat list changed. */
   @Volatile private var feedChatIds: Set<String>? = null
+
+  /** Chats that got messages, with the time: a message with a lower cursor may still be on its way into the hub. */
+  private val unsettled = ConcurrentHashMap<String, Long>()
+  /** False until the first full check: messages stored just before the last kill may be unsettled too. */
+  @Volatile private var checkedOnce = false
+  /** How often each chat was cleared; an older page asked for before that is thrown away. */
+  private val clears = ConcurrentHashMap<String, Int>()
 
   /** Read-events cursor (feature `read-events`); null until the first answer. Not persisted: a restart asks for a fresh one. */
   @Volatile private var readsCursor: String? = null
@@ -139,7 +150,8 @@ class ChatEngine(
   suspend fun catchUp(): String? {
     val r = fetchChanges(null, 0)
     feedChatIds = null // always refresh the list on a full check
-    applyChanges(r)
+    applyChanges(r, full = true)
+    checkedOnce = true
     if (caps.presence && _peers.value.version == null) refreshPeers()
     return r.cursor
   }
@@ -159,14 +171,28 @@ class ChatEngine(
    */
   suspend fun awaitChanges(after: String?, waitSeconds: Int): ChangeCheck {
     val r = fetchChanges(after, waitSeconds)
-    return ChangeCheck(r.cursor ?: after, applyChanges(r))
+    val synced = applyChanges(r).toMutableList()
+    // A message that was committed late has a cursor the feed has already passed: look once more when a chat went quiet.
+    val due = System.currentTimeMillis() - SETTLE_MS
+    for ((id, at) in unsettled.toMap()) {
+      if (at > due || id in synced) continue
+      if (store.chat(id)?.gone != false) { unsettled.remove(id); continue }
+      try {
+        if (sync(id) > 0) synced += id
+      } catch (e: HubException.NotFound) {
+        unsettled.remove(id) // no access any more; the chat list will say so
+      } catch (e: HubException.Forbidden) {
+        unsettled.remove(id)
+      }
+    }
+    return ChangeCheck(r.cursor ?: after, synced)
   }
 
   private val _incomingCall = MutableStateFlow<IncomingCallDto?>(null)
   /** A call ringing this phone, as the last changes answer said (null: none). Only set on hubs with `calls`. */
   val incomingCall: StateFlow<IncomingCallDto?> = _incomingCall.asStateFlow()
 
-  private suspend fun applyChanges(r: ChangesResponse): List<String> {
+  private suspend fun applyChanges(r: ChangesResponse, full: Boolean = false): List<String> {
     if (caps.calls) _incomingCall.value = r.incomingCall
     applyReads(r.reads)
     if (caps.presence && r.peersVersion != null && r.peersVersion != _peers.value.version) refreshPeers()
@@ -181,11 +207,18 @@ class ChatEngine(
       if (chat.gone) continue
       val local = chat.syncCursor?.toLongOrNull()
       val latest = change.latestCursor.toLongOrNull() ?: continue
-      if (local != null && latest <= local) continue
+      if (local != null && latest <= local && !(full && maybeUnsettled(chat.id))) continue
       sync(chat.id)
       synced += chat.id
     }
     return synced
+  }
+
+  private suspend fun maybeUnsettled(chatId: String): Boolean {
+    if (unsettled.containsKey(chatId)) return true
+    if (checkedOnce) return false
+    val newest = store.newestMessage(chatId)?.createdAt?.let(::instant) ?: return false
+    return newest.isAfter(Instant.now().minusSeconds(600))
   }
 
   /** Reads, changes and saves a chat row in one step; writes nothing when nothing changed. */
@@ -250,7 +283,11 @@ class ChatEngine(
       }
       for (old in known.values) if (old.id !in listed && !old.gone) store.upsertChat(old.copy(gone = true))
     }
-    for (ch in session.channels) if (ch.keyId != null) hubKeyIds[ch.id] = ch.keyId else hubKeyIds.remove(ch.id)
+    for (ch in session.channels) {
+      if (ch.keyId != null) hubKeyIds[ch.id] = ch.keyId else hubKeyIds.remove(ch.id)
+      // A new key made here whose publishing was cut off: the hub did hear of it.
+      if (keys.settle(ch.id, ch.keyId)) unlock(ch.id)
+    }
     for (chat in waiting) runCatching { refreshDirectTitle(chat) }
     return store.chats()
   }
@@ -294,76 +331,134 @@ class ChatEngine(
   private suspend fun syncLocked(chatId: String): Int = lock(chatId).withLock {
     val chat = store.chat(chatId) ?: return 0
     val ring = ring(chatId)
-    var after = chat.syncCursor
-    if (after == null) {
+    val asked = System.currentTimeMillis()
+    val start = chat.syncCursor
+    if (start == null) {
       val page = api.messages(chatId, limit = caps.pageSize, peek = true)
       val newest = page.messages.maxOfOrNull { it.cursor.toLong() } ?: 0
-      applyPage(chatId, page, page.messages.asReversed(), ring) {
+      applyPage(chatId, page, page.messages.asReversed(), ring, Page.FIRST) {
         it.copy(syncCursor = newest.toString(), olderCursor = page.nextCursor, othersReadCursor = othersRead(page.readers, it.othersReadCursor))
       }
+      if (page.messages.isNotEmpty()) unsettled[chatId] = asked
       return page.messages.size
     }
     var count = 0
+    // Cursors are handed out before a message is committed, so a lower one can appear after a higher one was
+    // read. The last few numbers are therefore read again; it is the same request, with a few more messages.
+    var cursor = start.toLongOrNull() ?: 0
+    var after = maxOf(0, cursor - OVERLAP)
     while (true) {
-      val page = api.messages(chatId, limit = caps.pageSize, after = after, peek = true)
-      count += page.messages.size
-      val cursor = page.messages.lastOrNull()?.cursor ?: after
+      val page = api.messages(chatId, limit = caps.pageSize, after = after.toString(), peek = true)
+      after = page.messages.lastOrNull()?.cursor?.toLongOrNull() ?: after
+      cursor = maxOf(cursor, after)
       // Page and cursor are saved together: a failure on page 5 keeps pages 1 to 4.
-      applyPage(chatId, page, page.messages, ring, fresh = true) {
-        it.copy(syncCursor = cursor, othersReadCursor = othersRead(page.readers, it.othersReadCursor))
+      count += applyPage(chatId, page, page.messages, ring, Page.NEWER) {
+        it.copy(syncCursor = cursor.toString(), othersReadCursor = othersRead(page.readers, it.othersReadCursor))
       }
-      after = cursor
       if (page.messages.size < caps.pageSize) break
     }
+    if (count > 0) unsettled[chatId] = asked else unsettled[chatId]?.let { if (asked - it >= SETTLE_MS) unsettled.remove(chatId, it) }
     count
   }
 
-  /** Stores one page ([ordered] oldest first) and the chat row change in one write. */
+  private enum class Page { FIRST, NEWER, OLDER }
+
+  /** Stores one page ([ordered] oldest first) and the chat row change in one write. Returns how many messages were new. */
   private suspend fun applyPage(
-    chatId: String, page: MessageListResponse, ordered: List<MessageDto>, ring: KeyRing, fresh: Boolean = false, change: (Chat) -> Chat,
-  ) {
+    chatId: String, page: MessageListResponse, ordered: List<MessageDto>, ring: KeyRing, kind: Page, cleared: Int? = null, change: (Chat) -> Chat,
+  ): Int {
     val names = page.devices.associate { it.id to it.name }.filter { (id, name) -> knownNames[id] != name }
-    store.batch {
+    val count = store.batch {
+      val chat = store.chat(chatId) ?: return@batch 0 // removed from this phone meanwhile
+      if (cleared != null && cleared != (clears[chatId] ?: 0)) return@batch 0
       if (names.isNotEmpty()) store.saveDeviceNames(names)
-      for (dto in ordered) if (!(fresh && matchUnsent(dto, ring))) applier.apply(dto, me().deviceId, ring)
-      updateChat(chatId, change)
+      val synced = if (kind == Page.NEWER) chat.syncCursor?.toLongOrNull() ?: 0 else 0
+      val known = if (synced > 0) ordered.filter { it.cursor.toLong() <= synced && store.message(it.id) != null } else emptyList()
+      var new = 0
+      var lateUnread: Long? = null
+      for (dto in ordered) {
+        val at = dto.cursor.toLong()
+        val late = at <= synced
+        // An unknown message below the cursor came late only if one stored after it is about as old. Otherwise
+        // it was cleared here by a version of the app that kept no trace of cleared messages.
+        if (late && store.message(dto.id) == null && known.none { it.cursor.toLong() > at && closeInTime(it, dto) }) {
+          matchUnsent(dto, ring, first = true) // one of mine that waits to be recognised is welcome in any case
+          continue
+        }
+        val isNew = !late || store.message(dto.id) == null
+        if (kind == Page.OLDER || !matchUnsent(dto, ring, first = kind == Page.FIRST)) applier.apply(dto, me().deviceId, ring)
+        if (!isNew) continue
+        val row = if (late) store.message(dto.id) ?: continue else null // edits and reactions leave no row: nothing to count
+        new++
+        if (row != null && !row.mine && !row.hidden && at <= chat.readCursor) lateUnread = minOf(lateUnread ?: at, at)
+      }
+      updateChat(chatId) { c -> change(c).let { n -> lateUnread?.let { n.copy(readCursor = minOf(n.readCursor, it - 1)) } ?: n } }
+      new
     }
     knownNames += names
+    return count
   }
+
+  private fun closeInTime(a: MessageDto, b: MessageDto): Boolean {
+    val x = instant(a.createdAt); val y = instant(b.createdAt)
+    return x == null || y == null || Duration.between(x, y).abs() <= Duration.ofMinutes(2)
+  }
+
+  private fun instant(iso: String): Instant? = runCatching { Instant.parse(iso) }.getOrNull()
 
   /**
    * A new message from THIS device that we have no row for can only be one whose answer got lost
    * (sends hold the chat lock until their id is stored). Gives that "not sent" row its hub id
-   * instead of showing the message twice. Returns true when [dto] was such a message.
+   * instead of showing the message twice; a row deleted here meanwhile stays hidden.
+   * On the [first] page the chat may hold older messages of this device, so there the time must fit too.
    */
-  private suspend fun matchUnsent(dto: MessageDto, ring: KeyRing): Boolean {
+  private suspend fun matchUnsent(dto: MessageDto, ring: KeyRing, first: Boolean): Boolean {
     if (dto.senderDeviceId != me().deviceId || store.message(dto.id) != null) return false
-    val unsent = store.unsentMessages(dto.channelId).filter { it.state == SendState.FAILED || it.queued }.sortedBy { it.queued }
+    val shown = store.unsentMessages(dto.channelId).filter { it.state == SendState.FAILED || it.queued || it.localId in unclear }.sortedBy { it.queued }
+    val unsent = shown + store.hiddenUnsent(dto.channelId)
     if (unsent.isEmpty()) return false
     val decoded = PayloadCodec.decode(dto.payload, ring)
-    val match = unsent.firstOrNull { m ->
-      m.replyTo == dto.replyTo && when (decoded) {
-        is Decoded.Plain -> m.content == Content.TEXT && m.body == decoded.text
-        is Decoded.Lw -> when (m.content) {
-          Content.TEXT -> decoded.envelope.kind == Envelope.Kind.MESSAGE && m.body == decoded.envelope.body
-          Content.MEDIA -> decoded.envelope.file?.blobId?.let { it.isNotEmpty() && it == store.attachment(m.localId)?.blobId } == true
-          Content.CONTROL -> decoded.envelope.data?.let { ControlCodec.raw(decoded.envelope.kind, it) == m.raw } == true
-          else -> false
-        }
-        else -> false
+    val sent = when (decoded) {
+      is Decoded.Plain -> trace(Content.TEXT, decoded.text)
+      is Decoded.Lw -> when (decoded.envelope.kind) {
+        Envelope.Kind.MESSAGE -> trace(Content.TEXT, decoded.envelope.body)
+        Envelope.Kind.FILE -> trace(Content.MEDIA, decoded.envelope.file?.blobId)
+        else -> decoded.envelope.data?.let { trace(Content.CONTROL, ControlCodec.raw(decoded.envelope.kind, it)) }
       }
+      else -> null
+    } ?: return false
+    val match = unsent.firstOrNull { m ->
+      m.replyTo == dto.replyTo && (if (m.hidden && m.deleted) m.raw else traceOf(m)) == sent && (!first || !madeAfter(m, dto))
     } ?: return false
     markSent(match, dto)
     return true
   }
 
+  /** [m] was written clearly after [dto] was sent, so it is another message with the same words. An hour for wrong clocks. */
+  private fun madeAfter(m: ChatMessage, dto: MessageDto): Boolean {
+    val made = instant(m.createdAt) ?: return false; val sent = instant(dto.createdAt) ?: return false
+    return made.isAfter(sent.plusSeconds(3600))
+  }
+
+  /** What a message said, as a hash: enough to recognise it, without keeping the text of a deleted one. */
+  private fun trace(content: Content, what: String?): String? =
+    what?.takeIf { it.isNotEmpty() }?.let { "sha256:" + FileCrypto.sha256Hex("$content\n$it".toByteArray()) }
+
+  private suspend fun traceOf(m: ChatMessage): String? = when (m.content) {
+    Content.TEXT -> trace(m.content, m.body)
+    Content.MEDIA -> trace(m.content, store.attachment(m.localId)?.blobId)
+    Content.CONTROL -> trace(m.content, m.raw)
+    else -> null
+  }
+
   /** Loads one older page from the hub (for scrolling back). False when there is nothing older. */
   suspend fun loadOlder(chatId: String): Boolean = lock(chatId).withLock {
+    val cleared = clears[chatId] ?: 0
     val chat = store.chat(chatId) ?: return false
     val before = chat.olderCursor ?: return false
     val page = api.messages(chatId, limit = caps.pageSize, before = before, peek = true)
-    applyPage(chatId, page, page.messages.asReversed(), ring(chatId)) { it.copy(olderCursor = page.nextCursor) }
-    page.nextCursor != null
+    applyPage(chatId, page, page.messages.asReversed(), ring(chatId), Page.OLDER, cleared) { it.copy(olderCursor = page.nextCursor) }
+    page.nextCursor != null && cleared == (clears[chatId] ?: 0)
   }
 
   /** Marks the chat read here and tells the hub (one tiny non-peek read moves our read position). */
@@ -387,6 +482,8 @@ class ChatEngine(
   private fun sendLock(chatId: String) = sendLocks.getOrPut(chatId) { Mutex() }
   /** Rows a running call of this process is working on; [recover] leaves them alone. */
   private val inFlight = ConcurrentHashMap.newKeySet<String>()
+  /** SENDING rows whose request may have arrived: sync may match them, see [matchUnsent]. */
+  private val unclear = ConcurrentHashMap.newKeySet<String>()
   /** Queued rows whose turn it is right now; a second flush must not send them again. */
   private val attempting = ConcurrentHashMap.newKeySet<String>()
   /** The hub asked us to wait (429) until this time. */
@@ -449,19 +546,25 @@ class ChatEngine(
     store.messageByLocalId(localId)?.let { now -> change(now).also { if (it != now) store.upsertMessage(it) } }
   }
 
+  /** Changes an attachment row in one step. Null when it is gone: a message deleted meanwhile must not get its file back. */
+  private suspend fun updateAttachment(localId: String, change: (Attachment) -> Attachment): Attachment? = store.batch {
+    store.attachment(localId)?.let { now -> change(now).also { if (it != now) store.upsertAttachment(it) } }
+  }
+
   private suspend fun markSent(m: ChatMessage, sent: MessageDto): ChatMessage {
     val change = { it: ChatMessage ->
-      it.copy(serverId = sent.id, cursor = sent.cursor.toLongOrNull(), createdAt = sent.createdAt, state = SendState.SENT, queued = false)
+      it.copy(serverId = sent.id, cursor = sent.cursor.toLongOrNull(), createdAt = sent.createdAt, state = SendState.SENT, queued = false,
+        raw = if (it.hidden && it.deleted) null else it.raw)
     }
     return store.batch {
-      store.attachment(m.localId)?.let { store.upsertAttachment(it.copy(state = AttState.READY, key = "")) }
+      updateAttachment(m.localId) { it.copy(state = AttState.READY, key = "") }
       // Deleted here while it was on its way: keep an empty hidden row, or sync would show it again.
       updateMessage(m.localId, change) ?: change(erased(m)).also { store.upsertMessage(it) }
     }
   }
 
   private suspend fun markFailed(m: ChatMessage) = store.batch {
-    store.attachment(m.localId)?.let { store.upsertAttachment(it.copy(state = AttState.FAILED)) }
+    updateAttachment(m.localId) { it.copy(state = AttState.FAILED) }
     updateMessage(m.localId) { it.copy(state = SendState.FAILED, queued = false) }
     Unit
   }
@@ -474,15 +577,31 @@ class ChatEngine(
       publish(chat, row)
     } catch (e: Exception) {
       if (e is HubException.RateLimited) heldUntil = System.currentTimeMillis() + e.retryAfterSeconds * 1000
-      val neverLeft = e is RemovedMeanwhile || e is HubException.RateLimited || (e is HubException.Network && !e.requestSent)
-      if (neverLeft && row.content != Content.CONTROL) queue(row) else { withContext(NonCancellable) { markFailed(row) }; throw e }
+      val neverLeft = e is RemovedMeanwhile || e is NotTried || e is HubException.RateLimited || (e is HubException.Network && !e.requestSent) || atTheDoor(e)
+      if (neverLeft && row.content != Content.CONTROL) queue(row) else { withContext(NonCancellable) { markFailed(row) }; throw e.takeIf { it !is NotTried } ?: e.cause!! }
+    } finally {
+      unclear -= row.localId
     }
   }
+
+  /** The hosting in front of the hub answered instead of the hub, so the hub never saw the request. */
+  private fun atTheDoor(e: Exception) = e is HubException.Server && !e.fromHub && e.status in setOf(401, 403, 404)
+
+  /** The hub could not be asked what had to be known first; the message itself was not sent. */
+  private class NotTried(cause: HubException) : Exception(cause)
 
   /** Kept as queued: gone with the row, or sent after all if the delete is undone. */
   private class RemovedMeanwhile : Exception()
 
   private suspend fun publish(chat: Chat, m: ChatMessage): ChatMessage {
+    // A chat's first message: note where the chat stands, so that a lost answer can be told from older messages.
+    if (store.chat(chat.id)?.syncCursor == null) {
+      try {
+        sync(chat.id)
+      } catch (e: HubException) {
+        throw if (e is HubException.Network || e is HubException.Server) NotTried(e) else e
+      }
+    }
     val from = me().displayName
     val envelope = when (m.content) {
       Content.MEDIA -> Envelope(kind = Envelope.Kind.FILE, body = m.body, from = from, file = uploaded(chat, m))
@@ -492,12 +611,43 @@ class ChatEngine(
       }
       else -> Envelope(kind = Envelope.Kind.MESSAGE, body = m.body, from = from)
     }
-    return lock(chat.id).withLock {
-      // Deleted here while it waited or uploaded: do not send it any more.
-      if (store.messageByLocalId(m.localId)?.hidden != false) throw RemovedMeanwhile()
-      val sent = api.publish(chat.id, PayloadCodec.encode(envelope, chat.format, keys.key(chat.id)), m.replyTo)
-      markSent(m, sent)
+    return try {
+      publishOnce(chat, m, envelope)
+    } catch (e: HubException.Network) {
+      // The connection broke, typically one that had been idle: no reason to bother the user before looking.
+      // A command is never repeated by itself, and after a timeout the first request may still be on its way.
+      if (m.content == Content.CONTROL || !e.dropped || !surelyAbsent(chat, m)) throw e
+      publishOnce(chat, m, envelope)
+    }.let { sent -> sent ?: store.messageByLocalId(m.localId) ?: m }
+  }
+
+  /** Null: it is stored already (an earlier try had arrived). */
+  private suspend fun publishOnce(chat: Chat, m: ChatMessage, envelope: Envelope): ChatMessage? = lock(chat.id).withLock {
+    val now = store.messageByLocalId(m.localId)
+    if (now?.serverId != null) return@withLock null
+    // Deleted here while it waited or uploaded: do not send it any more.
+    if (now?.hidden != false) throw RemovedMeanwhile()
+    val sent = try {
+      api.publish(chat.id, PayloadCodec.encode(envelope, chat.format, keys.key(chat.id)), m.replyTo)
+    } catch (e: Throwable) {
+      unclear += m.localId // before the lock opens: a sync that brings it must recognise it
+      throw e
     }
+    markSent(m, sent)
+  }
+
+  private val HubException.Network.dropped get() = requestSent && cause !is InterruptedIOException
+
+  /**
+   * After a broken connection: fetches the chat. True when [m] is stored now or surely never will be, so
+   * another [publishOnce] is right. A hub that takes long to answer may be waking up with the first
+   * request still in its queue: then nobody knows.
+   */
+  private suspend fun surelyAbsent(chat: Chat, m: ChatMessage): Boolean {
+    delay(1_000)
+    val asked = System.nanoTime()
+    try { syncLocked(chat.id) } catch (e: HubException) { return false }
+    return store.messageByLocalId(m.localId)?.serverId != null || System.nanoTime() - asked < 5_000_000_000
   }
 
   /**
@@ -517,14 +667,14 @@ class ChatEngine(
       }
       val now = store.messageByLocalId(localId) ?: return@detached null
       if (now.state != SendState.FAILED) return@detached now
-      if (now.content == Content.MEDIA) store.attachment(localId)?.let { store.upsertAttachment(it.copy(state = AttState.UPLOADING)) }
+      if (now.content == Content.MEDIA) updateAttachment(localId) { it.copy(state = AttState.UPLOADING) }
       now.copy(state = SendState.SENDING).also { store.upsertMessage(it) }
     }
     attempt(chat, claimed)
   }
 
   private suspend fun queueAgain(m: ChatMessage): ChatMessage {
-    store.attachment(m.localId)?.let { store.upsertAttachment(it.copy(state = AttState.UPLOADING)) }
+    updateAttachment(m.localId) { it.copy(state = AttState.UPLOADING) }
     return queue(m)
   }
 
@@ -537,7 +687,15 @@ class ChatEngine(
       val chat = store.chat(id)
       if (chat == null) { _queuedChats.update { it - id }; continue }
       if (!canTry()) return
-      sendLock(id).withLock { flushChat(chat) }
+      try {
+        sendLock(id).withLock { flushChat(chat) }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: HubException.Unauthorized) {
+        throw e
+      } catch (e: Exception) {
+        // Trouble with one chat must not hold up the others; it stays queued.
+      }
     }
   }
 
@@ -600,8 +758,8 @@ class ChatEngine(
     }
   }
 
-  /** Ends this engine's own work (sign-out). */
-  fun close() = fetchScope.cancel()
+  /** Ends this engine (sign-out): nothing it still does can change the store any more. */
+  fun close() { store.close(); fetchScope.cancel() }
 
   /**
    * Sends a device-control message (`cmd`, `tap`, `form`; spec: _context/device-control-protocol.md) and
@@ -650,8 +808,14 @@ class ChatEngine(
   private val deleteLock = Mutex()
   private val deleteJobs = ConcurrentHashMap<String, Job>()
 
-  /** What stays of a message deleted here: its ids, so sync cannot bring it back. `deleted` keeps later edits from filling it again. */
-  private fun erased(m: ChatMessage) = m.copy(body = null, raw = null, content = Content.TEXT, hidden = true, deleted = true, queued = false)
+  /**
+   * What stays of a message deleted here: its ids, so sync cannot bring it back. `deleted` keeps later
+   * edits from filling it again. Without a hub id nobody knows whether it arrived, so [trace] stays too.
+   */
+  private fun erased(m: ChatMessage, trace: String? = null) = m.copy(
+    body = null, raw = trace, content = Content.TEXT, hidden = true, deleted = true, queued = false,
+    state = if (m.serverId == null) SendState.FAILED else m.state,
+  )
 
   /** Deletes a message on this phone only, at once. */
   suspend fun deleteForMe(message: ChatMessage) = deleteLock.withLock { erase(message.localId) }
@@ -695,11 +859,34 @@ class ChatEngine(
   }
 
   private suspend fun erase(localId: String) {
-    applier.dropAttachment(localId)
+    val file = store.attachment(localId)?.path
+    store.batch { store.messageByLocalId(localId)?.let { eraseRow(it) }; store.deleteAttachment(localId) }
+    file?.let { runCatching { media?.delete(it) } }
+  }
+
+  /** Call inside a batch, before the attachment row goes. */
+  private suspend fun eraseRow(m: ChatMessage) {
+    if (m.serverId != null) { store.upsertMessage(erased(m)); return }
+    if (m.deleted) return
+    val trace = traceOf(m)
+    // No trace: a file that was never uploaded, so it was never announced either.
+    if (trace == null) store.deleteMessage(m.localId) else store.upsertMessage(erased(m, trace))
+  }
+
+  /**
+   * Empties the chat on this phone. The hub's copy is not fetched again; messages waiting to be sent are
+   * dropped. Does not wait for a running request. The caller deletes the files.
+   */
+  suspend fun clearHistory(chatId: String) {
     store.batch {
-      val m = store.messageByLocalId(localId) ?: return@batch
-      if (m.serverId == null) store.deleteMessage(localId) else store.upsertMessage(erased(m))
+      val chat = store.chat(chatId) ?: return@batch
+      clears[chatId] = (clears[chatId] ?: 0) + 1
+      for (m in store.unsentMessages(chatId) + store.hiddenUnsent(chatId)) eraseRow(m)
+      // Those that sync reads again stay as empty hidden rows, or they would come back.
+      store.clearChat(chatId, keepAfter = (chat.syncCursor?.toLongOrNull() ?: 0) - OVERLAP)
+      updateChat(chatId) { it.copy(olderCursor = null) } // no older paging either
     }
+    _queuedChats.update { it - chatId }
   }
 
   private suspend fun sendOp(target: ChatMessage, envelope: Envelope) {
@@ -708,7 +895,13 @@ class ChatEngine(
     requireNotNull(target.serverId) { "Message is not sent yet" }
     lock(chat.id).withLock {
       val e = envelope.copy(from = me().displayName)
-      val sent = api.publish(chat.id, PayloadCodec.encode(e, chat.format, keys.key(chat.id)))
+      val payload = PayloadCodec.encode(e, chat.format, keys.key(chat.id))
+      val sent = try {
+        api.publish(chat.id, payload)
+      } catch (x: HubException.Network) {
+        if (!x.dropped) throw x
+        api.publish(chat.id, payload) // doing the same edit, delete or reaction twice changes nothing
+      }
       // Apply now so the change shows at once; when sync brings the same op back, applying it again changes nothing.
       val op = PendingOp(sent.id, chat.id, target.serverId, e.kind, me().deviceId, e.from.orEmpty(), e.body, e.emoji)
       store.message(target.serverId)?.let { applier.applyOp(op, it) }
@@ -741,11 +934,12 @@ class ChatEngine(
   ): ChatMessage {
     val chatId = chat.id
     val path = files.save(chatId, localId, bytes)
-    store.upsertAttachment(Attachment(
+    val attachment = Attachment(
       localId, chatId, blobId = "", key = FileCrypto.newKey(), sha256 = "", mime = meta.mime, size = bytes.size.toLong(),
       name = meta.name, width = meta.width, height = meta.height, durationMs = meta.durationMs, thumb = meta.thumb,
       path = path, state = AttState.UPLOADING,
-    ))
+    )
+    try { store.upsertAttachment(attachment) } catch (e: Exception) { withContext(NonCancellable) { files.delete(path) }; throw e }
     val local = ChatMessage(
       localId = localId, serverId = null, chatId = chatId, cursor = null, senderDeviceId = me().deviceId, senderName = me().displayName,
       mine = true, body = caption?.trim()?.takeIf { it.isNotEmpty() }, content = Content.MEDIA, replyTo = replyTo,
@@ -766,9 +960,10 @@ class ChatEngine(
   private suspend fun uploaded(chat: Chat, m: ChatMessage): FileInfo {
     val files = requireNotNull(media); val net = requireNotNull(transfer) { "Files are not available" }
     var att = requireNotNull(store.attachment(m.localId)) { "Attachment missing" }
-    if (att.blobId.isEmpty()) {
-      val plain = justPicked?.takeIf { it.first == m.localId }?.second
-        ?: files.read(att.path ?: error("The file is no longer on this phone")) ?: error("The file is no longer on this phone")
+    val relay = if (att.blobId.isEmpty()) Relay.GONE else relayState(att.blobId)
+    val plain = if (relay == Relay.FRESH) null else justPicked?.takeIf { it.first == m.localId }?.second ?: att.path?.let { files.read(it) }
+    if (relay != Relay.FRESH && (plain != null || relay == Relay.GONE)) {
+      checkNotNull(plain) { "The file is no longer on this phone" }
       val enc = withContext(Dispatchers.Default) { FileCrypto.encrypt(plain, att.key) }
       val made = api.createBlob(chat.id, enc.bytes.size.toLong())
       try {
@@ -778,9 +973,21 @@ class ChatEngine(
         throw HubException.Network(e, requestSent = true) // a big upload is retried by the user, not over and over by itself
       }
       att = att.copy(blobId = made.blobId, sha256 = enc.sha256)
-      store.batch { if (store.attachment(m.localId) != null) store.upsertAttachment(att) }
+      updateAttachment(m.localId) { it.copy(blobId = att.blobId, sha256 = att.sha256) }
     }
     return FileInfo(att.blobId, att.key, att.sha256, att.mime, att.size, att.name, att.width, att.height, att.durationMs, att.thumb)
+  }
+
+  private enum class Relay { FRESH, OLD, GONE }
+
+  /** A file uploaded by an earlier try: the relay drops it after some days, which may be before the others open the message. */
+  private suspend fun relayState(blobId: String): Relay {
+    val until = try {
+      instant(api.blobDownload(blobId).expiresAt) ?: return Relay.FRESH
+    } catch (e: HubException) {
+      if (e is HubException.Gone || e is HubException.NotFound || e is HubException.Conflict) return Relay.GONE else throw e
+    }
+    return if (Duration.between(Instant.now(), until) < Duration.ofDays(1).multipliedBy(caps.blobTtlDays.toLong()).dividedBy(2)) Relay.OLD else Relay.FRESH
   }
 
   /**
@@ -794,7 +1001,9 @@ class ChatEngine(
     return fetching.getOrPut(messageLocalId) { Mutex() }.withLock {
       var a = store.attachment(messageLocalId) ?: return@withLock null
       if (a.state == AttState.READY || a.state == AttState.UPLOADING || a.blobId.isEmpty()) return@withLock a
-      a = a.copy(state = AttState.DOWNLOADING).also { store.upsertAttachment(it) }
+      a = updateAttachment(messageLocalId) { it.copy(state = AttState.DOWNLOADING) } ?: return@withLock null
+      // Each state is set only while the row exists: the message may be deleted at any moment.
+      suspend fun end(state: AttState) = updateAttachment(messageLocalId) { it.copy(state = state) }
       try {
         val link = api.blobDownload(a.blobId)
         val enc = net.download(link.url)
@@ -802,22 +1011,29 @@ class ChatEngine(
           check(FileCrypto.sha256Hex(enc) == a.sha256) { "The file arrived damaged" }
           checkNotNull(FileCrypto.decrypt(enc, a.key)) { "The file could not be opened" }
         }
-        val path = files.save(a.chatId, a.messageLocalId, plain)
-        a = a.copy(path = path, state = AttState.READY, key = "").also { store.upsertAttachment(it) }
+        // From saving to noting the path nothing may stop us, or the file would stay without an owner.
+        val done = withContext(NonCancellable) {
+          val path = files.save(a.chatId, a.messageLocalId, plain)
+          val saved = runCatching { updateAttachment(messageLocalId) { it.copy(path = path, state = AttState.READY, key = "") } }
+          if (saved.getOrNull() == null) runCatching { files.delete(path) }
+          saved.getOrThrow()
+        }
         runCatching { api.ackBlob(a.blobId) } // best effort: the hub also deletes it at its expiry
-        a
-      } catch (e: kotlinx.coroutines.CancellationException) {
-        store.upsertAttachment(a.copy(state = AttState.REMOTE)); throw e
+        done
+      } catch (e: CancellationException) {
+        withContext(NonCancellable) { runCatching { end(AttState.REMOTE) } }; throw e
+      } catch (e: EngineClosedException) {
+        null
       } catch (e: HubException.Gone) {
-        a.copy(state = AttState.EXPIRED).also { store.upsertAttachment(it) }
+        end(AttState.EXPIRED)
       } catch (e: HubException.NotFound) {
-        a.copy(state = AttState.EXPIRED).also { store.upsertAttachment(it) }
+        end(AttState.EXPIRED)
       } catch (e: HubException.Conflict) {
-        a.copy(state = AttState.REMOTE).also { store.upsertAttachment(it) }
+        end(AttState.REMOTE)
       } catch (e: HubException.Unauthorized) {
-        a.copy(state = AttState.REMOTE).also { store.upsertAttachment(it) }.also { throw e }
+        end(AttState.REMOTE); throw e
       } catch (e: Exception) {
-        a.copy(state = AttState.FAILED).also { store.upsertAttachment(it) }
+        end(AttState.FAILED)
       }
     }
   }
@@ -842,25 +1058,30 @@ class ChatEngine(
   /**
    * A key from a scanned code. Becomes the chat's key when the chat has none, or when the hub says it is
    * the current one; an older code must not make this phone write with a key others left behind.
-   * When the hub does not say, [preferNew] decides. Returns how many messages stay locked.
+   * It also does when the chat went on with it after messages this phone can read: then others use it, whatever the hub's
+   * label says (an owner's phone may not have been able to update it). When the hub does not say,
+   * [preferNew] decides. Returns how many messages stay locked.
    * Call after [refreshChats], which learns the hub's key id.
    */
   suspend fun addKey(chatId: String, key: Enc1Key, preferNew: Boolean = true): Int {
-    val mine = keys.key(chatId)
     val current = hubKeyIds[chatId]
-    if (mine == null || current == key.keyId || (current == null && preferNew)) keys.save(chatId, key) else keys.saveOlder(chatId, key)
+    val newest = store.newestMessage(chatId)?.takeIf { it.content == Content.LOCKED }?.raw
+    val inUse = newest != null && store.otherSenderName(chatId) != null && runCatching { PayloadCodec.decode(HubJson.parseToJsonElement(newest), key) }.getOrNull().let { it is Decoded.Lw || it is Decoded.Plain }
+    // saveOlder makes it the current key too when the chat has none.
+    if (current == key.keyId || (current == null && preferNew) || inUse) keys.save(chatId, key) else keys.saveOlder(chatId, key)
     return unlock(chatId)
   }
 
   private suspend fun ring(chatId: String) = KeyRing(keys.history(chatId))
 
   /**
-   * Makes [key] this chat's key (a new one, or one pasted/scanned) and opens messages it can read.
+   * Makes [key] this chat's key on this phone (typed or pasted; any member may) and opens messages it can read.
    * Older keys are kept so past messages stay readable. Other members and scripts need the same key.
    * Returns how many messages stay locked.
    */
   suspend fun changeKey(chatId: String, key: Enc1Key): Int {
     keys.save(chatId, key)
+    keys.setPendingKeyId(chatId, null) // chosen by hand: an unfinished new key must not take over later
     return unlock(chatId)
   }
 
@@ -930,6 +1151,11 @@ class ChatEngine(
     maxOf(current, readers.filter { it.deviceId != me().deviceId }.maxOfOrNull { it.lastReadCursor.toLongOrNull() ?: 0 } ?: 0)
 
   companion object {
+    /** How many cursor numbers sync reads again: more than the hub ever has in work at one
+     * moment, and well below a page, so the first page always covers them. */
+    private const val OVERLAP = 20L
+    /** After this long nothing with a lower cursor appears any more. */
+    private const val SETTLE_MS = 10_000L
     private val ISO = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'").withZone(ZoneOffset.UTC)
     /** True when sending failed because the device token is dead (user must sign in again). */
     fun isSignedOut(e: Throwable) = e is HubException.Unauthorized

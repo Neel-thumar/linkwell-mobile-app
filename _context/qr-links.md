@@ -22,6 +22,7 @@ Verified: 2026-12-17
 - A phone added by pairing has no password, so it cannot create chats or invites (`Identity.canManage`) until its owner enters the password once (`AppContainer.addPassword`).
 - QR text is never offered as a share or copy action, because it holds secrets.
 - Scanning a chat I am already in is useful: `AppContainer.joinChat` saves the key and opens stored messages. A code scanned before sign-in stays in memory only (`pendingChatCode`).
+- A new chat key is made only with `AppContainer.makeNewKey` (owner, hub told first); see [redesign core API](./redesign-core-api.md).
 
 ## Related
 - [redesign core API](./redesign-core-api.md), [message protocol](./message-protocol.md), [accounts and devices](./accounts-and-devices.md)

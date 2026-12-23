@@ -166,7 +166,7 @@ class AccountFlows(
       val r = api.acceptInvite(link.inviteToken)
       val chatId = r.channelId
       if (r.status == "pending" || chatId == null) throw ApprovalNeededException()
-      link.key?.let(Enc1Key::parse)?.let { if (keys.key(chatId) == null) keys.save(chatId, it) else keys.saveOlder(chatId, it) }
+      link.key?.let(Enc1Key::parse)?.let { keys.saveOlder(chatId, it) }
       api.assignDevice(id.deviceId, chatId)
       Accepted(chatId, r.status == "already_member")
     }
@@ -264,6 +264,35 @@ class AccountFlows(
   suspend fun publishKeyId(chatId: String, keyId: String) {
     if (!caps().keyId) return
     runCatching { managing({ it.setChannelKeyId(chatId, keyId) }, { hub.deviceSetKeyId(chatId, keyId) }) }
+  }
+
+  /**
+   * Makes a new key for [chatId] and switches this phone to it. On hubs with `key-id` the hub hears of it
+   * first: a key it does not know would look outdated to everyone who scans it. Only the owner may do that.
+   * Throws when the old key stays in force.
+   *
+   * Safe to stop at any step: the new key is stored as pending before the hub is told. If the answer gets
+   * lost, or the app is killed, the next refresh of the chat list settles which key is current by what the
+   * hub names ([ChatKeys.settle]). Calling this again first uses a pending key instead of making another.
+   */
+  suspend fun makeNewKey(chatId: String) {
+    if (!caps().keyId) { keys.save(chatId, Enc1Key.generate()); return }
+    val pending = keys.pendingKeyId(chatId)?.let { id -> keys.history(chatId).firstOrNull { it.keyId == id } }
+    val key = pending ?: Enc1Key.generate().also { keys.saveOlder(chatId, it); keys.setPendingKeyId(chatId, it.keyId) }
+    try {
+      managing({ it.setChannelKeyId(chatId, key.keyId) }, { hub.deviceSetKeyId(chatId, key.keyId) })
+    } catch (e: HubException.NotFound) {
+      keys.setPendingKeyId(chatId, null)
+      throw NeedsAccountException("Only the owner of this chat can make a new key.")
+    } catch (e: NeedsAccountException) {
+      keys.setPendingKeyId(chatId, null)
+      throw e
+    } catch (e: HubException) {
+      // Perhaps only the answer got lost: ask what the hub names now. If it cannot say, the key stays pending.
+      val named = runCatching { hub.session().channels.firstOrNull { it.id == chatId }?.keyId }.getOrNull()
+      if (named != key.keyId) throw e
+    }
+    withContext(NonCancellable) { check(keys.settle(chatId, key.keyId)) { "The new key could not be saved. Please try again." } }
   }
 
   /** True when this phone can try chat management: it has an account session, or the hub accepts device tokens for it. */

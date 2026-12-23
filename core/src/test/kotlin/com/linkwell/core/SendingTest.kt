@@ -35,7 +35,9 @@ class SendingTest {
   private val caps = HubCapabilities(features = setOf("blobs"), blobMaxBytes = 4096)
   private var online = true
   private val neverLeft get() = HubException.Network(IOException("no route"), requestSent = false)
-  private val unclear get() = HubException.Network(IOException("timeout"))
+  private val unclear get() = HubException.Network(java.net.SocketTimeoutException("timeout"))
+  /** The connection broke at once, like an idle one the server had closed. */
+  private val dropped get() = HubException.Network(IOException("unexpected end of stream"))
 
   private inner class Phone(val deviceId: String, val name: String, scope: CoroutineScope, val store: FakeStore = FakeStore(), val media: FakeMedia = FakeMedia()) {
     val engine = ChatEngine(
@@ -150,6 +152,79 @@ class SendingTest {
     assertEquals(3, a.store.visible("c1").count { it.queued })
     a.engine.flushQueued()
     assertEquals(listOf("m0", "m1", "m2"), bodies(this))
+  }
+
+  @Test fun `a broken connection is looked into, and the message sent again only when it is missing`() = runTest {
+    val a = phone()
+    hub.publishErrors += dropped
+    assertEquals(SendState.SENT, a.engine.send("c1", "lost").state)
+    assertEquals(1, hub.published)
+    hub.publishErrors += dropped; hub.storedAnyway = true
+    assertEquals(SendState.SENT, a.engine.send("c1", "arrived").state)
+    assertEquals(2, hub.published)
+    // Not again and again.
+    hub.storedAnyway = false; hub.publishErrors += listOf(dropped, dropped)
+    assertTrue(runCatching { a.engine.send("c1", "bad line") }.isFailure)
+    assertEquals(SendState.FAILED, a.store.visible("c1").last().state)
+    assertEquals(listOf("lost", "arrived"), bodies(this))
+  }
+
+  @Test fun `a command is not repeated by itself`() = runTest {
+    val a = phone(); hub.publishErrors += dropped
+    val d = kotlinx.serialization.json.JsonObject(mapOf("cmd" to kotlinx.serialization.json.JsonPrimitive("lock")))
+    assertTrue(runCatching { a.engine.sendControl("c1", "cmd", d) }.isFailure)
+    assertEquals(0, hub.published)
+  }
+
+  @Test fun `an edit survives a broken connection`() = runTest {
+    val a = phone(); val m = a.engine.send("c1", "helo")
+    hub.publishErrors += dropped
+    a.engine.edit(m, "hello")
+    assertEquals("hello", a.row(m).body)
+  }
+
+  @Test fun `an answer from the hosting instead of the hub keeps the queue`() = runTest {
+    val a = phone(); val down = HubException.Server(404, "no server", fromHub = false)
+    online = false; repeat(2) { a.engine.send("c1", "m$it") }; online = true
+    hub.readErrors += down; a.engine.flushQueued()
+    hub.publishErrors += down; a.engine.flushQueued()
+    assertEquals(2, a.store.visible("c1").count { it.queued })
+    a.engine.flushQueued()
+    assertEquals(listOf("m0", "m1"), bodies(this))
+  }
+
+  @Test fun `trouble in one chat does not hold up the others`() = runTest {
+    hub.channels += ChannelDto("c2", "json", "Plain", encrypted = false)
+    val a = phone(); a.engine.sync("c2")
+    online = false; a.engine.send("c1", "one"); a.engine.send("c2", "two"); online = true
+    hub.readErrors += IllegalStateException("odd")
+    a.engine.flushQueued()
+    assertEquals(1, hub.published); assertEquals(setOf("c1"), a.engine.queuedChats.value)
+  }
+
+  @Test fun `the first message of a chat waits when the hub cannot be asked where the chat stands`() = runTest {
+    val a = Phone("dA", "alice", backgroundScope); a.engine.refreshChats()
+    hub.readErrors += unclear
+    assertTrue(a.engine.send("c1", "hi").queued); assertEquals(0, hub.published)
+    a.engine.flushQueued()
+    assertEquals(1, hub.published)
+  }
+
+  @Test fun `a file that waited too long is uploaded again`() = runTest {
+    val a = phone(); val photo = ByteArray(900) { it.toByte() }
+    suspend fun stuck(): String { // uploaded, but the message about it was not sent
+      hub.publishErrors += unclear
+      runCatching { a.engine.sendFile("c1", photo, FileMeta("image/jpeg", "p.jpg")) }
+      return a.store.visible("c1").last().localId
+    }
+    val gone = stuck(); hub.goneBlobs += a.store.attachments[gone]!!.blobId
+    a.engine.retry(gone); assertEquals("b2", a.store.attachments[gone]!!.blobId)
+    val old = stuck(); hub.blobExpires = java.time.Instant.now().plusSeconds(86_400).toString()
+    a.engine.retry(old); assertEquals("b4", a.store.attachments[old]!!.blobId)
+    val fresh = stuck(); hub.blobExpires = java.time.Instant.now().plusSeconds(13 * 86_400).toString()
+    a.engine.retry(fresh); assertEquals("b5", a.store.attachments[fresh]!!.blobId)
+    val b = phone("dB")
+    for (m in b.store.visible("c1")) assertArrayEquals(photo, b.media.files[b.engine.downloadAttachment(m.localId)!!.path])
   }
 
   @Test fun `a queued photo is sent once, with its file`() = runTest {

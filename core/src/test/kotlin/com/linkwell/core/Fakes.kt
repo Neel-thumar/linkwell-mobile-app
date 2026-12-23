@@ -49,6 +49,16 @@ class FakeStore : ChatStore {
   override suspend fun deleteMessage(localId: String) { messages.remove(localId) }
   override suspend fun unsentMessages(chatId: String) =
     messages.values.filter { it.chatId == chatId && it.mine && !it.hidden && it.serverId == null && it.state != SendState.SENT }.sortedBy { it.createdAt }
+  override suspend fun hiddenUnsent(chatId: String) =
+    messages.values.filter { it.chatId == chatId && it.mine && it.hidden && it.serverId == null && it.state != SendState.SENT }.sortedBy { it.createdAt }
+  override suspend fun clearChat(chatId: String, keepAfter: Long) {
+    for (m in messages.values.filter { it.chatId == chatId }) when {
+      m.serverId != null && (m.cursor ?: 0) > keepAfter -> messages[m.localId] = m.copy(body = null, raw = null, content = Content.TEXT, hidden = true, deleted = true)
+      m.serverId == null && m.mine && m.hidden && m.deleted -> Unit
+      else -> messages.remove(m.localId)
+    }
+    attachments.values.removeAll { it.chatId == chatId }; ops.removeAll { it.chatId == chatId }; reactions.values.removeAll { it.chatId == chatId }
+  }
   override suspend fun newestMessage(chatId: String) =
     messages.values.filter { it.chatId == chatId && it.cursor != null }.maxWithOrNull(compareBy({ it.cursor }, { it.createdAt }))
   override suspend fun localDeletes() = ops.filter { it.kind == PendingOp.LOCAL_DELETE }
@@ -92,6 +102,9 @@ class FakeKeys : ChatKeys {
     map[chatId] = key
   }
   override suspend fun all() = map.toMap()
+  val pending = mutableMapOf<String, String>()
+  override suspend fun pendingKeyId(chatId: String) = pending[chatId]
+  override suspend fun setPendingKeyId(chatId: String, keyId: String?) { if (keyId == null) pending.remove(chatId) else pending[chatId] = keyId }
 }
 
 /** An in-memory hub channel that several "devices" share, with the hub's cursor rules. */
@@ -114,6 +127,7 @@ class FakeHub {
   val blobSizes = mutableMapOf<String, Long>()
   val acks = mutableListOf<Pair<String, String>>()
   val goneBlobs = mutableSetOf<String>()
+  var blobExpires = ""
   private var blobSeq = 0
   /** Fails the next N uploads (network). */
   var failUploads = 0
@@ -125,6 +139,8 @@ class FakeHub {
   var published = 0
   var deviceNames = mapOf<String, String>()
   val memberErrors = ArrayDeque<Exception>()
+  /** Runs while a message list is on its way back to the phone. */
+  var onRead: (suspend () -> Unit)? = null
 
   val transfer = object : FileTransfer {
     override suspend fun upload(url: String, headers: Map<String, String>, bytes: ByteArray) {
@@ -156,6 +172,7 @@ class FakeHub {
       readErrors.removeFirstOrNull()?.let { throw it }
       val devices = deviceNames.map { com.linkwell.core.hub.DeviceNameDto(it.key, it.value) }
       val all = messages.filter { it.channelId == channelId }
+      onRead?.invoke()
       if (after != null) {
         return MessageListResponse(all.filter { it.cursor.toLong() > after.toLong() }.take(limit), devices = devices)
       }
@@ -208,7 +225,7 @@ class FakeHub {
     override suspend fun blobDownload(blobId: String): BlobDownloadResponse {
       if (blobId in goneBlobs) throw HubException.Gone("gone")
       if ("fake://store/$blobId" !in objects) throw HubException.NotFound("unknown")
-      return BlobDownloadResponse(blobId, 0, "", "fake://store/$blobId")
+      return BlobDownloadResponse(blobId, 0, blobExpires, "fake://store/$blobId")
     }
     override suspend fun ackBlob(blobId: String): Boolean { acks += blobId to deviceId; return false }
     override suspend fun signOutDevice() { signedOutDevices += deviceId }

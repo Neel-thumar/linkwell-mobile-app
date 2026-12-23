@@ -7,6 +7,7 @@ import com.linkwell.core.chat.ChatKeys
 import com.linkwell.core.crypto.Enc1Key
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,7 +18,18 @@ import kotlinx.coroutines.withContext
 
 /** Saves and loads this phone's [Identity] in the [SecureStore]. */
 class IdentityRepository(private val secure: SecureStore) {
+  /** Call off the main thread: when an identity is there but cannot be read, this waits a moment and looks again. */
   fun load(): Identity? {
+    if (!secure.has("token")) return null
+    for (pause in listOf(100L, 300L, 600L, 1_000L)) {
+      // All of it: an identity without its app token would look like a phone added by QR.
+      if (NAMES.none { secure.has(it) && secure.get(it) == null }) return read()
+      Thread.sleep(pause)
+    }
+    return read()
+  }
+
+  private fun read(): Identity? {
     val token = secure.get("token") ?: return null
     return Identity(
       server = secure.get("server") ?: return null,
@@ -41,11 +53,14 @@ class IdentityRepository(private val secure: SecureStore) {
     "password" to id.password,
     "appToken" to id.appToken,
   ))
+
+  private companion object { val NAMES = listOf("server", "deviceId", "deviceName", "token", "username", "password", "appToken") }
 }
 
 /** Chat encryption keys, one secure entry per chat. Read ones stay in memory: every send, sync and page needs them. */
 class SecureChatKeys(private val secure: SecureStore) : ChatKeys {
-  private class Entry(val current: Enc1Key?, val all: List<Enc1Key>)
+  /** [unread]: something is stored for this chat that cannot be decrypted right now. */
+  private class Entry(val current: Enc1Key?, val all: List<Enc1Key>, val unread: Boolean)
   private val cache = ConcurrentHashMap<String, Entry>()
   private val writing = Mutex()
 
@@ -57,10 +72,12 @@ class SecureChatKeys(private val secure: SecureStore) : ChatKeys {
     val stored = secure.get(PREFIX + chatId)
     val older = secure.get(OLD + chatId)
     val current = stored?.let(Enc1Key::parse)
-    val all = (listOfNotNull(current) + older?.split(',')?.mapNotNull { Enc1Key.parse(it) }.orEmpty()).distinctBy { it.keyId }
-    val readAll = (stored != null) == secure.has(PREFIX + chatId) && (older != null) == secure.has(OLD + chatId)
+    // Entries that were moved aside unread, and can be read (again).
+    val kept = secure.kept(PREFIX + chatId) + secure.kept(OLD + chatId)
+    val all = (listOfNotNull(current) + (listOfNotNull(older) + kept).flatMap { it.split(',') }.mapNotNull { Enc1Key.parse(it) }).distinctBy { it.keyId }
+    val unread = (stored == null && secure.has(PREFIX + chatId)) || (older == null && secure.has(OLD + chatId))
     // Never remember a missing key or a failed decryption: the next look may find it.
-    Entry(current, all).also { if (current != null && readAll) cache[chatId] = it }
+    Entry(current, all, unread).also { if (current != null && !unread) cache[chatId] = it }
   }
 
   override suspend fun key(chatId: String): Enc1Key? = entry(chatId).current
@@ -68,31 +85,52 @@ class SecureChatKeys(private val secure: SecureStore) : ChatKeys {
 
   /** The new key becomes current; every earlier key moves to the history so old messages stay readable. */
   override suspend fun save(chatId: String, key: Enc1Key) = change(chatId) { now ->
-    if (now.current?.keyId == key.keyId) null else listOf(key) + now.all.filter { it.keyId != key.keyId }
+    if (now.current?.keyId == key.keyId) return@change
+    write(chatId, key, now.all.filter { it.keyId != key.keyId })
   }
 
   override suspend fun saveOlder(chatId: String, key: Enc1Key) = change(chatId) { now ->
-    if (now.current == null) listOf(key) + now.all else if (now.all.any { it.keyId == key.keyId }) null else now.all + key
+    when {
+      now.all.any { it.keyId == key.keyId } && now.current != null -> Unit
+      now.current != null -> write(chatId, now.current, now.all.drop(1) + key)
+      // There is a current key, only not readable right now: it must stay the current one.
+      secure.has(PREFIX + chatId) -> write(chatId, null, now.all.filter { it.keyId != key.keyId } + key)
+      else -> write(chatId, key, now.all.filter { it.keyId != key.keyId })
+    }
   }
 
-  /** [next]: all keys, current first; null = nothing to do. */
-  private suspend fun change(chatId: String, next: (Entry) -> List<Enc1Key>?) = withContext(Dispatchers.IO) {
+  private suspend fun change(chatId: String, block: (Entry) -> Unit) = withContext(Dispatchers.IO) {
     writing.withLock {
-      val keys = next(entry(chatId)) ?: return@withLock
-      secure.putAll(mapOf(PREFIX + chatId to keys.first().encoded, OLD + chatId to keys.drop(1).joinToString(",") { it.encoded }.ifEmpty { null }))
-      cache[chatId] = Entry(keys.first(), keys)
-      _version.update { it + 1 }
+      var now = entry(chatId)
+      for (pause in listOf(100L, 300L, 600L)) { if (!now.unread) break; delay(pause); now = entry(chatId) }
+      block(now)
     }
+  }
+
+  /** [current] null: leaves that entry alone. What cannot be read is moved aside, never overwritten: these keys are the only copy. */
+  private fun write(chatId: String, current: Enc1Key?, older: List<Enc1Key>) {
+    val values = mutableMapOf(OLD + chatId to older.joinToString(",") { it.encoded }.ifEmpty { null })
+    if (current != null) values[PREFIX + chatId] = current.encoded
+    secure.putAll(values, keepUnreadable = true)
+    cache.remove(chatId)
+    _version.update { it + 1 }
   }
 
   override suspend fun all(): Map<String, Enc1Key> = withContext(Dispatchers.IO) {
     secure.keys(PREFIX).mapNotNull { k -> k.removePrefix(PREFIX).let { id -> key(id)?.let { id to it } } }.toMap()
   }
 
+  // Only the id: the key itself is in the history, so losing this costs nothing but the settling.
+  override suspend fun pendingKeyId(chatId: String): String? = if (secure.has(PENDING + chatId)) withContext(Dispatchers.IO) { secure.get(PENDING + chatId) } else null
+  override suspend fun setPendingKeyId(chatId: String, keyId: String?) {
+    if (keyId == null && !secure.has(PENDING + chatId)) return
+    withContext(Dispatchers.IO) { secure.putAll(mapOf(PENDING + chatId to keyId)) }
+  }
+
   /** Drops the keys held in memory (sign-out; the stored ones go with [SecureStore.clear]). */
   fun forget() { cache.clear(); _version.update { it + 1 } }
 
-  private companion object { const val PREFIX = "chatkey:"; const val OLD = "chatkeyold:" }
+  private companion object { const val PREFIX = "chatkey:"; const val OLD = "chatkeyold:"; const val PENDING = "chatkeynew:" }
 }
 
 /** Invites this phone made, to show the same code again. The token lets people in, so it is stored like a key. */

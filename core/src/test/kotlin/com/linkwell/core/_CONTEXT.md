@@ -25,6 +25,8 @@ Verified: 2026-12-23
 - Does: `FakeStore` (incl. `otherSenderName`, attachments), `FakeKeys`, `FakeMedia`, `FakeHub` (+ read events, peers, avatars, blobs with an in-memory object store `transfer`) (cursor rules like the real hub, global-cursor `changes`, `inject` for out-of-order messages, `reads` log).
 ### [SendingTest.kt](./SendingTest.kt)
 - Does: offline queue and order, unclear → FAILED, no second copy on retry, recovery after a kill.
+### [ReviewBugsTest.kt](./ReviewBugsTest.kt)
+- Does: one test per bug proven in the 2026-12-23 review (double send, missed late commit, file left after delete, stale app token), now fixed; also hosting error pages and making a new key (refused, lost answer, kill).
 ### [EngineWorkTest.kt](./EngineWorkTest.kt)
 - Does: how many writes a sync makes, delete with undo (incl. kill), keys and unlocking, watching joins, call lines.
 ### [AccountAgainTest.kt](./AccountAgainTest.kt)

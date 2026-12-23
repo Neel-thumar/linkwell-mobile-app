@@ -13,6 +13,7 @@ Verified: 2026-12-23
 - Does: implements all three for one server. Account auth (`account()`): app token as `Authorization: Bearer hubs_` (from the `appToken` lambda or the last `appLogin`), else cookie + CSRF from login/signup. `hasAccountSession`. Maps HTTP errors to `HubException`.
 - How: calls use `enqueue` inside `suspendCancellableCoroutine`, so cancelling a coroutine aborts the HTTP call (needed for the 25 s changes long-poll).
 - Careful: file bytes use a separate client (`transferHttp`, 10 min call timeout, no cookies) and send the signed headers except Content-Length/Host. assignDevice PUT is sent with no body (hub 400s on empty JSON). Read timeout 70 s because the hosted hub can take about a minute to wake. A 401 on a CSRF call clears the cookie session so `AccountFlows` logs in again (old hubs only). `appLogin` clears cookies. `logout` throws on failure (callers wrap it).
+- `postOnce` marks bodies one-shot for requests that must not happen twice (publish, create device/chat/invite/token, start call, call signal): OkHttp otherwise repeats them by itself on a dead kept connection.
 - One base client is shared (lazy, TLS set up once), with a dispatcher per hub object; JSON is decoded on Dispatchers.Default. `networkChanged()` drops old connections. `AccountApi.devices/enableDevice/disableDevice`.
 - Careful: `Network.requestSent` decides whether a message may be sent again by itself. It is false only when no request byte was written; when unsure it must stay true.
 ### [HubDtos.kt](./HubDtos.kt)
@@ -22,3 +23,6 @@ Verified: 2026-12-23
 ### [HubCapabilities.kt](./HubCapabilities.kt)
 - Does: every hub limit, poll interval and feature in one place. Defaults = oldest supported hub; `from(CapabilitiesResponse)` overlays the hub's limits and `features`. Flags: `appSessions`, `changesFeed` (changes + changes-wait + wait > 0), `deviceSignOut`, `readEvents`, `presence`, `avatars`, `blobs`, `calls` (+ `stunServers`, `callRingSeconds`, `callSetupSeconds`, `callSignalMaxBytes`), `videoCalls` (`video-calls` and `calls`); limits incl. `avatarMaxBytes`, `blobMaxBytes`, `blobTtlDays`; `fromHub`.
 - Careful: new hub features must be gated on a flag here; production gets them only after the owner releases. See [sync topic](../../../../../../../../_context/sync.md#future-switches-where-to-change).
+
+## Lessons
+- 2026-12-23 A 4xx without the hub's `{"error":{"code"}}` body comes from the hosting (hub down, deploying) and is `Server(fromHub = false)`, never "signed out", "no access" or "old hub". Shared by both clients: `hubError` in [HubException](./HubException.kt).

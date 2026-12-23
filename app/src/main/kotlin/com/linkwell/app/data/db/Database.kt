@@ -306,6 +306,21 @@ interface ChatDao {
     ORDER BY createdAt, rowid""",
   )
   suspend fun unsent(chatId: String): List<MessageEntity>
+  @Query("SELECT * FROM messages WHERE chatId = :chatId AND cursor IS NULL AND serverId IS NULL AND mine = 1 AND hidden = 1 AND state != 'SENT' ORDER BY createdAt, rowid")
+  suspend fun hiddenUnsent(chatId: String): List<MessageEntity>
+
+  /** Wallpaper settings of all chats that have their own. */
+  @Query("SELECT wallpaper FROM chat_prefs WHERE wallpaper IS NOT NULL") suspend fun wallpapers(): List<String>
+
+  // Clearing a chat (ChatStore.clearChat says which rows stay, empty and hidden).
+  @Query(
+    """DELETE FROM messages WHERE chatId = :chatId
+    AND NOT (serverId IS NOT NULL AND COALESCE(cursor, 0) > :keepAfter)
+    AND NOT (serverId IS NULL AND mine = 1 AND hidden = 1 AND deleted = 1)""",
+  )
+  suspend fun clearMessages(chatId: String, keepAfter: Long)
+  @Query("UPDATE messages SET body = NULL, raw = NULL, content = 'TEXT', hidden = 1, deleted = 1 WHERE chatId = :chatId AND serverId IS NOT NULL")
+  suspend fun emptyMessages(chatId: String)
   @Query("SELECT * FROM messages WHERE chatId = :chatId AND cursor IS NOT NULL ORDER BY cursor DESC, createdAt DESC LIMIT 1")
   suspend fun newest(chatId: String): MessageEntity?
   @Query("SELECT * FROM pending_ops WHERE kind = 'local-delete'") suspend fun localDeletes(): List<PendingOpEntity>

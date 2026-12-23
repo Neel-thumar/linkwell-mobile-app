@@ -17,6 +17,15 @@ class RoomChatStore(private val dao: ChatDao, private val db: AppDatabase) : Cha
   override suspend fun <T> batch(block: suspend () -> T): T = db.withTransaction { block() }
   override suspend fun deleteMessage(localId: String) = dao.deleteMessage(localId)
   override suspend fun unsentMessages(chatId: String) = dao.unsent(chatId).map { it.toModel() }
+  override suspend fun hiddenUnsent(chatId: String) = dao.hiddenUnsent(chatId).map { it.toModel() }
+  override suspend fun clearChat(chatId: String, keepAfter: Long) = db.withTransaction {
+    dao.clearMessages(chatId, keepAfter)
+    dao.emptyMessages(chatId)
+    dao.deleteReactions(chatId)
+    dao.deleteStarred(chatId)
+    dao.deletePendingOpsOf(chatId)
+    dao.deleteAttachments(chatId)
+  }
   override suspend fun newestMessage(chatId: String) = dao.newest(chatId)?.toModel()
   override suspend fun localDeletes() = dao.localDeletes().map { it.toModel() }
   override suspend fun chats() = dao.chats().map { it.toModel() }

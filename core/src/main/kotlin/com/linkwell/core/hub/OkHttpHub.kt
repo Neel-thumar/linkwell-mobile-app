@@ -7,6 +7,7 @@ import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -27,6 +28,7 @@ import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import okio.BufferedSink
 
 /** Lenient on input (unknown fields), exact on output. */
 val HubJson = Json { ignoreUnknownKeys = true; explicitNulls = false; encodeDefaults = true }
@@ -55,7 +57,8 @@ class OkHttpHub(
   /** Token from [appLogin] during sign-in, before an Identity holds it. */
   @Volatile private var loginAppToken: String? = null
 
-  private fun currentAppToken(): String? = loginAppToken ?: appToken()
+  // The identity's token first: after signing in again the one remembered from an earlier login is dead.
+  private fun currentAppToken(): String? = appToken() ?: loginAppToken
 
   val hasAccountSession: Boolean get() = currentAppToken() != null || csrfToken != null
 
@@ -108,7 +111,7 @@ class OkHttpHub(
   override suspend fun revokeAppSession(sessionId: String) =
     callUnit(request("auth/app-sessions/$sessionId", "DELETE", null).account())
 
-  override suspend fun createDevice(name: String): DeviceDto = call(post("devices", obj { put("name", name) }).account())
+  override suspend fun createDevice(name: String): DeviceDto = call(postOnce("devices", obj { put("name", name) }).account())
 
   override suspend fun devices(): List<DeviceDto> = call<DeviceListResponse>(get("devices?limit=100").account()).devices
 
@@ -124,14 +127,14 @@ class OkHttpHub(
       put("ttlDays", ttlDays)
       put("label", label)
     }
-    return call<IssueCredentialResponse>(post("credentials", body).account()).token
+    return call<IssueCredentialResponse>(postOnce("credentials", body).account()).token
   }
 
   override suspend fun channels(): List<ChannelDto> = call<ChannelListResponse>(get("channels?limit=100").account()).channels
 
   override suspend fun createChannel(type: String, name: String, retentionCount: Int, maxPayloadBytes: Int): ChannelDto =
     call(
-      post("channels", obj {
+      postOnce("channels", obj {
         put("type", type); put("name", name); put("retentionCount", retentionCount); put("maxPayloadBytes", maxPayloadBytes)
       }).account(),
     )
@@ -148,7 +151,7 @@ class OkHttpHub(
       put("audience", "account"); put("role", "member"); put("ttlDays", ttlDays); put("history", history)
       put("maxUses", maxUses?.let(::JsonPrimitive) ?: kotlinx.serialization.json.JsonNull)
     }
-    return call<CreateInviteResponse>(post("channels/$channelId/invites", body).account()).token
+    return call<CreateInviteResponse>(postOnce("channels/$channelId/invites", body).account()).token
   }
 
   override suspend fun acceptInvite(token: String): AcceptInviteResponse =
@@ -194,7 +197,7 @@ class OkHttpHub(
   }
 
   override suspend fun publish(channelId: String, payload: JsonElement, replyTo: String?): MessageDto =
-    call(post("channels/$channelId/messages", buildJsonObject { put("payload", payload); replyTo?.let { put("replyTo", it) } }).bearer())
+    call(postOnce("channels/$channelId/messages", buildJsonObject { put("payload", payload); replyTo?.let { put("replyTo", it) } }).bearer())
 
   override suspend fun members(channelId: String): List<MemberDto> =
     call<MemberListResponse>(get("channels/$channelId/members").bearer()).members
@@ -251,13 +254,13 @@ class OkHttpHub(
   // ---- calls ----
   // Audio keeps the body-less POST (works on every hub); video sends JSON (never an empty JSON body).
   override suspend fun startCall(channelId: String, video: Boolean): CallDto =
-    call(post("channels/$channelId/calls", if (video) obj { put("media", "video") } else null).bearer())
+    call(postOnce("channels/$channelId/calls", if (video) obj { put("media", "video") } else null).bearer())
   override suspend fun call(callId: String): CallDto = call(get("calls/$callId").bearer())
   override suspend fun acceptCall(callId: String): CallDto = call(post("calls/$callId/accept", null).bearer())
   override suspend fun endCall(callId: String): CallDto = call(post("calls/$callId/end", null).bearer())
   override suspend fun callConnected(callId: String): CallDto = call(post("calls/$callId/connected", null).bearer())
   override suspend fun sendCallSignal(callId: String, type: String, data: String) =
-    callUnit(post("calls/$callId/signals", obj { put("type", type); put("data", data) }).bearer())
+    callUnit(postOnce("calls/$callId/signals", obj { put("type", type); put("data", data) }).bearer())
   override suspend fun callSignals(callId: String, after: Int, waitSeconds: Int): CallSignalsResponse {
     val url = api.resolve("calls/$callId/signals")!!.newBuilder()
       .addQueryParameter("after", after.toString()).addQueryParameter("wait", waitSeconds.toString()).build()
@@ -270,6 +273,20 @@ class OkHttpHub(
   private fun post(path: String, body: JsonElement?) = request(path, "POST", body)
   private fun request(path: String, method: String, body: JsonElement?): Request.Builder =
     Request.Builder().url(api.resolve(path)!!).method(method, body?.toString()?.toRequestBody(JSON) ?: EMPTY)
+
+  /**
+   * For requests that must not happen twice: OkHttp otherwise repeats a request by itself when a kept
+   * connection turns out to be dead, although the hub may have received it.
+   */
+  private fun postOnce(path: String, body: JsonElement?) =
+    Request.Builder().url(api.resolve(path)!!).post(OneShot(body?.toString()?.toRequestBody(JSON) ?: EMPTY))
+
+  private class OneShot(private val body: RequestBody) : RequestBody() {
+    override fun contentType() = body.contentType()
+    override fun contentLength() = body.contentLength()
+    override fun writeTo(sink: BufferedSink) = body.writeTo(sink)
+    override fun isOneShot() = true
+  }
 
   /** App token as bearer if we have one, else the cookie session's CSRF header. */
   private fun Request.Builder.account() = apply {
@@ -289,7 +306,13 @@ class OkHttpHub(
   // Parsing a page of 100 messages takes milliseconds: never on the caller's (maybe the main) thread.
   private suspend inline fun <reified T> call(builder: Request.Builder): T {
     val bytes = executeBytes(builder)
-    return withContext(Dispatchers.Default) { HubJson.decodeFromString(bytes.decodeToString()) }
+    return withContext(Dispatchers.Default) {
+      try {
+        HubJson.decodeFromString(bytes.decodeToString())
+      } catch (e: SerializationException) {
+        throw HubException.Server(200, "Unexpected answer", fromHub = false) // a login page of a Wi-Fi network, for example
+      }
+    }
   }
 
   private suspend fun callUnit(builder: Request.Builder) { executeBytes(builder) }
@@ -309,27 +332,19 @@ class OkHttpHub(
       }
 
       override fun onResponse(call: Call, response: Response) {
-        val result = runCatching { read(response) }
+        val result = runCatching { read(response, hub = plain === http) }
         if (cont.isActive) result.fold({ cont.resume(it) }, { cont.resumeWithException(it) })
       }
     })
   }
 
-  private fun read(response: Response): ByteArray = response.use { r ->
+  private fun read(response: Response, hub: Boolean): ByteArray = response.use { r ->
     val bytes = try { r.body.bytes() } catch (e: IOException) { throw HubException.Network(e) }
     if (r.isSuccessful) return@use bytes
     val text = bytes.decodeToString()
-    val message = runCatching { HubJson.decodeFromString<ErrorBody>(text).error.message }.getOrNull()?.takeIf { it.isNotBlank() } ?: "HTTP ${r.code}"
-    throw when (r.code) {
-      400 -> HubException.BadRequest(message)
-      401 -> HubException.Unauthorized(message).also { if (r.request.header("X-CSRF-Token") != null) csrfToken = null }
-      403 -> HubException.Forbidden(message)
-      404 -> HubException.NotFound(message)
-      409 -> HubException.Conflict(message)
-      410 -> HubException.Gone(message)
-      429 -> HubException.RateLimited(r.header("Retry-After")?.toLongOrNull() ?: 5)
-      else -> HubException.Server(r.code, message)
-    }
+    if (r.code == 401 && r.request.header("X-CSRF-Token") != null) csrfToken = null
+    // The object store speaks no hub JSON; there the status itself counts (404 = the file is gone).
+    throw if (!hub && r.code == 404) HubException.NotFound("HTTP 404") else hubError(r.code, text, r.header("Retry-After"))
   }
 
   /** Set as soon as OkHttp starts writing the request (on any attempt): from then on the hub may have it. */

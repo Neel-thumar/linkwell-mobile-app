@@ -18,3 +18,4 @@ Verified: 2026-12-23
 ## Decisions
 - 2026-12-23 Signing in again keeps the device id: "mine", edits, read positions and memberships hang on it. `PATCH /devices/:id` with the new account session proves ownership (404 for someone else's device) and turns the device back on.
 - 2026-12-23 `keysFromPhone` redeems the other phone's code and switches that new device off at once; it is refused when it cannot be switched off, so active devices never pile up. A disabled entry stays listed on the hub.
+- 2026-12-23 `makeNewKey` stores the key as pending, tells the hub, then switches. Reason: a key the hub does not know is filed as old by everyone who scans it. `publishKeyId` hides failures; only old code calls it.

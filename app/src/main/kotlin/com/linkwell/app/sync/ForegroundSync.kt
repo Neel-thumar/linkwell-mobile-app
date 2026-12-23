@@ -129,7 +129,7 @@ class ForegroundSync(private val container: AppContainer) : DefaultLifecycleObse
             try {
               container.refreshHubOrThrow(session)
             } catch (e: HubException) {
-              if (e is HubException.Network || e is HubException.RateLimited || (e is HubException.Server && e.status in 502..504)) throw e
+              if (e is HubException.Network || e is HubException.RateLimited || (e is HubException.Server && (!e.fromHub || e.status in 502..504))) throw e
               // It answers, but not this question: go on the old way and ask again later.
               oldWay = true
             }
@@ -209,6 +209,7 @@ class ForegroundSync(private val container: AppContainer) : DefaultLifecycleObse
       failed(seenKick)
       delay(e.retryAfterSeconds.coerceAtLeast(1) * 1000)
     } catch (e: Exception) {
+      if (!current(session)) return false // signed out meanwhile
       // Network or a sleeping hub: back off up to 30 s, keep the app usable offline.
       _status.value = SyncStatus.OFFLINE
       link.update { it.copy(tryingSince = it.tryingSince ?: now(), refused = isRefusal(e)) }

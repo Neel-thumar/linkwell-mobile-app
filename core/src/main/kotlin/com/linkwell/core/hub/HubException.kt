@@ -16,12 +16,35 @@ sealed class HubException(message: String, cause: Throwable? = null) : Exception
   class BadRequest(message: String) : HubException(message)
   /** 429: wait [retryAfterSeconds] before trying again. */
   class RateLimited(val retryAfterSeconds: Long) : HubException("Rate limited, retry in ${retryAfterSeconds}s")
-  /** 5xx or an unexpected status. */
-  class Server(val status: Int, message: String) : HubException(message)
+  /**
+   * 5xx or an unexpected status. [fromHub] false: something in front of the hub answered (its hosting while
+   * the hub is down or deploying), so the status says nothing about chats, tokens or features.
+   */
+  class Server(val status: Int, message: String, val fromHub: Boolean = true) : HubException(message)
   /** No connection, DNS, timeout (the hosted hub can take up to a minute to wake). */
   class Network(
     cause: Throwable,
     /** False only when no byte of the request can have left the phone (no internet, no connection made). True when in doubt. */
     val requestSent: Boolean = true,
   ) : HubException(cause.message ?: "Network error", cause)
+}
+
+/**
+ * The failure an error answer stands for. The hub always sends `{"error":{"code",...}}`; a 4xx without it
+ * comes from a proxy and must not be read as "signed out", "no access" or "old hub".
+ */
+internal fun hubError(status: Int, body: String, retryAfter: String?): HubException {
+  val error = runCatching { HubJson.decodeFromString<ErrorBody>(body).error }.getOrNull()
+  val message = error?.message?.takeIf { it.isNotBlank() } ?: "HTTP $status"
+  return when {
+    status == 429 -> HubException.RateLimited(retryAfter?.toLongOrNull() ?: 5)
+    error == null && status < 500 -> HubException.Server(status, message, fromHub = false)
+    status == 400 -> HubException.BadRequest(message)
+    status == 401 -> HubException.Unauthorized(message)
+    status == 403 -> HubException.Forbidden(message)
+    status == 404 -> HubException.NotFound(message)
+    status == 409 -> HubException.Conflict(message)
+    status == 410 -> HubException.Gone(message)
+    else -> HubException.Server(status, message, fromHub = error != null)
+  }
 }
