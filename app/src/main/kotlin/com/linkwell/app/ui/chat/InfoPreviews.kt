@@ -16,16 +16,16 @@ private val bar = SnackbarHostState()
 @Composable private fun Privacy(s: ChatPrivacyState) = ChatPrivacyContent(s, bar, ChatPrivacyEvents())
 
 private val friend = ChatInfoState(
-  "Priya Shah", realName = "priya92", presence = "Last seen today at 14:05", canShowCode = true, starred = 3, messages = 412, exit = ChatExit.DELETE_FOR_EVERYONE,
+  "Priya Shah", realName = "priya92", presence = "Last seen today at 14:05", canShowCode = true, starred = 3, messages = 412, alerts = alertsWords(null), exit = ChatExit.DELETE_FOR_EVERYONE,
 )
 private val trip = ChatInfoState(
-  "Goa trip", kind = AvatarKind.Group, group = true, presence = "2 online", canRenameGroup = true, canShowCode = true, ownWallpaper = true, pinned = true, messages = 1280, exit = ChatExit.LEAVE,
+  "Goa trip", kind = AvatarKind.Group, group = true, presence = "2 online", canRenameGroup = true, canShowCode = true, ownWallpaper = true, pinned = true, muted = true, alerts = "Muted until today at 18:30.", messages = 1280, exit = ChatExit.LEAVE,
   iAmOwner = true, people = listOf(InfoPerson("1", "neel", me = true, owner = true), InfoPerson("2", "Ravi", online = true), InfoPerson("3", "Aunt Meena", readOnly = true)),
 )
 private val left = ChatInfoState("Old flat", kind = AvatarKind.Group, group = true, gone = true, messages = 57, exit = ChatExit.REMOVE_FROM_PHONE)
 
-@Preview(widthDp = 360, heightDp = 1150) @Composable internal fun InfoFriend() = LinkWellTheme(false, true) { Info(friend) }
-@Preview(widthDp = 360, heightDp = 1300) @Composable internal fun InfoGroupDark() = LinkWellTheme(true, true) { Info(trip) }
+@Preview(widthDp = 360, heightDp = 1300) @Composable internal fun InfoFriend() = LinkWellTheme(false, true) { Info(friend) }
+@Preview(widthDp = 360, heightDp = 1450) @Composable internal fun InfoGroupDark() = LinkWellTheme(true, true) { Info(trip) }
 @Preview(widthDp = 360, heightDp = 2000, fontScale = 2f) @Composable internal fun InfoGroupBig() = LinkWellTheme(false, true) { Info(trip) }
 @Preview(widthDp = 360, heightDp = 900) @Composable internal fun InfoGone() = LinkWellTheme(false, true) { Info(left) }
 @Preview(widthDp = 360, heightDp = 1200) @Composable internal fun InfoOffline() = LinkWellTheme(false, true) { Info(trip.copy(people = null, peopleFailed = true, exit = null, exitUnknown = true, privacy = ChatPrivacy.CodeChanged)) }

@@ -122,6 +122,7 @@ fun ChatListRow(
   unread: Int = 0,
   markedUnread: Boolean = false,
   pinned: Boolean = false,
+  muted: Boolean = false,
   waiting: Boolean = false,
   avatar: @Composable () -> Unit,
   onLongClick: () -> Unit,
@@ -157,6 +158,7 @@ fun ChatListRow(
           draft?.takeIf { it.isNotBlank() } ?: preview, style = MaterialTheme.typography.bodyMedium, maxLines = if (large || waiting) 2 else 1, overflow = TextOverflow.Ellipsis,
           color = when { waiting -> c.accent; fresh -> c.ink; else -> c.inkSoft }, modifier = Modifier.weight(1f),
         )
+        if (muted) Icon(LwIcons.AlertsOff, "Muted", Modifier.size(Sizes.iconTiny), tint = c.inkSoft)
         if (pinned) Icon(LwIcons.PinFill, "Pinned", Modifier.size(Sizes.iconTiny), tint = c.inkSoft)
         if (fresh) CountBadge(unread)
       }

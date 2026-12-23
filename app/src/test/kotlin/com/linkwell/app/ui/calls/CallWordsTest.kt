@@ -31,4 +31,9 @@ class CallWordsTest {
     assertEquals("No answer", endText(CallEnd.MISSED, "Priya", iCalled = true))
     assertEquals("The call had already ended", endText(CallEnd.MISSED, "Priya", iCalled = false))
   }
+
+  @Test fun `an unreachable phone is not blamed on a closed app when calls wake it`() {
+    assertTrue("open" in endText(CallEnd.OFFLINE, "Priya", iCalled = true))
+    assertFalse("open" in endText(CallEnd.OFFLINE, "Priya", iCalled = true, wakes = true))
+  }
 }

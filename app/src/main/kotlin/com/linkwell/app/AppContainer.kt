@@ -86,7 +86,7 @@ class Session(
   /** Voice calls (hub feature `calls`); idle unless the user calls or a call rings. */
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
   val calls = com.linkwell.core.calls.CallEngine(
-    hub, peerLinks, { this.caps.stunServers }, { this.caps.callSetupSeconds * 1000L },
+    hub, peerLinks, { this.caps.stunServers }, { this.caps.callSetupMs },
     scope, onFinished = { chatId, line -> scope.launch { runCatching { engine.addCallLine(chatId, line) } } },
   )
 
@@ -194,6 +194,10 @@ class AppContainer(context: Context) {
   /** Goes up when the current session got new credentials ([signInAgain]); sync then starts again. */
   val signIns: StateFlow<Int> = _signIns.asStateFlow()
 
+  private val _capsRead = MutableStateFlow(0)
+  /** Goes up when the hub told what it can do: [Session.caps] may have changed. */
+  val capsRead: StateFlow<Int> = _capsRead.asStateFlow()
+
   /** Chat on screen right now (polled faster and marked read). */
   val openChatId = MutableStateFlow<String?>(null)
 
@@ -270,6 +274,7 @@ class AppContainer(context: Context) {
 
   private suspend fun learned(s: Session, caps: HubCapabilities) {
     s.caps = caps
+    _capsRead.update { it + 1 }
     scope.launch { runCatching { s.flows.tidy() } }
     val before = s.identity
     try {

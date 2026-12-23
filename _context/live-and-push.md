@@ -9,7 +9,7 @@ Verified: 2026-12-24 (plan checked against the hub's code; the app side is not b
 - A "New message" notification and a real incoming-call screen while it is closed. Mute per chat.
 
 ## Blocker found
-The hub pushes only `chat.message` (`packages/application/src/push.ts`, `messagePublished`). Every chat this app creates is a JSON channel (`json.message`), so normal LinkWell messages send NO push. Requested as R-13 in the bridge: an optional `notify: true` on publish (feature `push-notify`). The hub cannot read encrypted messages, so only the sender knows a text from a reaction. Call pushes are not affected.
+The hub pushes only `chat.message` (`packages/application/src/push.ts`, `messagePublished`). Every chat this app creates is a JSON channel (`json.message`), so without a flag normal LinkWell messages send NO push. Solved by R-13, in the hub code since 2026-12-24: an optional `notify: true` on publish (feature `push-notify`). The hub cannot read encrypted messages, so only the sender knows a text from a reaction. Call pushes are not affected.
 
 ## How it works: live (app on screen)
 1. `HubCapabilities.liveUpdates` = `liveWebSocket` + feature `live-events`. Else the long-poll stays, as in [sync](./sync.md).
@@ -23,9 +23,9 @@ The hub pushes only `chat.message` (`packages/application/src/push.ts`, `message
 
 ## How it works: push (app not on screen)
 1. Firebase without the Google services plugin: the build reads `.local/google-services.json` (git-ignored) into BuildConfig fields and the app calls `FirebaseApp.initializeApp` with `FirebaseOptions`. File missing = push is off and the build still works (same pattern as the release key). The repo is public.
-2. Token: `PUT /devices/me/push` after sign-in, in `onNewToken`, and on start if it changed or `GET` says `registered: false`. Sign-out: `DELETE` and drop the token.
-3. `message`: show "New message" (owner's text: no sender, no content). No fetching in the background; opening the app catches up. Skip when that chat is on screen or the cursor is already read. Tap opens the chat, behind the app lock.
-4. `call`: CallStyle notification with full-screen intent, on its own ringing channel, `setTimeoutAfter(expiresAt)`. Answer opens the app, then the microphone service starts (it may not start from the background). Go by call id: push and socket can both report a call. `call.ended` stops the ringing.
+2. Token: `PUT /devices/me/push` after sign-in, in `onNewToken`, and on start if it changed or `GET` says `registered: false`. Sign-out: the hub's device sign-out ends it there, and the token is deleted at Google (later, if offline).
+3. `message`: one notification for all chats, "New message" or "New messages in N chats" (owner's rule: no sender, no content). No fetching in the background; opening the app catches up. Skip when that chat is on screen or the cursor is already read. Tap opens the chat, behind the app lock.
+4. `call`: CallStyle notification with full-screen intent, on its own ringing channel, ends at `expiresAt`. Answer opens the call page (5), then the microphone service starts (it may not start from the background). Go by call id: push and socket can both report a call. `call.ended` stops the ringing.
 5. The page shown over the phone's lock screen is its own activity with only the call on it. `MainActivity` must never show over the lock screen: it would open the chats.
 6. Asking for the notification permission: after sign-in with one plain sentence why, never at first launch. Settings: state, test button (`POST /devices/me/push/test`), way to Android's settings for full-screen calls and battery.
 7. Caller: "Ringing" until the hub ends the call (`missed`), up to `calls.pushedRingSeconds`, not a fixed 30 s.
@@ -46,6 +46,7 @@ The hub pushes only `chat.message` (`packages/application/src/push.ts`, `message
 - The owner's old rule "no background work until the hub has push" is met by this: nothing runs in the background, Google wakes the app.
 
 ## Status
+- 2026-12-24 part B built (JVM-tested, not yet on a phone): [app/push](../app/src/main/kotlin/com/linkwell/app/push/_CONTEXT.md), [app/calls](../app/src/main/kotlin/com/linkwell/app/calls/_CONTEXT.md). Texts and files send `notify: true`; edits, deletes, reactions, renames, computer commands `false`.
 - 2026-12-24 plan written, flags added, R-13 requested. Parts A and B in progress on branch `live-push`.
 
 ## Related

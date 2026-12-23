@@ -49,6 +49,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.linkwell.app.app
+import com.linkwell.app.calls.SOMEONE
 import com.linkwell.app.ui.chat.suggestDraft
 import com.linkwell.app.ui.common.AppScope
 import com.linkwell.app.ui.common.clock
@@ -87,14 +88,25 @@ object CallPermissions {
 }
 
 /**
+ * [hideName]: whoever holds the locked phone must not read who is calling. [answerNow]: Answer was tapped on the notification;
+ * [answerTaken] confirms it. [unlock]: gets the phone's lock out of the way of Android's own questions, then says whether it worked.
+ */
+class OwnCallPage(val hideName: Boolean, val answerNow: Boolean, val answerTaken: () -> Unit, val unlock: ((Boolean) -> Unit) -> Unit)
+
+/** The page for a call that was over before it could be shown. */
+@Composable
+fun CallOver() = CallContent(CallView(CallPhase.Over, SOMEONE, endText(CallEnd.MISSED, SOMEONE, iCalled = false)), CallEvents(), avatar = { PeerAvatar(null, null, SOMEONE, Sizes.avatarHero) })
+
+/**
  * Full-screen call UI above the whole app: incoming (Answer, Decline), calling, connecting, in the call and a short note on why it ended.
  * Voice: photo, name, time, Mute, Speaker, End. Video: the other person full screen (their photo while their camera is off), my picture
  * in a corner (mirrored for the front camera), plus camera on/off and flip.
  * Shown whenever the session's [com.linkwell.core.calls.CallEngine] is not idle, and after a call nobody could take until it is closed:
  * the engine's own note is gone after 2.5 s, too short to choose "Send a message". That part lives here only; the engine is idle by then.
+ * [page]: alone on [com.linkwell.app.calls.CallActivity], where nothing may lead into the app; null inside the app.
  */
 @Composable
-fun CallOverlay() {
+fun CallOverlay(page: OwnCallPage? = null) {
   val context = LocalContext.current
   val container = context.app.container
   val session = container.session.collectAsStateWithLifecycle().value ?: return
@@ -148,10 +160,14 @@ fun CallOverlay() {
   }
   fun answer() {
     val missing = with(CallPermissions) { context.missing(video) }
-    if (missing.isEmpty()) calls.accept() else askToAnswer.launch(missing)
+    if (missing.isEmpty()) calls.accept()
+    else if (page == null) askToAnswer.launch(missing)
+    // Not unlocked: the call goes on ringing, and Answer can be tapped again.
+    else page.unlock { open -> if (open && calls.state.value is CallState.Incoming) askToAnswer.launch(missing) }
   }
+  if (page?.answerNow == true) LaunchedEffect(s) { if (s is CallState.Incoming) answer(); page.answerTaken() }
 
-  val name = when (s) {
+  val name = if (page?.hideName == true) SOMEONE else when (s) {
     is CallState.Incoming -> s.peerName
     is CallState.Outgoing -> s.peerName
     is CallState.Connecting -> s.peerName
@@ -186,7 +202,7 @@ fun CallOverlay() {
   BackHandler { if (offerMessage) close() }
 
   val peers by session.engine.peers.collectAsStateWithLifecycle()
-  val face = remember(peers, chatId) { chatId?.let { id -> peers.inChat(id).firstOrNull { it.avatarVersion != null } } }
+  val face = if (page?.hideName == true) null else remember(peers, chatId) { chatId?.let { id -> peers.inChat(id).firstOrNull { it.avatarVersion != null } } }
   val view = CallView(
     phase = when (s) { is CallState.Incoming -> CallPhase.Ringing; is CallState.Ended -> CallPhase.Over; else -> CallPhase.On },
     name = name, video = video, muted = muted, cameraOn = cameraOn, speaker = speaker,
@@ -195,7 +211,7 @@ fun CallOverlay() {
       is CallState.Outgoing -> "Calling…"
       is CallState.Connecting -> "Connecting…"
       is CallState.Connected -> null
-      is CallState.Ended -> endText(s.why, name, iCalled)
+      is CallState.Ended -> endText(s.why, name, iCalled, wakes = session.caps.pushCalls)
       CallState.Idle -> null
     },
     sinceMs = (s as? CallState.Connected)?.sinceMs,
@@ -352,11 +368,12 @@ internal fun askText(name: String, missing: List<String>): String? {
   }
 }
 
-internal fun endText(why: CallEnd, name: String, iCalled: Boolean) = when (why) {
+/** [wakes]: a call also rings a closed app, so "not open" is not the reason. */
+internal fun endText(why: CallEnd, name: String, iCalled: Boolean, wakes: Boolean = false) = when (why) {
   CallEnd.DECLINED -> "$name can't talk now"
   CallEnd.MISSED -> if (iCalled) "No answer" else "The call had already ended"
   CallEnd.HUNG_UP, CallEnd.NONE -> "Call ended"
-  CallEnd.OFFLINE -> "$name doesn't have LinkWell open. Calls only work when you both do."
+  CallEnd.OFFLINE -> if (wakes) "$name's phone can't be reached right now" else "$name doesn't have LinkWell open. Calls only work when you both do."
   CallEnd.BUSY -> "$name is on another call"
   CallEnd.UNAVAILABLE -> "Calls don't work in this chat"
   CallEnd.FAILED -> "Couldn't connect. Some networks block calls. Another Wi-Fi or mobile data may work."

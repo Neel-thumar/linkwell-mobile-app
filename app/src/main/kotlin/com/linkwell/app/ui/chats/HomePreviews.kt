@@ -16,9 +16,9 @@ import com.linkwell.app.ui.theme.LinkWellTheme
 import com.linkwell.app.ui.theme.Sizes
 
 private val lines = listOf(
-  ChatLine("1", "Aunt Meena", "Did you eat? Call me when you are free", "14:05", AvatarKind.Person, unread = 2, pinned = true),
+  ChatLine("1", "Aunt Meena", "Did you eat? Call me when you are free", "14:05", AvatarKind.Person, unread = 2, pinned = true, muted = true),
   ChatLine("2", "Priya Shah", "See you at the station", "13:40", AvatarKind.Person, status = MessageStatus.Read),
-  ChatLine("3", "Goa trip", "Ravi: 📷 Photo", "12:18", AvatarKind.Group, unread = 14),
+  ChatLine("3", "Goa trip", "Ravi: 📷 Photo", "12:18", AvatarKind.Group, unread = 14, muted = true),
   ChatLine("4", "Dev Patel", "Will send the file tonight", "11:02", AvatarKind.Person, status = MessageStatus.WaitingToSend),
   ChatLine("5", WAITING_TITLE, WAITING_TEXT, "", AvatarKind.Person, waiting = true),
   ChatLine("6", "Zoya", "No messages yet", "", AvatarKind.Person, draft = "Happy birthday! I wanted to"),
@@ -60,7 +60,12 @@ private val found = Hits("sta", listOf(
 @Preview(widthDp = 360) @Composable fun NewSheetOtherDark() = LinkWellTheme(true, true) { Sheet(true) }
 @Preview(widthDp = 360, fontScale = 2f) @Composable fun NewSheetBig() = LinkWellTheme(false, true) { Sheet(false) }
 @Preview(widthDp = 360) @Composable fun RowSheetLight() = LinkWellTheme(false, true) {
-  Box(Modifier.background(LinkWellTheme.colors.raised)) { SheetBody("Old team") { ChatRowActions(lines[9], {}, {}, {}, {}, {}, {}, {}) } }
+  Box(Modifier.background(LinkWellTheme.colors.raised)) { SheetBody("Old team") { ChatRowActions(lines[9], null, {}, {}, {}, {}, {}, {}, {}) } }
 }
 @Preview(widthDp = 360, heightDp = 640) @Composable fun GroupNameLight() = LinkWellTheme(false, true) { NewGroupContent("", {}, null, false, null, {}) {} }
 @Preview(widthDp = 360, heightDp = 640, fontScale = 2f) @Composable fun GroupNameBigDark() = LinkWellTheme(true, true) { NewGroupContent("Goa trip", {}, "You already used this name for a group. Try another one.", false, null, {}) {} }
+@Preview(widthDp = 360, heightDp = 860) @Composable fun AskLight() = LinkWellTheme(false, true) { Home(note = askNote({}) {}) }
+@Preview(widthDp = 360, heightDp = 860, fontScale = 2f) @Composable fun AskBigDark() = LinkWellTheme(true, true) { Home(note = askNote({}) {}) }
+@Preview(widthDp = 360) @Composable fun RowSheetMute() = LinkWellTheme(true, true) {
+  Box(Modifier.background(LinkWellTheme.colors.raised)) { SheetBody("Goa trip") { ChatRowActions(lines[1], {}, {}, {}, {}, {}, {}, {}, {}) } }
+}

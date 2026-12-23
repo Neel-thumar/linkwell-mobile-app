@@ -302,7 +302,7 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
   fun call(video: Boolean, anyway: Boolean = false) {
     when {
       connection == Connection.NO_INTERNET || connection == Connection.CANT_CONNECT -> noCall = NoCall.ThisPhoneOffline
-      !anyway && caps.presence && here.isNotEmpty() && here.none { it.online } -> { askingForCall = video; noCall = NoCall.TheyAreAway }
+      !anyway && caps.presence && !caps.pushCalls && here.isNotEmpty() && here.none { it.online } -> { askingForCall = video; noCall = NoCall.TheyAreAway }
       with(CallPermissions) { context.missing(video) }.isNotEmpty() -> askingForCall = video
       else -> { askingForCall = null; placeCall(video) }
     }

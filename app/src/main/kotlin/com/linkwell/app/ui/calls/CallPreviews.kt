@@ -33,3 +33,6 @@ private val nobody = CallView(CallPhase.Over, WHO, endText(CallEnd.OFFLINE, WHO,
 @Preview(widthDp = 360, heightDp = 760, fontScale = 2f) @Composable internal fun CallRingingBig() = Show(ringing)
 @Preview(widthDp = 360, heightDp = 760, fontScale = 2f) @Composable internal fun CallVideoBig() = Show(talking.copy(video = true, cameraOn = false))
 @Preview(widthDp = 360, heightDp = 760, fontScale = 2f) @Composable internal fun CallNobodyBig() = Show(nobody)
+// On its own page over the lock screen, with the app lock on.
+@Preview(widthDp = 360, heightDp = 760) @Composable internal fun CallRingingHidden() = Show(CallView(CallPhase.Ringing, com.linkwell.app.calls.SOMEONE, "Voice call"))
+@Preview(widthDp = 360, heightDp = 760, fontScale = 2f) @Composable internal fun CallTooLateBig() = CallOver()

@@ -121,4 +121,9 @@ class ChatLinesTest {
     assertEquals(listOf("pinned", "newer", "made", "old", "silent", "gone"), ids(mapOf("made" to "2026-12-23T11:00:00Z")))
     assertEquals(rows.map { it.id }, ids(emptyMap())); assertEquals(rows.map { it.id }, ids(mapOf("newer" to "2026-12-23T11:00:00Z")))
   }
+
+  @Test fun `a muted chat has its sign, a left one needs none`() {
+    assertTrue(chatLine(said, "neel", false, false, muted = true).muted); assertFalse(line(said).muted)
+    assertFalse(chatLine(said.copy(gone = true), "neel", false, false, muted = true).muted)
+  }
 }

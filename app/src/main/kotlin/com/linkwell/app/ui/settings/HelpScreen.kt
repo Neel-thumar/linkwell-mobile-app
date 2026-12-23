@@ -24,6 +24,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.linkwell.app.app
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -33,9 +36,14 @@ import com.linkwell.app.ui.common.TAP_YOU
 import com.linkwell.app.ui.components.*
 import com.linkwell.app.ui.theme.*
 
-/** Question and answer paragraphs. True for the app as built: change them together with the app. */
-private fun help(topic: HelpTopic): Pair<String, List<String>> = when (topic) {
-  HelpTopic.Alerts -> "Why don't I get alerts?" to listOf(
+/** Question and answer paragraphs. True for the app as built: change them together with the app. [alerts]: this server can send notifications. */
+private fun help(topic: HelpTopic, alerts: Boolean): Pair<String, List<String>> = when (topic) {
+  HelpTopic.Alerts -> if (alerts) "Why don't I get notifications?" to listOf(
+    "Look under You, then Notifications. It says whether your phone allows them, and it can send you a test.",
+    "Is one chat silent? It may be muted. Press and hold it in your chat list to turn its notifications on.",
+    "Some phones stop apps to save battery. Then notifications come late, or only when you open LinkWell. Your messages wait for you.",
+    "A notification never says who wrote or what. Open LinkWell to read it.",
+  ) else "Why don't I get alerts?" to listOf(
     "LinkWell can't alert you yet. It gets messages only while it is open on your screen.",
     "Nothing is wrong: messages wait for you and appear when you open LinkWell. If a chat gets a very large number while you are away, the oldest ones can be lost.",
     "Calls ring only while LinkWell is open, too.",
@@ -62,7 +70,8 @@ private fun help(topic: HelpTopic): Pair<String, List<String>> = when (topic) {
     "LinkWell can read AI chats, and chats marked “Not private”.",
   )
   HelpTopic.Calls -> "Why doesn't a call work?" to listOf(
-    "Both of you need LinkWell open on the screen. Send a message first and agree on a time.",
+    if (alerts) "The other phone needs the internet, and notifications turned on for LinkWell. If it doesn't ring, send a message."
+    else "Both of you need LinkWell open on the screen. Send a message first and agree on a time.",
     "Calls work in chats of two people, not in groups.",
     "Sound and video go straight from phone to phone. Some networks, often at work or in hotels, block that. Try another Wi-Fi or mobile internet.",
   )
@@ -70,14 +79,20 @@ private fun help(topic: HelpTopic): Pair<String, List<String>> = when (topic) {
 
 /** Six short answers; [topic] starts open and in view. */
 @Composable
-fun HelpScreen(topic: HelpTopic?, back: () -> Unit) = LwScreen(title = "Help", back = back) {
-  HelpTopic.entries.forEach { t -> Question(t, startsOpen = t == topic) }
+fun HelpScreen(topic: HelpTopic?, back: () -> Unit) {
+  val alerts by LocalContext.current.app.push.available.collectAsStateWithLifecycle()
+  HelpContent(topic, alerts, back)
 }
 
 @Composable
-private fun Question(topic: HelpTopic, startsOpen: Boolean) {
+internal fun HelpContent(topic: HelpTopic?, alerts: Boolean, back: () -> Unit) = LwScreen(title = "Help", back = back) {
+  HelpTopic.entries.forEach { t -> Question(t, alerts, startsOpen = t == topic) }
+}
+
+@Composable
+private fun Question(topic: HelpTopic, alerts: Boolean, startsOpen: Boolean) {
   val c = LinkWellTheme.colors
-  val (question, answer) = help(topic)
+  val (question, answer) = help(topic, alerts)
   var open by rememberSaveable { mutableStateOf(startsOpen) }
   val view = remember { BringIntoViewRequester() }
   LaunchedEffect(Unit) { if (startsOpen) view.bringIntoView() }

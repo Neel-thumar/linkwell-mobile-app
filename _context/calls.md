@@ -1,8 +1,8 @@
 # Voice and video calls
 > Context note. Follows the Context Notes Protocol: read `AGENTS.md` in the project root before editing this file or the code it describes.
 
-Summary: Peer-to-peer voice and video calls between two phones in a direct chat. The hub only passes WebRTC set-up (offer, answer, ICE) over HTTP; audio is phone to phone (STUN only, no TURN). Works only while both apps are open (no push).
-Verified: 2026-12-20
+Summary: Peer-to-peer voice and video calls between two phones in a direct chat. The hub only passes WebRTC set-up (offer, answer, ICE) over HTTP; audio is phone to phone (STUN only, no TURN). A closed app is rung by a push on hubs with `push-calls`; else both apps must be open.
+Verified: 2026-12-24
 
 ## How it works
 1. Hub feature `calls` in `/capabilities` (+ `calls.stunServers`, ring 30 s, set-up 90 s) → [HubCapabilities](../core/src/main/kotlin/com/linkwell/core/hub/HubCapabilities.kt) `calls`, `stunServers`.
@@ -13,10 +13,13 @@ Verified: 2026-12-20
 
 6. Video (hub feature `video-calls`, local only on 2026-12-22): `startCall(video = true)` sends `{"media":"video"}` (audio keeps the body-less POST, so old hubs work); `media` comes back in the call view and `incomingCall`, so the ring screen says "video call". The camera track is in the first offer even when the camera is off, so camera on/off is `track.setEnabled` + `cam:1`/`cam:0` on the data channel (the other side shows the avatar), never a new offer. The camera pauses while the app is off screen (CallController), so no camera foreground service. 640x480@24 on metered networks, else 1280x720@30. Speaker on by default for video.
 
+7. App closed (hub feature `push-calls`): push → [PushCenter](../app/src/main/kotlin/com/linkwell/app/push/PushCenter.kt) → `CallController.pushed` → `CallEngine.onIncoming(pushed)` → [RingNotification](../app/src/main/kotlin/com/linkwell/app/calls/RingNotification.kt) rings → [CallActivity](../app/src/main/kotlin/com/linkwell/app/calls/CallActivity.kt) answers. The same call id from push and connection is one call. Ends by `call.ended`, by asking `GET /calls/:id` every 2 s, or at its time.
+8. The caller sees "Calling…" until the hub ends the ringing (45 s when a phone was woken). "They aren't here now" is not asked on such hubs.
+
 ## Why it is this way
 - Hub is REST-only and sleeps (Render Free): nothing may stay open after set-up, so hang-up uses the data channel.
 - No TURN (owner's choice): strict NATs fail with "Couldn't connect".
-- Foreground only (owner's rule, no push): a phone that is not polling cannot be called (hub answers 409 `offline`).
+- Hubs without `push-calls`: a phone that is not polling cannot be called (hub answers 409 `offline`).
 
 ## Careful
 - Needs RECORD_AUDIO at call time (asked on first call/answer), foreground service type microphone.
@@ -28,4 +31,4 @@ Verified: 2026-12-20
 - Each finished call leaves a line in the chat on this phone only ([CallLine](../core/src/main/kotlin/com/linkwell/core/chat/CallLine.kt)).
 
 ## Related
-- [redesign core API](./redesign-core-api.md), Hub spec: `/home/neel/commut/mobile-bridge/HUB-UPDATES.md` entry "Peer-to-peer voice calls". [sync](./sync.md), [core/calls](../core/src/main/kotlin/com/linkwell/core/calls/_CONTEXT.md)
+- [live and push](./live-and-push.md), [app/calls](../app/src/main/kotlin/com/linkwell/app/calls/_CONTEXT.md), [redesign core API](./redesign-core-api.md), Hub spec: `/home/neel/commut/mobile-bridge/HUB-UPDATES.md` entry "Peer-to-peer voice calls". [sync](./sync.md), [core/calls](../core/src/main/kotlin/com/linkwell/core/calls/_CONTEXT.md)

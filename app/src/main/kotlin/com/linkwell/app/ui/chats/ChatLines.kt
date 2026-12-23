@@ -25,6 +25,8 @@ data class ChatLine(
   val unread: Int = 0,
   val markedUnread: Boolean = false,
   val pinned: Boolean = false,
+  /** No notifications for its messages. */
+  val muted: Boolean = false,
   /** Nobody has scanned the code yet: tapping shows the code. */
   val waiting: Boolean = false,
   /** This phone has no key for the chat. */
@@ -46,7 +48,7 @@ internal const val LOCKED_TEXT = "Locked. Tap to open"
 private const val PREVIEW_CHARS = 200
 
 /** [me]: my username; a two-person chat still called that has nobody else in it. */
-internal fun chatLine(row: ChatRow, me: String, locked: Boolean, computer: Boolean, time: (String?) -> String = ::shortTime): ChatLine {
+internal fun chatLine(row: ChatRow, me: String, locked: Boolean, computer: Boolean, muted: Boolean = false, time: (String?) -> String = ::shortTime): ChatLine {
   val alone = row.direct && row.hubTitle == me && !row.gone
   val empty = row.lastBody == null && row.lastContent == null
   val draft = row.draft?.takeIf { it.isNotBlank() && !row.gone && !locked }?.let(::oneLine)
@@ -68,7 +70,7 @@ internal fun chatLine(row: ChatRow, me: String, locked: Boolean, computer: Boole
     kind = kind,
     draft = draft,
     status = if (row.gone || shutOut) null else status(row),
-    unread = row.unread, markedUnread = row.markedUnread, pinned = row.pinnedAt != null,
+    unread = row.unread, markedUnread = row.markedUnread, pinned = row.pinnedAt != null, muted = muted && !row.gone,
     waiting = waiting, locked = shutOut, gone = row.gone, archived = row.archived, readOnly = row.readOnly,
     customName = row.customName, originalName = row.hubTitle.takeIf { !alone },
   )

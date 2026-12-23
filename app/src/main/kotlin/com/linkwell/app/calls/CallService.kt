@@ -24,9 +24,10 @@ class CallService : Service() {
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     val name = intent?.getStringExtra(EXTRA_NAME).orEmpty()
     val nm = getSystemService(NotificationManager::class.java)
-    nm.createNotificationChannel(NotificationChannel(CHANNEL, "Calls", NotificationManager.IMPORTANCE_LOW))
+    nm.createNotificationChannel(NotificationChannel(CHANNEL, "Call in progress", NotificationManager.IMPORTANCE_LOW))
+    val page = if (intent?.getBooleanExtra(EXTRA_OWN_PAGE, false) == true) CallActivity::class.java else MainActivity::class.java
     val open = PendingIntent.getActivity(
-      this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+      this, 0, Intent(this, page).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
       PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
     val n: Notification = NotificationCompat.Builder(this, CHANNEL)
@@ -42,9 +43,11 @@ class CallService : Service() {
     private const val CHANNEL = "calls"
     private const val ID = 4101
     private const val EXTRA_NAME = "name"
+    private const val EXTRA_OWN_PAGE = "own_page"
 
-    fun start(context: Context, peerName: String) {
-      runCatching { androidx.core.content.ContextCompat.startForegroundService(context, Intent(context, CallService::class.java).putExtra(EXTRA_NAME, peerName)) }
+    /** [ownPage]: the call is on [CallActivity], not in the app. */
+    fun start(context: Context, peerName: String, ownPage: Boolean) {
+      runCatching { androidx.core.content.ContextCompat.startForegroundService(context, Intent(context, CallService::class.java).putExtra(EXTRA_NAME, peerName).putExtra(EXTRA_OWN_PAGE, ownPage)) }
     }
 
     fun stop(context: Context) { context.stopService(Intent(context, CallService::class.java)) }
