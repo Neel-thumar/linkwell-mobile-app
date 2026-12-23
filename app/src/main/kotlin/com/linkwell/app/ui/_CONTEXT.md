@@ -97,6 +97,7 @@ Verified: 2026-12-23
 - Careful: a Runner's `onDone` is skipped once the screen is left; what must happen in any case goes in `block`.
 
 ## Decisions
+- 2026-12-23 No launcher shortcuts while the app lock or "Hide my chats" is on, because holding the icon showed four chat names; the lock screen hides even a caller's name. Back on home they return once both are off.
 - 2026-12-23 Locked messages in a row (one day, any sender, not across the "new messages" line) are one line, `ChatItem.Locked`, because a locked chat was a wall of equal bubbles. Its key is its newest message, so loading older pages and unlocking keep the place; `Rows.index` knows every message in it. A tap unlocks; the message actions (long press) are not offered on it.
 - 2026-12-23 After `MAX_FRUITLESS` pages that bring no rows, older ones load only on a tap (`Older.Paused`), because a long locked chat never fills the screen and would be fetched whole.
 - 2026-12-23 A sent draft is recognised at the next start (`wasSent`) instead of being cleared before sending, because a kill in between would lose the text. Price: a draft that repeats my last message word for word is not restored.

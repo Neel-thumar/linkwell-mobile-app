@@ -22,11 +22,12 @@ One phone, debug builds, local hub, laptop peer. No crash; no message lost or do
 | 3.3 mic | pass; call or lock while recording not tried |
 | 3.4 photos | ten at once, caption, 22 MB, over the limit, cancel, try again pass; taking a camera photo not tried (would show the owner's room) |
 | 3.5 | pass, also Undo and two deletes in a row (only the second can be undone) |
-| 3.6 share, shortcuts | share passes; shortcuts not tried |
+| 3.6 share, shortcuts | share and opening a shortcut after a cold start pass; no shortcuts while locked or hidden |
 | 4.1 app lock | stays locked on cancel, rotation, share and kill; a call shows no name and can be declined; opening with finger or PIN needs the owner |
 | 4.2 calls | incoming voice, name, Decline, failed connect pass; real sound and video need a second phone |
 | 4.3, 4.4 | hub side proved by `LiveHubTest`; on phones not tried |
 | 5.1 AI chats | pass signed in; signed out not tried |
+| codes | the code for another phone runs out after 10 minutes, says so and makes a new one: pass |
 | 5.2 computer | pass: set up, set up again, all cards, form, log parts, Stop, one card per run, `/` commands |
 | 5.3 dangerous command | refused at the lock prompt: nothing sent; the confirmed way needs the owner |
 | 6.1 | 200% passes on home, chat, menus, forms, settings; TalkBack not tried |

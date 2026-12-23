@@ -119,8 +119,12 @@ class HomeModel(context: Context) : ViewModel() {
     }.also { all -> known.save(all.mapValues { (_, f) -> if (f.deviceId != null && f.photoVersion != null) KnownFace(f.deviceId, f.photoVersion) else null }) }
   }.flowOn(Dispatchers.Default).stateIn(viewModelScope, sharing, emptyMap())
 
-  /** The newest usable chats for launcher shortcuts and direct share; changes only when these four or their names do. */
-  val shortcuts: Flow<List<ChatRow>> = known.map { all ->
+  /**
+   * The newest usable chats for launcher shortcuts and direct share; changes only when these four or their names do.
+   * None while the app is locked or hides itself: Android would show the names to anyone who holds the icon.
+   */
+  val shortcuts: Flow<List<ChatRow>> = combine(known, container.prefs.appLock, container.prefs.secureScreen) { all, lock, hide ->
+    if (lock || hide) return@combine emptyList()
     val me = container.session.value?.identity?.username
     all.filter { !it.gone && !it.archived && !it.readOnly && !(it.direct && it.hubTitle == me) }.take(4)
   }.distinctUntilChanged { a, b -> a.map { it.id to it.title } == b.map { it.id to it.title } }.flowOn(Dispatchers.Default)

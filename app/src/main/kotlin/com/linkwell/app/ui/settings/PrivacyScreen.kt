@@ -20,6 +20,7 @@ import com.linkwell.app.app
 import com.linkwell.app.data.LockAfter
 import com.linkwell.app.ui.components.*
 import com.linkwell.app.ui.lock.AppLock
+import com.linkwell.app.ui.share.ChatShortcuts
 import com.linkwell.app.ui.theme.LinkWellTheme
 import com.linkwell.app.ui.theme.Space
 import kotlinx.coroutines.launch
@@ -39,9 +40,9 @@ fun PrivacyScreen(back: () -> Unit) {
     lock, after, hide, snackbar,
     onLock = { on ->
       if (on && !AppLock.canLock(context)) scope.launch { snackbar.showSnackbar("First set a PIN, pattern or password in your phone's own settings.") }
-      else prefs.setAppLock(on)
+      else { prefs.setAppLock(on); if (on) ChatShortcuts.clear(context) }
     },
-    onAfter = { picking = true }, onHide = prefs::setSecureScreen, back = back,
+    onAfter = { picking = true }, onHide = { on -> prefs.setSecureScreen(on); if (on) ChatShortcuts.clear(context) }, back = back,
   )
   if (picking) ChoiceDialog("Ask again after I leave LinkWell", LockAfter.entries, after, { it.label }, { picking = false }, onPick = prefs::setLockAfter)
 }
