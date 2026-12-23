@@ -121,10 +121,10 @@ import kotlinx.serialization.json.JsonObject
 @Immutable
 data class ChatHead(val title: String, val subtitle: String?, val online: Boolean = false, val kind: AvatarKind = AvatarKind.Person, val photoOf: String? = null, val photoVersion: String? = null, val waiting: Boolean = false)
 
-/** What the top of [chat] says. [name]: my own name for it. Null [hasKey]: not known yet. */
-internal fun chatHead(chat: Chat, name: String?, hasKey: Boolean?, waiting: Boolean, computer: Boolean, peers: List<Peer>, members: List<String>?): ChatHead {
+/** What the top of [chat] says. [name]: my own name for it. Null [hasKey]: not known yet. [noLink]: why nothing can arrive now, said instead of who is online. */
+internal fun chatHead(chat: Chat, name: String?, hasKey: Boolean?, waiting: Boolean, computer: Boolean, peers: List<Peer>, members: List<String>?, noLink: String? = null): ChatHead {
   val group = !chat.direct
-  val presence = presenceText(peers, group, short = true)
+  val presence = noLink ?: presenceText(peers, group, short = true)
   val people = members ?: peers.map { it.name }.distinct()
   val photo = if (group) null else peers.firstOrNull { it.avatarVersion != null }
   return ChatHead(
@@ -135,13 +135,19 @@ internal fun chatHead(chat: Chat, name: String?, hasKey: Boolean?, waiting: Bool
       waiting -> "Waiting for your friend"
       !chat.encrypted -> listOfNotNull("Not private", presence).joinToString(" · ")
       hasKey == false -> "Locked on this phone"
-      group && !computer && people.isNotEmpty() -> (listOfNotNull(presence) + people.joinToString(", ")).joinToString(" · ")
+      group && !computer && noLink == null && people.isNotEmpty() -> (listOfNotNull(presence) + people.joinToString(", ")).joinToString(" · ")
       else -> presence
     },
-    online = !group && !chat.gone && !waiting && peers.any { it.online },
+    online = noLink == null && !group && !chat.gone && !waiting && peers.any { it.online },
     kind = if (computer) AvatarKind.Computer else if (group) AvatarKind.Group else AvatarKind.Person,
     photoOf = photo?.deviceId, photoVersion = photo?.avatarVersion,
   )
+}
+
+internal fun noLink(connection: Connection): String? = when (connection) {
+  Connection.NO_INTERNET -> "No internet"
+  Connection.CANT_CONNECT -> "Can't connect. Trying again…"
+  else -> null
 }
 
 internal fun noWriting(chat: Chat, hasKey: Boolean?): NoWriting? = when {
@@ -217,7 +223,7 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
   val here = remember(peers, chatId) { peers.inChat(chatId) }
   // Before the hub has said who is here: the photo known from last time.
   val known by produceState(KnownFaces.peek(chatId), chatId) { value = withContext(Dispatchers.IO) { KnownFaces.get(context).of(chatId) } }
-  val head = c?.let { chatHead(it, prefs?.customName, hasKey, waiting, computer, here, model.members) }
+  val head = c?.let { chatHead(it, prefs?.customName, hasKey, waiting, computer, here, model.members, noLink(connection)) }
     ?.let { h -> if (c.direct && here.isEmpty() && !waiting) h.copy(photoOf = known?.deviceId, photoVersion = known?.version) else h }
   val title = head?.title.orEmpty()
   val closed = c?.let { noWriting(it, hasKey) }
