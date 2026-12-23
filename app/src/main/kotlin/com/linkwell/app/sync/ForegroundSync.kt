@@ -8,6 +8,10 @@ import com.linkwell.app.AppContainer
 import com.linkwell.app.Session
 import com.linkwell.core.chat.ChangeCheck
 import com.linkwell.core.hub.HubException
+import com.linkwell.core.live.LiveEnd
+import com.linkwell.core.live.LiveEnded
+import com.linkwell.core.live.LiveFallback
+import com.linkwell.core.live.LiveSync
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -39,13 +43,14 @@ enum class SyncStatus { IDLE, OK, CONNECTING, OFFLINE }
 /**
  * Talks to the hub only while the app is on screen (owner's rule for the current
  * free hosting: no background work, no wake-ups). On every start it reads the
- * hub's capabilities ([AppContainer.refreshHub]) and picks a mode:
+ * hub's capabilities ([AppContainer.refreshHub]) and picks a mode, only ever one at a time:
+ * - live connection (hub has `liveUpdates`): one WebSocket brings everything ([LiveSync]). When it is not offered or
+ *   keeps failing ([LiveFallback]), the changes feed takes over for a while.
  * - changes feed (hub has `changes` + `changes-wait`): catch up once, then loop on
  *   `devices/me/changes?after=<cursor>&wait=25` and sync only the chats it names.
  *   A full catch-up repeats every [com.linkwell.core.hub.HubCapabilities.catchUpEveryMs].
  *   The open chat is re-read every `readTicksPollMs` only for read ticks.
  * - old hub: sync every chat every `chatListPollMs`, the open chat every `openChatPollMs`.
- * Future: WebSocket delivery would replace the feed loop here; push would add a background receiver.
  */
 class ForegroundSync(private val container: AppContainer) : DefaultLifecycleObserver {
 
@@ -87,6 +92,7 @@ class ForegroundSync(private val container: AppContainer) : DefaultLifecycleObse
 
   override fun onStart(owner: LifecycleOwner) {
     container.network.start()
+    fallback.reset()
     link.value = Link(tryingSince = now(), running = true)
     job?.cancel()
     job = scope.launch {
@@ -109,6 +115,8 @@ class ForegroundSync(private val container: AppContainer) : DefaultLifecycleObse
     }
     container.network.changes.drop(1).collect {
       container.session.value?.hub?.networkChanged()
+      fallback.reset()
+      moves.update { it + 1 } // the live connection stands on the old network
       refreshNow()
     }
   }
@@ -138,7 +146,7 @@ class ForegroundSync(private val container: AppContainer) : DefaultLifecycleObse
         if (session.caps.fromHub || oldWay) {
           oldWay = false
           launch { fetchFiles(session) }
-          if (session.caps.changesFeed) changesLoop(session) else pollLoop(session)
+          if (liveDue(session)) liveLoop(session) else if (session.caps.changesFeed) changesLoop(session) else pollLoop(session)
         }
         coroutineContext.cancelChildren()
       }
@@ -186,33 +194,44 @@ class ForegroundSync(private val container: AppContainer) : DefaultLifecycleObse
     return true
   }
 
-  /** Runs [block]; maps failures to status and waits. False means: leave the loop (signed out). */
-  private suspend fun guarded(session: Session, block: suspend () -> Unit): Boolean {
+  /** The hub answered and told us everything asked for. */
+  private fun worked() {
+    _status.value = SyncStatus.OK
+    link.update { it.copy(tryingSince = null, refused = false) }
+    backoffMs = 0
+  }
+
+  /**
+   * Runs [block]; maps failures to status and waits. False means: leave the loop (signed out).
+   * [handled]: the newest value of [kick] that a long-running [block] has dealt with; a newer one ends the pause.
+   */
+  private suspend fun guarded(session: Session, handled: (() -> Int)? = null, block: suspend () -> Unit): Boolean {
     val token = session.identity.token
-    val seenKick = kick.value
-    val signIns = container.signIns.value
+    val kickAtStart = kick.value
+    val signInsAtStart = container.signIns.value
+    fun seen() = handled?.invoke() ?: kickAtStart
     try {
       block()
-      _status.value = SyncStatus.OK
-      link.update { it.copy(tryingSince = null, refused = false) }
-      backoffMs = 0
+      worked()
     } catch (e: CancellationException) {
       throw e
     } catch (e: HubException.Unauthorized) {
+      val seenKick = seen()
       failed(seenKick)
       // The hub is there; only our token is dead. Nothing to ask until the user signs in again (or out).
       if (signedOut(session, token)) {
         link.update { it.copy(tryingSince = null, refused = false) }
-        combine(container.signIns, container.session, kick) { n, s, k -> n != signIns || s !== session || k != seenKick }.first { it }
+        combine(container.signIns, container.session, kick) { n, s, k -> n != signInsAtStart || s !== session || k != seenKick }.first { it }
       }
     } catch (e: HubException.RateLimited) {
-      failed(seenKick)
+      failed(seen())
       delay(e.retryAfterSeconds.coerceAtLeast(1) * 1000)
     } catch (e: Exception) {
       if (!current(session)) return false // signed out meanwhile
       // Network or a sleeping hub: back off up to 30 s, keep the app usable offline.
       _status.value = SyncStatus.OFFLINE
       link.update { it.copy(tryingSince = it.tryingSince ?: now(), refused = isRefusal(e)) }
+      val seenKick = seen()
       failed(seenKick)
       // A try that never reached the hub does not count against its limits: look again sooner.
       val first = if (e is HubException.Network && !e.requestSent) 1_500L else session.caps.openChatPollMs
@@ -232,6 +251,64 @@ class ForegroundSync(private val container: AppContainer) : DefaultLifecycleObse
   @Volatile private var recovered: Session? = null
   @Volatile private var filesFetched: Session? = null
 
+  // ---- live connection (hubs with `live-events`) ----
+
+  private val fallback = LiveFallback()
+  /** Goes up when the phone changes networks. */
+  private val moves = MutableStateFlow(0)
+  private fun liveDue(session: Session) = session.caps.liveUpdates && fallback.usable(now())
+
+  private suspend fun liveLoop(session: Session) {
+    val live = LiveSync(session.engine, session.hub.live(), container.openChatId, { session.caps.catchUpEveryMs })
+    var handled = kick.value
+    while (currentCoroutineContext().isActive && liveDue(session)) {
+      handled = kick.value
+      val ok = guarded(session, { handled }) {
+        // Comes back only when the phone changed networks (connect again at once) or signed out.
+        while (current(session)) if (!connected(session, live) { handled = it }) break
+      }
+      if (!ok) return
+    }
+  }
+
+  /** One live connection until its end, which is thrown as the hub failure it stands for. False: not offered here. */
+  private suspend fun connected(session: Session, live: LiveSync, onChecked: (Int) -> Unit): Boolean {
+    var since: Long? = null
+    val moved = moves.value
+    try {
+      coroutineScope {
+        val connection = launch {
+          live.run(kick) { asked ->
+            onChecked(asked)
+            worked()
+            checked(asked)
+            if (since == null) since = now()
+          }
+        }
+        launch {
+          combine(moves, container.session) { m, s -> m != moved || s !== session }.first { it }
+          connection.cancel()
+        }
+        // As long as it stands nothing is missing: the home screen counts from "last checked".
+        launch { while (true) { delay(STILL_FINE_MS); if (since != null) _lastChecked.value = System.currentTimeMillis() } }
+        connection.join()
+        coroutineContext.cancelChildren()
+      }
+    } catch (e: LiveEnded) {
+      // Without a network it says nothing about the live connection.
+      if (container.network.online.value) fallback.ended(e.why, since?.let { now() - it } ?: 0, now())
+      if (e.why == LiveEnd.Off) return false
+      if (e.why == LiveEnd.SignedOut) {
+        // While signing out here the hub ends the connection first: give that a moment to finish.
+        delay(SIGNING_OUT_MS)
+        // REST decides: it throws Unauthorized when the token is dead. If not (just renewed), connect again.
+        if (current(session)) session.engine.catchUp()
+      }
+      throw e.asHubException()
+    }
+    return true
+  }
+
   // ---- changes feed (new hubs) ----
 
   private suspend fun changesLoop(session: Session) = coroutineScope {
@@ -241,7 +318,8 @@ class ForegroundSync(private val container: AppContainer) : DefaultLifecycleObse
     var lastCatchUp = 0L
     var seenKick = kick.value
     var caughtUp = false
-    while (isActive && current(session)) {
+    // Ends when the live connection may be tried (again); the loop outside then picks it.
+    while (isActive && current(session) && !liveDue(session)) {
       val fullCheck = !caughtUp || kick.value != seenKick || now() - lastCatchUp >= session.caps.catchUpEveryMs
       val ok = guarded(session) {
         if (fullCheck) {
@@ -325,5 +403,7 @@ class ForegroundSync(private val container: AppContainer) : DefaultLifecycleObse
   private companion object {
     const val SEND_RETRY_MS = 5_000L
     const val ASK_AGAIN_MS = 30_000L
+    const val STILL_FINE_MS = 25_000L
+    const val SIGNING_OUT_MS = 1_500L
   }
 }

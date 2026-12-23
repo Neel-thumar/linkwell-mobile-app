@@ -283,6 +283,9 @@ class OkHttpHub(
     callUnit(request("devices/me/channels/$channelId/mute", "PUT", until?.let { obj { put("until", it) } }).bearer())
   override suspend fun unmute(channelId: String) = callUnit(request("devices/me/channels/$channelId/mute", "DELETE", null).bearer())
 
+  /** The live connection (hub `liveWebSocket`), with the same token and connection set-up. */
+  fun live(): com.linkwell.core.live.LiveConnector = com.linkwell.core.live.OkHttpLive(http, api.resolve("live")!!, deviceToken)
+
   // ---- plumbing ----
   private fun obj(block: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit) = buildJsonObject(block)
   private fun get(path: String) = Request.Builder().url(api.resolve(path)!!).get()

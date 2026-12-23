@@ -411,17 +411,21 @@ private fun LazyListScope.chatRows(lines: List<ChatLine>, faces: State<Map<Strin
   items(lines, key = { it.id }, contentType = { "chat" }) { line -> Line(line, faces, tap, press) }
 
 @Composable
-private fun LazyItemScope.Line(line: ChatLine, faces: State<Map<String, Face>>, tap: (ChatLine) -> Unit, press: (ChatLine) -> Unit) = ChatListRow(
-  line.title, line.preview, line.time, if (Motion.reduced) Modifier else Modifier.animateItem(), line.draft, line.status, line.unread, line.markedUnread, line.pinned, line.muted, line.waiting,
-  avatar = {
-    when {
-      line.waiting -> Avatar(line.title, icon = LwIcons.QrCode)
-      line.locked -> Box { FaceAvatar(line.id, line.title, line.kind, faces, online = false); LockMark(Modifier.align(Alignment.BottomEnd)) }
-      else -> FaceAvatar(line.id, line.title, line.kind, faces)
-    }
-  },
-  onLongClick = { press(line) },
-) { tap(line) }
+private fun LazyItemScope.Line(line: ChatLine, faces: State<Map<String, Face>>, tap: (ChatLine) -> Unit, press: (ChatLine) -> Unit) {
+  val writing by remember(line.id, faces) { derivedStateOf { faces.value[line.id]?.typing } }
+  val typing = writing.takeIf { !line.waiting && !line.locked && line.draft.isNullOrBlank() }
+  ChatListRow(
+    line.title, typing ?: line.preview, line.time, if (Motion.reduced) Modifier else Modifier.animateItem(), line.draft, line.status.takeIf { typing == null }, line.unread, line.markedUnread, line.pinned, line.muted, line.waiting,
+    avatar = {
+      when {
+        line.waiting -> Avatar(line.title, icon = LwIcons.QrCode)
+        line.locked -> Box { FaceAvatar(line.id, line.title, line.kind, faces, online = false); LockMark(Modifier.align(Alignment.BottomEnd)) }
+        else -> FaceAvatar(line.id, line.title, line.kind, faces)
+      }
+    },
+    onLongClick = { press(line) },
+  ) { tap(line) }
+}
 
 @Composable
 private fun LockMark(modifier: Modifier) {

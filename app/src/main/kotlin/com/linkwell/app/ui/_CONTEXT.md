@@ -44,6 +44,7 @@ Verified: 2026-12-23
   - [ConversationModel](./chat/ConversationModel.kt): ViewModel per chat. [ChatWindow](../data/db/ChatWindow.kt) → `Rows` (newest first, off the main thread), arriving (first unread, catch-up sync, mark read), `goTo` jumps, in-chat search over the whole stored chat, voice recording, reactions shown before the hub confirms, unlocking.
   - [MessageList](./chat/MessageList.kt): `MessageList` (stateless) and `Conversation` (first place, jumps, following, load older). [MessageBubble](./chat/MessageBubble.kt): one row, swipe to reply, long press. [ChatItems](./chat/ChatItems.kt): day, unread and message rows, `messageWords`, `quoteOf`; pure.
   - [ChatDraft](./chat/ChatDraft.kt): text, reply and edit of one chat, per process (`Drafts`), text saved to `chat_prefs.draft` 0.3 s after typing; at the first read after a start a draft equal to my newest message is dropped (`wasSent`). [Composer](./chat/Composer.kt), [MessageActions](./chat/MessageActions.kt) (`messageCan`), [UnlockSheet](./chat/UnlockSheet.kt), [ChatMenu](./chat/ChatMenu.kt) (at most six items).
+  - Typing: `ConversationModel.type` tells the others (new text only, not edits); `typingText` in [Presence](./common/Presence.kt) is the line shown here and in the chat list (`Face.typing`).
   - Uploads: `rememberSending` in [MediaContent](./chat/MediaContent.kt) follows one file of `engine.uploads`, so a percent redraws one bubble. `VoiceRecorder.finish` gives a file, read off the main thread when sent.
   - [SendPreviewScreen](./chat/SendPreviewScreen.kt): picked photos or a file before sending; its caption is the chat's draft. [MediaContent](./chat/MediaContent.kt), [MediaPlayback](./chat/MediaPlayback.kt) (`VoicePlayer`, `VoiceRecorder`), [FileActions](./chat/FileActions.kt): see [files](../../../../../../../../_context/files.md).
   - [ChatPreviews](./chat/ChatPreviews.kt): render these after any change here.
@@ -128,6 +129,6 @@ Verified: 2026-12-23
 - `JumpToLatest` covers the end of long incoming messages (tester, 2026-12-23).
 - Not run on a phone yet: see the [results table](../../../../../../../../_context/redesign-test-plan.md#results-of-2026-12-23).
 - Signing another phone out was read in the hub's source, never tried against a hub.
-- Ideas not built: typing indicators (need WebSocket), multi-select, widget, two-pane layout, video playback.
+- Ideas not built: multi-select, widget, two-pane layout, video playback.
 - In-chat search covers every message stored on this phone, not older ones still on the hub (`500+` when there are more hits).
 - Conversation: forward takes text only.

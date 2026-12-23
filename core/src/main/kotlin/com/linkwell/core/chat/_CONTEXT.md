@@ -3,7 +3,7 @@
 
 Purpose: Chat models, the storage contract, and the engine that syncs and sends.
 Connects to: [core note](../../../../../../../_CONTEXT.md), topics: [sync](../../../../../../../../_context/sync.md), [protocol](../../../../../../../../_context/message-protocol.md).
-Verified: 2026-12-23
+Verified: 2026-12-24
 
 ## Files
 ### [Models.kt](./Models.kt)
@@ -23,6 +23,9 @@ Verified: 2026-12-23
 - Does: `peers` (StateFlow of `Peer`: online, last seen, photo version; refreshed when the feed's `peersVersion` changes), read events from the feed, `sendFile`/`downloadAttachment`/`fetchPending`/`recoverFiles`, `refreshChats`, `sync`, `catchUp` / `awaitChanges` (change feed → sync only changed chats; refresh list when `channelIds` changes), `loadOlder`, `markRead`, `send`/`retry`, `edit`, `deleteForEveryone`, `react`, `renameGroup`, `deleteForMe`, `unlock`, `waitingForOther`.
 - How: one Mutex per chat; sync never advances past messages it has not stored; own sent messages are deduped by serverId. After each sync, a direct chat still titled with my own name learns the other name (their messages' `from`, else hub members).
 - Careful: groups are titled `sharedName ?: channel name`; refreshChats must keep `sharedName`. Write chat rows from a fresh `store.chat()` read after applying messages (applying can change the chat).
+- Live connection (called by [LiveSync](../live/LiveSync.kt)): `receive` stores one message (only for a caught-up chat; false = `sync` the chat: late, unknown sender name, nothing stored yet), `readByOther`, `presenceChanged`, `callChanged`, `typing`, `sendTyping`; `live` is set while it stands, then `markRead` sends a `read` frame instead of the REST read.
+- Careful: `applied` remembers the last 500 hub ids, because an old edit or reaction frame leaves no row to recognise it by and applying it again could undo a newer one. `justSent`: a message that came live behind a newer one is surely new, so sync takes it. A `changes` answer does not touch `incomingCall` when a call frame came meanwhile.
+- `unsaidReads`: read positions the hub did not confirm are said again by the next `catchUp`.
 - Sending: `send`/`sendFile`/`retry` run in the engine's own scope, so leaving a screen does not cancel them. Request surely not sent (`HubException.Network.requestSent` false) → `queued`; unclear → FAILED. `flushQueued` sends the queue in order per chat; `recover` settles what a kill left. `retry` and every `after=` sync first look for the stored copy of an unclear message (`matchUnsent`).
 - Also: `deleteWithUndo`/`undoDelete`, `addKey` (old code never replaces the key the hub calls current), `unusedWaitingChat`, `watchJoins`, `addCallLine`, `close` (sign-out). What the UI may rely on: [redesign core API](../../../../../../../../_context/redesign-core-api.md).
 - Files: several may upload at once, but each is noted (`blobId`) and announced only after the one before it (`sendFile(after)`), so they arrive in the order picked. Never wait for `after` when sending from the queue: that holds the send lock and would deadlock. A file cut off before it was announced (`neverAnnounced`: no `blobId`) is queued again by `recover`. `createdAt` is taken at the tap.

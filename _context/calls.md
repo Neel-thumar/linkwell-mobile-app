@@ -6,7 +6,7 @@ Verified: 2026-12-24
 
 ## How it works
 1. Hub feature `calls` in `/capabilities` (+ `calls.stunServers`, ring 30 s, set-up 90 s) → [HubCapabilities](../core/src/main/kotlin/com/linkwell/core/hub/HubCapabilities.kt) `calls`, `stunServers`.
-2. Ready + ring: every changes request sends `calls=1` ([ChatEngine](../core/src/main/kotlin/com/linkwell/core/chat/ChatEngine.kt)); the answer's `incomingCall` goes to `ChatEngine.incomingCall`, which [CallController](../app/src/main/kotlin/com/linkwell/app/calls/CallController.kt) feeds to the engine.
+2. Ready + ring: with the live connection, watching `calls` makes the phone ready and a `call` frame (`ringing`, `accepted`, `ended`) reports the call (`ChatEngine.callChanged`, see [live and push](./live-and-push.md)); without it, every changes request sends `calls=1` ([ChatEngine](../core/src/main/kotlin/com/linkwell/core/chat/ChatEngine.kt)); the frame or the answer's `incomingCall` goes to `ChatEngine.incomingCall`, which [CallController](../app/src/main/kotlin/com/linkwell/app/calls/CallController.kt) feeds to the engine.
 3. Caller: call button in a direct chat's top bar → `CallEngine.start` → `POST /channels/:id/calls` (409 offline/busy → "Ended" note), offer posted, signals polled. Callee: ring screen → accept → polls signals, answers the offer. Both exchange ICE.
 4. Each side posts `connected` when WebRTC reports connected, then stops polling. Hang-up goes over the WebRTC data channel `ctl` ("bye"); losing the connection for 8 s ends the call.
 5. [CallEngine](../core/src/main/kotlin/com/linkwell/core/calls/CallEngine.kt) is the state machine (JVM-tested, [CallEngineTest](../core/src/test/kotlin/com/linkwell/core/CallEngineTest.kt)); [WebRtcLink](../app/src/main/kotlin/com/linkwell/app/calls/WebRtcLink.kt) is the audio; [CallOverlay](../app/src/main/kotlin/com/linkwell/app/ui/calls/CallOverlay.kt) the screens; [CallService](../app/src/main/kotlin/com/linkwell/app/calls/CallService.kt) keeps the mic alive when the user leaves the app mid-call.
@@ -17,7 +17,7 @@ Verified: 2026-12-24
 8. The caller sees "Calling…" until the hub ends the ringing (45 s when a phone was woken). "They aren't here now" is not asked on such hubs.
 
 ## Why it is this way
-- Hub is REST-only and sleeps (Render Free): nothing may stay open after set-up, so hang-up uses the data channel.
+- The hub is not needed after set-up (the socket is only open while the app is on screen), so hang-up uses the data channel.
 - No TURN (owner's choice): strict NATs fail with "Couldn't connect".
 - Hubs without `push-calls`: a phone that is not polling cannot be called (hub answers 409 `offline`).
 

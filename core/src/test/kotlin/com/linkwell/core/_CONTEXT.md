@@ -26,6 +26,10 @@ Verified: 2026-12-23
 - Careful: pages are newest first like the hub's, also with `after`. Still unlike the hub: ids are in order (the hub's are random UUIDs), pages carry no `readers`, old messages are never trimmed, an unknown `replyTo` is accepted (the hub refuses it).
 ### [SendingTest.kt](./SendingTest.kt)
 - Does: offline queue and order, unclear → FAILED, no second copy on retry, recovery after a kill, commands sent again; receiving: position moves to the newest, 250 missed messages, edits and a delete in one page, a stuck position repairs itself; signed out by the hub: refused messages wait, other refusals and commands do not.
+### [LiveSyncTest.kt](./LiveSyncTest.kt), [FakeLive.kt](./FakeLive.kt)
+- Does: the live connection against engine and fake hub in virtual time: connect order, gaps, reconnect, more than 50 chats, own echo before the answer, late commits, reads, calls, typing, endings. `FakeLive` is as strict as the hub (fields, frame rate, 50 subscriptions).
+### [LivePartsTest.kt](./LivePartsTest.kt)
+- Does: `OkHttpLive` against MockWebServer (headers, close codes, refusals), pacing, `TypingSender`, `LiveFallback`.
 ### [ReviewBugsTest.kt](./ReviewBugsTest.kt)
 - Does: one test per bug proven in the 2026-12-23 review (double send, missed late commit, file left after delete, stale app token), now fixed; also hosting error pages and making a new key (refused, lost answer, kill).
 ### [EngineWorkTest.kt](./EngineWorkTest.kt)

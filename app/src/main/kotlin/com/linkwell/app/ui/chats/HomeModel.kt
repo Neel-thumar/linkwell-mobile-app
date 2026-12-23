@@ -11,6 +11,7 @@ import com.linkwell.app.sync.Connection
 import com.linkwell.app.ui.common.KnownFace
 import com.linkwell.app.data.inOrder
 import com.linkwell.app.ui.common.KnownFaces
+import com.linkwell.app.ui.common.typingText
 import com.linkwell.app.ui.settings.PhoneKind
 import com.linkwell.app.ui.settings.myPhones
 import com.linkwell.core.chat.Content
@@ -49,8 +50,8 @@ data class HomeState(val all: List<ChatLine>? = null, val aiChats: Int = 0, val 
   val archived: List<ChatLine> = all.orEmpty().filter { it.archived }
 }
 
-/** What changes often about the other person of a chat; read only by the avatar, so the rows stay as they are. */
-data class Face(val online: Boolean, val deviceId: String?, val photoVersion: String?)
+/** What changes often about the others in a chat; each row reads only its own, so the rest of the list stays as it is. [typing]: "Typing…", or null. */
+data class Face(val online: Boolean, val deviceId: String?, val photoVersion: String?, val typing: String? = null)
 
 /**
  * The chat list for home, Archived and the share picker. Everything is worked out off the main thread; it stops a few seconds after the
@@ -107,7 +108,7 @@ class HomeModel(context: Context) : ViewModel() {
     )
   }.flowOn(Dispatchers.Default).stateIn(viewModelScope, sharing, HomeState())
 
-  val faces: StateFlow<Map<String, Face>> = combine(
+  private val people: Flow<Map<String, Face>> = combine(
     known.map { all -> all.filter { it.direct && !it.gone }.map { it.id } }.distinctUntilChanged(),
     container.session.flatMapLatest { it?.engine?.peers ?: flowOf(Peers()) },
   ) { ids, peers ->
@@ -119,6 +120,18 @@ class HomeModel(context: Context) : ViewModel() {
       val photo = people.firstOrNull { it.avatarVersion != null }
       Face(people.any { it.online }, photo?.deviceId, photo?.avatarVersion)
     }.also { all -> known.save(all.mapValues { (_, f) -> if (f.deviceId != null && f.photoVersion != null) KnownFace(f.deviceId, f.photoVersion) else null }) }
+  }
+
+  val faces: StateFlow<Map<String, Face>> = container.session.flatMapLatest { s ->
+    if (s == null) return@flatMapLatest people
+    combine(people, s.engine.typing.chats) { faces, typing ->
+      if (typing.isEmpty()) return@combine faces
+      val peers = s.engine.peers.value
+      faces + typing.mapNotNull { (id, devices) ->
+        // Only two-person chats have a face of their own.
+        typingText(devices, peers.inChat(id), group = id !in faces, s.identity.username)?.let { id to (faces[id] ?: Face(false, null, null)).copy(typing = it) }
+      }
+    }
   }.flowOn(Dispatchers.Default).stateIn(viewModelScope, sharing, emptyMap())
 
   /**
