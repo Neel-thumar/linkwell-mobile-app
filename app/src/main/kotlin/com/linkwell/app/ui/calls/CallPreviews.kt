@@ -20,7 +20,7 @@ private val talking = CallView(CallPhase.On, WHO, "12:40", muted = true)
 private val nobody = CallView(CallPhase.Over, WHO, endText(CallEnd.OFFLINE, WHO, true), offerMessage = true)
 
 @Composable private fun Show(v: CallView, mine: Boolean = false) = CallContent(
-  v, CallEvents(), { Avatar(WHO, Sizes.avatarHero) },
+  v, CallEvents(), { Avatar(v.name, Sizes.avatarHero) },
   big = { if (v.picture) Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF6F9FC4), Color(0xFFD9B48A), Color(0xFF4F6B4A))))) },
   mine = if (mine) ({ Box(Modifier.fillMaxSize().background(Color(0xFFB9C7BE))) }) else null,
 )

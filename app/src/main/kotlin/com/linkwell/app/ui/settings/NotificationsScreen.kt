@@ -75,14 +75,14 @@ internal fun NotificationsContent(
     !allowed -> Notice(
       "You won't notice new messages${if (calls) " and calls" else ""} when LinkWell is closed.", title = "Notifications are off", icon = LwIcons.AlertsOff, action = "Turn on", onAction = turnOn,
     )
-    else -> PageIntro("Notifications are on", "They only say “New message”. Who wrote and what stays inside LinkWell.")
+    else -> PageIntro("Notifications are on", "A message shows only as “New message”. Who wrote and what stays inside LinkWell.")
   }
   if (allowed) SettingSection {
     SettingItem("Send a test", LwIcons.Alerts, detail = "This phone should alert you within a few seconds", busy = testing, onClick = test)
     SettingItem("Sound and vibration", LwIcons.VolumeUp, detail = "In your phone's settings", opens = true, onClick = phoneSettings)
   }
   if (allowed && calls && !fullScreen) SettingSection("Calls") {
-    SettingItem("Show calls on the locked screen", LwIcons.Call, detail = "Off. Calls ring, but you have to unlock your phone to see them.", opens = true, onClick = fullScreenSettings)
+    SettingItem("Show calls on the locked screen", LwIcons.Call, detail = "Off. Calls ring, but show only as a small notification.", opens = true, onClick = fullScreenSettings)
   }
   if (allowed) SettingSection("If they come late") {
     SettingItem("Let LinkWell run in the background", LwIcons.Phone, detail = "Some phones stop apps to save battery. Look for “Battery” on the next page.", opens = true, onClick = battery)

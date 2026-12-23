@@ -40,6 +40,14 @@ class NotifyFlagTest {
     )
   }
 
+  @Test fun `a text in a plain chat rings too`() = runTest {
+    hub.channels += ChannelDto("p1", "chat", "Notes")
+    val e = phone(HubCapabilities(features = setOf("blobs", "push-notify")))
+    e.sync("p1"); hub.notifies.clear()
+    e.send("p1", "hi")
+    assertEquals(listOf<Boolean?>(true), hub.notifies.toList())
+  }
+
   @Test fun `hubs that do not know the flag never see it`() = runTest {
     assertEquals(setOf(null), sent(HubCapabilities(features = setOf("blobs", "push"))).values.toSet())
   }
