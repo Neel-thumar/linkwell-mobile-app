@@ -2,6 +2,7 @@ package com.linkwell.app.data
 
 import com.linkwell.app.data.db.ChatPage
 import com.linkwell.app.data.db.buildPage
+import com.linkwell.app.data.db.failedInPlace
 import com.linkwell.app.data.db.missingQuotes
 import com.linkwell.app.data.db.toEntity
 import com.linkwell.app.data.db.toModel
@@ -34,6 +35,15 @@ class ChatPageTest {
   @Test fun `the same content gives the same page`() {
     val one = buildPage(ChatPage(), listOf(m("1"), m("2", replyTo = "1")), emptyList(), listOf(a("l1")), true)
     assertSame(one, buildPage(one, listOf(m("1"), m("2", replyTo = "1")), emptyList(), listOf(a("l1")), true))
+  }
+
+  @Test fun `a failed message stays where it was written, a waiting one comes last`() {
+    fun at(id: String, min: Int, state: SendState? = null) = m(id).copy(cursor = if (state == null) id.toLong() else null, state = state ?: SendState.SENT, createdAt = "2026-12-23T10:%02d:00.000Z".format(min))
+    val rows = listOf(at("1", 1), at("2", 5), at("3", 9), at("7", 0, SendState.FAILED), at("8", 6, SendState.FAILED), at("9", 7, SendState.FAILED), at("10", 8, SendState.SENDING))
+    assertEquals(listOf("7", "1", "2", "8", "9", "3", "10"), failedInPlace(rows).map { it.serverId })
+    assertEquals(listOf("1", "8"), failedInPlace(listOf(at("1", 1), at("8", 6, SendState.FAILED))).map { it.serverId })
+    val sent = rows.take(3)
+    assertSame(sent, failedInPlace(sent))
   }
 
   @Test fun `quotes are found inside and outside the window`() {

@@ -3,6 +3,7 @@ package com.linkwell.app.data.db
 import androidx.compose.runtime.Immutable
 import com.linkwell.core.chat.Attachment
 import com.linkwell.core.chat.ChatMessage
+import com.linkwell.core.chat.SendState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -53,7 +54,7 @@ class ChatWindow(
     emitAll(
       floor.filterNotNull().flatMapLatest { from ->
         combine(dao.messagesFrom(chatId, from), dao.attachmentTicks(chatId), dao.chatFlow(chatId).map { it?.olderCursor != null }.distinctUntilChanged()) { rows, _, hub ->
-          val messages = rows.map { it.toModel() }
+          val messages = failedInPlace(rows.map { it.toModel() })
           val quoted = missingQuotes(messages).chunked(MAX_ARGS).flatMap { dao.messagesByServerId(it) }.map { it.toModel() }
           val ids = messages.filter { it.content == com.linkwell.core.chat.Content.MEDIA }.map { it.localId } + quoted.map { it.localId }
           val files = ids.chunked(MAX_ARGS).flatMap { dao.attachmentsOf(it) }.map { it.toModel() }
@@ -100,6 +101,18 @@ class ChatWindow(
     const val MAX_ARGS = 900
     const val CONTEXT_LINES = 20
   }
+}
+
+/**
+ * Unsent messages come last in [rows]. Right while they wait; a failed one belongs where it was written, or everything
+ * sent after it would jump above it and out of sight.
+ */
+internal fun failedInPlace(rows: List<ChatMessage>): List<ChatMessage> {
+  val (failed, rest) = rows.partition { it.cursor == null && it.state == SendState.FAILED }
+  if (failed.isEmpty()) return rows
+  val out = ArrayList(rest)
+  for (m in failed.asReversed()) out.add(out.indexOfLast { it.cursor != null && it.createdAt <= m.createdAt } + 1, m)
+  return out
 }
 
 /** Hub ids quoted by [messages] that are not among them. */

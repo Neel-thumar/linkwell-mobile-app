@@ -207,7 +207,7 @@ interface ChatDao {
   @Query("SELECT senderDeviceId FROM messages WHERE mine = 1 AND senderDeviceId != '' ORDER BY createdAt DESC LIMIT 1") suspend fun myDeviceId(): String?
 
   // The last message is found once per chat through the (chatId, cursor) index: first one without a cursor
-  // (not sent yet, always last), else the highest cursor. Ordering by COALESCE(cursor, ...) read every message.
+  // (waiting to be sent, always last), else the highest cursor or a failed one written after it. Ordering by COALESCE(cursor, ...) read every message.
   @Query(
     """SELECT c.id, COALESCE(p.customName, c.title) AS title, c.title AS hubTitle, c.direct, c.encrypted, c.gone,
       m.body AS lastBody, m.senderName AS lastSender, m.mine AS lastMine, m.deleted AS lastDeleted, m.content AS lastContent,
@@ -220,7 +220,10 @@ interface ChatDao {
       COALESCE(m.state = 'QUEUED', 0) AS lastQueued
     FROM chats c LEFT JOIN chat_prefs p ON p.chatId = c.id
       LEFT JOIN messages m ON m.localId = COALESCE(
-        (SELECT u.localId FROM messages u WHERE u.chatId = c.id AND u.cursor IS NULL AND u.hidden = 0 ORDER BY u.createdAt DESC LIMIT 1),
+        (SELECT u.localId FROM messages u WHERE u.chatId = c.id AND u.cursor IS NULL AND u.hidden = 0 AND u.state != 'FAILED' ORDER BY u.createdAt DESC LIMIT 1),
+        (SELECT f.localId FROM messages f WHERE f.chatId = c.id AND f.cursor IS NULL AND f.hidden = 0 AND f.createdAt >= COALESCE(
+          (SELECT n.createdAt FROM messages n WHERE n.chatId = c.id AND n.cursor IS NOT NULL AND n.hidden = 0 ORDER BY n.cursor DESC, n.createdAt DESC LIMIT 1), '')
+          ORDER BY f.createdAt DESC LIMIT 1),
         (SELECT s.localId FROM messages s WHERE s.chatId = c.id AND s.cursor IS NOT NULL AND s.hidden = 0 ORDER BY s.cursor DESC, s.createdAt DESC LIMIT 1))
       LEFT JOIN attachments a ON a.messageLocalId = m.localId
     ORDER BY c.gone ASC, (p.pinnedAt IS NULL) ASC, p.pinnedAt DESC, COALESCE(m.createdAt, '') DESC, c.title""",
