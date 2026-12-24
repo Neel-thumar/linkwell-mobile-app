@@ -70,8 +70,10 @@ internal const val GOOGLE_NO_ACCOUNT = "There is no Google account on this phone
 /** Null: the person closed the dialog, which is no problem. */
 internal fun dialogProblem(e: GetCredentialException): String? = when (e) {
   // Google also reports its own failures as "cancelled", for example "[16] Account reauth failed." when this build has no OAuth
-  // client in the Google Cloud project; those carry a number.
-  is GetCredentialCancellationException -> GOOGLE_FAILED.takeIf { e.message.orEmpty().trimStart().startsWith("[") }
+  // client in the Google Cloud project. Those carry a number, but so does a person closing the dialog: "[16] Cancelled by user."
+  is GetCredentialCancellationException -> e.message.orEmpty().let { m ->
+    GOOGLE_FAILED.takeIf { m.trimStart().startsWith("[") && !m.contains("cancelled by user", ignoreCase = true) && !m.contains("canceled by user", ignoreCase = true) }
+  }
   is GetCredentialInterruptedException -> "That was interrupted. Please try again."
   is NoCredentialException -> GOOGLE_NO_ACCOUNT
   else -> GOOGLE_FAILED

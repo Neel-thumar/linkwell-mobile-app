@@ -118,6 +118,7 @@ class AuthFormsTest {
   @Test fun closingGooglesDialogIsNoProblemButItsOwnFailuresAre() {
     assertNull(dialogProblem(GetCredentialCancellationException("activity is cancelled by the user.")))
     assertNull(dialogProblem(GetCredentialCancellationException(null)))
+    assertNull(dialogProblem(GetCredentialCancellationException("[16] Cancelled by user."))) // as seen on a phone, 2026-12-25
     assertEquals(GOOGLE_FAILED, dialogProblem(GetCredentialCancellationException("[16] Account reauth failed.")))
     assertEquals(GOOGLE_NO_ACCOUNT, dialogProblem(NoCredentialException("none")))
     assertEquals(GOOGLE_FAILED, dialogProblem(GetCredentialUnknownException("raw")))
