@@ -96,6 +96,9 @@ data class HubCapabilities(
   /** Publish takes `notify: true` or `false`: is this JSON message worth a push (R-13). */
   val pushNotify: Boolean get() = F_PUSH_NOTIFY in features
 
+  /** The terminal relay: shells of the user's own computers (`/terminal/...`). */
+  val terminal: Boolean get() = F_TERMINAL in features
+
   /** How long my own call may take to be set up, ringing included: a phone woken by a push rings longer, and the hub ends the ringing. */
   val callSetupMs: Long get() = maxOf(callSetupSeconds, maxOf(callRingSeconds, callPushedRingSeconds ?: 0) + 15) * 1000L
 
@@ -122,6 +125,7 @@ data class HubCapabilities(
     const val F_PUSH = "push"
     const val F_PUSH_CALLS = "push-calls"
     const val F_PUSH_NOTIFY = "push-notify"
+    const val F_TERMINAL = "terminal"
 
     /** Hub limits over the defaults; a missing limit keeps the default. */
     fun from(r: CapabilitiesResponse, base: HubCapabilities = CURRENT): HubCapabilities {

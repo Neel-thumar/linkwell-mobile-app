@@ -63,6 +63,7 @@ import com.linkwell.app.ChatCodeKey
 import com.linkwell.app.ChatInfoKey
 import com.linkwell.app.ChatKey
 import com.linkwell.app.ComputerSetupKey
+import com.linkwell.app.ComputersKey
 import com.linkwell.app.InviteKey
 import com.linkwell.app.MyCodeKey
 import com.linkwell.app.NewGroupKey
@@ -176,7 +177,8 @@ fun ChatListScreen(open: (NavKey) -> Unit, archived: Boolean = false, back: () -
     if (starting) NewChatSheet(
       NewChatActions(
         showCode = showCode, scan = scan, group = { withAccount { open(NewGroupKey) } }, aiAgent = { open(AgentRoomsKey) },
-        computer = { withAccount { open(ComputerSetupKey()) } }, invite = if (rememberCanInvite()) ({ withAccount { open(InviteKey) } }) else null,
+        computer = { withAccount { open(ComputerSetupKey()) } },
+        terminal = if (session.caps.terminal) ({ withAccount { open(ComputersKey) } }) else null, invite = if (rememberCanInvite()) ({ withAccount { open(InviteKey) } }) else null,
       ),
     ) { starting = false }
   }

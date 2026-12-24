@@ -88,6 +88,10 @@ fun messageKey(chatId: String, localId: String) = ChatKey(chatId, localId, Syste
 /** "Connect a computer": name, then the numbered steps with the one-time code. [chatId]: set up the computer of this chat again, instead of a new one. */
 @Serializable data class ComputerSetupKey(val chatId: String? = null) : NavKey
 
+/** The computers whose terminal this phone opens, and adding one. */
+@Serializable data object ComputersKey : NavKey
+@Serializable data class TerminalKey(val computerId: String) : NavKey
+
 // ---- Handing content over without writing it down ----
 
 /** A key whose content is in [Handoff]. */

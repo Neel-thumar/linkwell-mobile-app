@@ -57,6 +57,7 @@ Hub bridge (local, outside this repo): read `/home/neel/commut/mobile-bridge/HUB
 - Agent rooms (chat with and control an AI agent, no account): [agent rooms](./_context/agent-rooms.md)
 - Photos, voice messages, files (encrypted relay): [files](./_context/files.md)
 - Build, sign and publish an APK; in-app updates: [releases](./_context/release.md)
+- Computer terminal on the phone (plan, not built, Linux first): [terminal](./_context/terminal.md)
 - Voice and video calls (peer to peer, hub only passes set-up): [calls](./_context/calls.md)
 - Tester feedback: key change, leave/delete/remove, device-control protocol, hand-over to parent project: [friend feedback plan](./_context/friend-feedback-plan.md), wire format for script control: [device control protocol](./_context/device-control-protocol.md)
 

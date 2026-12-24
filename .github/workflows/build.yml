@@ -1,0 +1,40 @@
+# Builds a test APK and runs the tests, so the laptop does not have to. No secrets: nothing signed is released from here.
+name: build
+on:
+  push:
+    branches: [terminal]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  gradle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: core-tests
+            tasks: ":core:test"
+          - name: apk
+            tasks: ":app:assembleDebug"
+          - name: app-tests
+            tasks: ":app:testDebugUnitTest"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - uses: gradle/actions/setup-gradle@v4
+      - run: ./gradlew ${{ matrix.tasks }} --no-daemon --stacktrace
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.name }}
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            **/build/reports/tests
+          if-no-files-found: ignore
+          retention-days: 3

@@ -137,6 +137,11 @@ class AppContainer(context: Context) {
   val newChats = com.linkwell.app.data.NewChats(context)
   private val hubs = com.linkwell.app.data.HubMemory(context.getSharedPreferences("hubs", Context.MODE_PRIVATE))
   private val archive = com.linkwell.app.data.ChatArchive(db.chats())
+  /** Computers whose terminal this phone may open. */
+  val computers = com.linkwell.app.data.Computers(secure)
+  /** A scanned terminal code waiting for "Connect?", then for the phone's lock. Secrets: memory only. */
+  val pendingComputer = MutableStateFlow<QrLink.Computer?>(null)
+  @Volatile var confirmedComputer: QrLink.Computer? = null
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   /** Profile photos (mine and my peers'), fetched through the current session. */
   val avatars = com.linkwell.app.data.AvatarCache(context) { _session.value?.hub }
@@ -669,6 +674,8 @@ class AppContainer(context: Context) {
     newChats.clear()
     secure.clear()
     keys.forget()
+    computers.forget()
+    pendingComputer.value = null
     db.clearAllTables()
     media.deleteAll()
     // The user's photos, the default wallpaper included: it falls back to the LinkWell one.

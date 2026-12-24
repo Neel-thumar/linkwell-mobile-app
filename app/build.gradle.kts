@@ -92,6 +92,8 @@ dependencies {
   implementation(libs.androidx.compose.material3)
   implementation(libs.androidx.compose.material.icons)
   debugImplementation(libs.androidx.compose.ui.tooling)
+  // Terminal proof (src/debug only for now): draws the terminal. Adds about 1 MB per CPU type.
+  implementation(libs.termlib)
 
   implementation(libs.androidx.navigation3.ui)
   implementation(libs.androidx.navigation3.runtime)

@@ -19,6 +19,8 @@ googleId = "1.2.1"
 splashscreen = "1.2.0"
 junit = "4.13.2"
 webrtc = "1.3.10"
+sshlib = "0.6.12"
+termlib = "0.4.0"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "androidxCore" }
@@ -52,6 +54,8 @@ androidx-credentials-play-services = { module = "androidx.credentials:credential
 google-id = { module = "com.google.android.libraries.identity.googleid:googleid", version.ref = "googleId" }
 webrtc = { module = "io.getstream:stream-webrtc-android", version.ref = "webrtc" }
 firebase-messaging = { module = "com.google.firebase:firebase-messaging", version.ref = "firebaseMessaging" }
+sshlib = { module = "org.connectbot.sshlib:sshlib", version.ref = "sshlib" }
+termlib = { module = "org.connectbot:termlib", version.ref = "termlib" }
 junit = { module = "junit:junit", version.ref = "junit" }
 
 [plugins]

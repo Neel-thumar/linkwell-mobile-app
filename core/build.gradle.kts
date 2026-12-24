@@ -11,6 +11,8 @@ dependencies {
   api(libs.kotlinx.coroutines.core)
   api(libs.kotlinx.serialization.json)
   api(libs.okhttp)
+  // SSH to the user's own computer (core/terminal). Newer ones need a newer Kotlin compiler than ours.
+  implementation(libs.sshlib)
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)
   testImplementation(libs.okhttp.mockwebserver)

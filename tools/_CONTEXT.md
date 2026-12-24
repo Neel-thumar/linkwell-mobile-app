@@ -14,6 +14,8 @@ Verified: 2026-12-20
 ### [QrDecode.java](./QrDecode.java)
 - Does: prints the text of a QR code in a PNG (for example an emulator screenshot of the invite screen).
 - How: `java -cp <zxing core jar from ~/.gradle/caches> tools/QrDecode.java shot.png`.
+### [terminal_proof.sh](./terminal_proof.sh)
+- Does: `start` and `stop`: the terminal screen of LinkWell Dev against this laptop over USB, with `devrelay` from `~/linkwell-terminal/bin` instead of a hub. Stop it when done: it gives the phone a shell.
 ### [fetch_icons.py](./fetch_icons.py)
 - Does: downloads Material Symbols Rounded SVGs and writes `app/src/main/res/drawable/ic_<name>.xml` (`name:fill` for filled). Then add a line to `LwIcons`.
 - Careful: most SVGs use viewBox `0 -960 960 960`, but some (push_pin) have no viewBox and a 24-unit grid; the script reads it. A wrong grid renders an empty icon, not an error.

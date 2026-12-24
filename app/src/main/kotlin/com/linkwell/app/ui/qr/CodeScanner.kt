@@ -56,6 +56,7 @@ fun rememberCodeScanner(snackbar: SnackbarHostState, onPhone: ((QrLink.Pair) -> 
                   if (waiting) scope.say(snackbar, "We kept this code. First, set up your account.")
                 },
                 agent = { c.pendingAgentLink.value = it },
+                computer = { c.pendingComputer.value = it },
                 signUp = { c.pendingSignUp.value = it },
                 say = { scope.say(snackbar, it) },
               )
@@ -78,13 +79,14 @@ private class ScanCaller {
   var onChat: ((QrLink.Join) -> Unit)? = null
 }
 
-private class Routes(val chat: (QrLink.Join) -> Unit, val agent: (AgentLink) -> Unit, val signUp: (String) -> Unit, val say: (String) -> Unit)
+private class Routes(val chat: (QrLink.Join) -> Unit, val agent: (AgentLink) -> Unit, val signUp: (String) -> Unit, val computer: (QrLink.Computer) -> Unit, val say: (String) -> Unit)
 
 private fun handle(text: String, caller: ScanCaller, to: Routes) {
   when (val s = recognise(text)) {
     is Scanned.Chat -> caller.onChat?.takeIf { caller.alive }?.invoke(s.link) ?: to.chat(s.link)
     is Scanned.Phone -> caller.onPhone?.let { if (caller.alive) it(s.link) } ?: to.say("This code adds a new phone. Scan it on the new phone, under “I already use LinkWell”.")
     is Scanned.AiChat -> to.agent(s.link)
+    is Scanned.Terminal -> to.computer(s.link)
     is Scanned.SignUp -> to.signUp(s.link)
     Scanned.ForAiAgent -> to.say("This link is for your AI agent. Paste it into your AI app.")
     Scanned.Unknown -> to.say(NOT_OURS)
@@ -96,6 +98,8 @@ internal sealed interface Scanned {
   class Chat(val link: QrLink.Join) : Scanned
   class Phone(val link: QrLink.Pair) : Scanned
   class AiChat(val link: AgentLink) : Scanned
+  /** A computer that offers its terminal. */
+  class Terminal(val link: QrLink.Computer) : Scanned
   /** An invitation to make an account. */
   class SignUp(val link: String) : Scanned
   /** The AI agent's own link: a phone must not use it up. */
@@ -110,6 +114,7 @@ internal fun recognise(text: String): Scanned {
   return when (val link = QrLink.parse(text)) {
     is QrLink.Join -> if (link.inviteToken.isBlank()) Scanned.Unknown else Scanned.Chat(link)
     is QrLink.Pair -> if (link.code.isBlank()) Scanned.Unknown else Scanned.Phone(link)
+    is QrLink.Computer -> Scanned.Terminal(link)
     null -> Scanned.Unknown
   }
 }

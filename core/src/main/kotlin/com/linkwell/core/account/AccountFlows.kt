@@ -15,6 +15,10 @@ import com.linkwell.core.hub.PublicApi
 import com.linkwell.core.hub.SignUpInviteDto
 import com.linkwell.core.links.QrLink
 import com.linkwell.core.protocol.ChannelFormat
+import com.linkwell.core.terminal.PairedComputer
+import com.linkwell.core.terminal.Pairing
+import com.linkwell.core.terminal.PhoneKey
+import com.linkwell.core.terminal.sshLine
 import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -300,6 +304,32 @@ class AccountFlows(
       if (device.status != "active") api.enableDevice(device.id)
       val (code, until) = scriptCode(api, device.id)
       ScriptSetup(chat.id, chat.title, id.server, code, key.encoded, id.deviceId, until)
+    }
+  }
+
+  /**
+   * Pairs with the computer whose terminal code was scanned: gives it a device on this account (unless it has one)
+   * and this phone's key. Save the result: only the code had what is in it. When it fails, the new device is
+   * switched off again. [HubException.NotFound]: the code ran out or was used, the computer has to show a new one.
+   */
+  suspend fun connectComputer(link: QrLink.Computer, phoneKey: PhoneKey, phoneName: String): PairedComputer {
+    val id = identity() ?: throw HubException.Unauthorized("Not signed in")
+    checkServer(link, id)
+    suspend fun answer(code: String?, device: String?) = hub.answerTerminalLink(link.linkId, Pairing.seal(link.secret, Pairing.Payload(code, device, phoneKey.sshLine(), phoneName.trim().take(60))))
+    link.deviceId?.let { known ->
+      answer(null, null)
+      return Pairing.computer(link, known, id.server)
+    }
+    return making.withLock {
+      orNothing {
+        withSession { api ->
+          val device = api.createDevice(link.name)
+          leftovers.put(Leftover(device.id, Leftover.Kind.COMPUTER))
+          answer(api.pairingCode(device.id, TERMINAL_SCOPES).code, device.id)
+          leftovers.remove(device.id)
+          Pairing.computer(link, device.id, id.server)
+        }
+      }
     }
   }
 
@@ -592,6 +622,7 @@ class AccountFlows(
     /** A code about to expire is not worth showing. */
     private const val REUSE_MARGIN_MS = 60 * 60_000L
     private val SCRIPT_SCOPES = listOf("device:read", "device:write", "channel:read", "channel:publish")
+    private val TERMINAL_SCOPES = listOf("terminal:host")
     private val PAIRED_SCOPES = listOf("device:read", "device:write", "channel:read", "channel:publish", "channel:manage")
 
     /** The hub accepts 1-60 chars as an app session label. */

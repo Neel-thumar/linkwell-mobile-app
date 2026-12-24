@@ -7,6 +7,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavKey
 import com.linkwell.app.ComputerSetupKey
+import com.linkwell.app.ComputersKey
 import com.linkwell.app.app
 import com.linkwell.app.ui.components.*
 import com.linkwell.app.ui.theme.Space
@@ -15,13 +16,14 @@ import com.linkwell.app.ui.theme.Space
 @Composable
 fun AdvancedScreen(open: (NavKey) -> Unit, back: () -> Unit) {
   val session = LocalContext.current.app.container.session.collectAsStateWithLifecycle().value ?: return
-  AdvancedContent(session.identity.server.removePrefix("https://"), onComputer = { open(ComputerSetupKey()) }, back = back)
+  AdvancedContent(session.identity.server.removePrefix("https://"), onComputer = { open(ComputerSetupKey()) }, onTerminal = if (session.caps.terminal) ({ open(ComputersKey) }) else null, back = back)
 }
 
 @Composable
-internal fun AdvancedContent(server: String, onComputer: () -> Unit, back: () -> Unit) = LwScreen(title = "Advanced", back = back) {
+internal fun AdvancedContent(server: String, onComputer: () -> Unit, onTerminal: (() -> Unit)? = null, back: () -> Unit) = LwScreen(title = "Advanced", back = back) {
   SettingSection {
     SettingItem("Connect a computer", LwIcons.Computer, detail = "Give your own scripts commands from a chat", opens = true, onClick = onComputer)
+    onTerminal?.let { SettingItem("Terminal", LwIcons.Terminal, detail = "The real terminal of your Linux computer", opens = true, onClick = it) }
     SettingItem("Server address", LwIcons.Link, value = server)
   }
   SettingSection("Encryption") {

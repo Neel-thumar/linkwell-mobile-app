@@ -40,6 +40,8 @@ Verified: 2026-12-24
 - Does: sign in again (same device, other account refused, failure changes nothing), password once, joining a known chat, invite reuse, keys from my other phone, roles.
 ### [SessionDeviceTest.kt](./SessionDeviceTest.kt), [SignUpInvitesTest.kt](./SignUpInvitesTest.kt)
 - Does: linking the app session (once, quiet failure, again for every new session), signing phones out (linked, unlinked, half); sign-up invites (link, open ones only, tokens kept and dropped, 403/409).
+### [terminal/PairingTest.kt](./terminal/PairingTest.kt), [terminal/TerminalLineTest.kt](./terminal/TerminalLineTest.kt)
+- Does: terminal code parsing, sealed answer, wake vectors, `connectComputer` against a mock hub; the SSH line against the real Go programs (only with `LINKWELL_TERMINAL_BIN`). See [terminal](../../../../../main/kotlin/com/linkwell/core/terminal/_CONTEXT.md).
 ### [SetupFlowsTest.kt](./SetupFlowsTest.kt)
 - Does: phone codes (end time, replaced, used, expired, failed), computer set-up (every step refused: nothing left; no connection: cleaned later), new code for an existing computer, against a small scripted hub.
 ### [CallEngineTest.kt](./CallEngineTest.kt)
