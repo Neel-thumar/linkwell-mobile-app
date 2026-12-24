@@ -42,6 +42,10 @@ Verified: 2026-12-19
 - One Gradle daemon used from several worktrees grows until the laptop swaps and a build hangs (2026-12-24: 40 minutes without an end). End each build with `./gradlew --stop` inside the shared lock, and count a time limit only from when the lock is held.
 - The hub shows a phone as online for 45 s after its last sign of life, also after a clean goodbye.
 - App lock on LinkWell Dev without the owner: closing the prompt, rotation, sharing and calls can be tried; opening needs their finger. The switch is `app_lock` in `shared_prefs/app_prefs.xml` (`run-as`, app stopped).
+- Emulator as a second phone next to the owner's: `-read-only -no-snapshot -no-window` leaves its saved state alone. It takes nearly 4 GB: no build at the same time, and stop it as soon as the laptop swaps (it restarted itself). Switch off its Google apps first. `input text` drops letters while it is slow: compare the field before going on. Its Google push link can be dead: toggle its Wi-Fi, then test with a message.
+- The owner's phone may be the laptop's hotspot (`ip addr` shows `ap0`): never switch off its mobile data; its Wi-Fi switch then changes no network.
+- OPPO refuses `pm revoke`/`pm grant` over adb: test missing permissions on the emulator.
+- After testing against a copy of the hub's database, the phone's `syncCursor` is ahead of the real one and would skip messages: send that many messages on the real local hub (any chat) before using the phone there.
 
 ## Related
 - [sync](./sync.md), [QR links](./qr-links.md)
