@@ -98,10 +98,12 @@ App code: `core/terminal/` (transport, session, pairing; JVM tests against a rea
 Works today without any code of ours, and the hub is not involved. Not the product, because every user would need a Tailscale account and app on both sides and root on the computer, and Android runs only one VPN at a time. Kept from it: the wake message, tmux as an option, and "any SSH server" (step 5): the phone side is a normal SSH client, so it could also open a computer reached over Tailscale.
 
 ## Status
-- 2026-12-25 Code: app on branch `terminal` (worktree `/home/neel/linkwell-app-terminal`, not committed): `core/terminal/` and a debug-only screen in `app/src/debug/.../terminalproof/`. Laptop program: `/home/neel/linkwell-terminal` (own note there, not committed, no GitHub repo). No hub change: its `devrelay` stands in.
-- Passed on the laptop (app code against the real program): shell, size, Ctrl+C, exit code, coming back, unknown phone and wrong computer refused, list, rename, kill, 5 MB in 1.4 s. Wake over ntfy.sh: 0.65 s.
-- Next: `tools/terminal_proof.sh start` with the owner's phone (APK is built), try step 0's list, then tabs. Nothing has run on a phone yet.
-- sshlib stays at 0.6.12: from 0.6.16 it needs a newer Kotlin than 2.3. Build with `--no-daemon -Pkotlin.compiler.execution.strategy=in-process`: the daemons filled memory and swap.
+- 2026-12-25 Tried on the owner's OPPO over USB with `tools/terminal_proof.sh` (no hub): connecting 3.0 s first, 1.4 s when coming back to the same shell; colours, Ctrl+C during a flood, `top`, `nano`. Its "monospace" is proportional, so the app uses the bundled mono font.
+- Built: app side on branch `terminal` ([screens](../app/src/main/kotlin/com/linkwell/app/ui/terminal/_CONTEXT.md), [core](../core/src/main/kotlin/com/linkwell/core/terminal/_CONTEXT.md)), hidden until the hub offers `terminal`. Computer side: https://github.com/Neel-thumar/linkwell-terminal, 0.1.0 public; its PROTOCOL.md is the contract.
+- Hub: R-15 in the bridge, being built by the hub session.
+- Builds and tests run on GitHub (`.github/workflows/build.yml`, branch `terminal`): the laptop has too little memory next to other work. An APK from there has another debug signature: sign it again with this laptop's debug key before installing over LinkWell Dev.
+- Next: when the hub is live, pair the phone for real, then version bump, merge, release and R-16. Not tried yet: pairing with a real hub, mobile network, long absence and wake after sleep, delay through Render.
+- sshlib stays at 0.6.12: from 0.6.16 it needs a newer Kotlin than 2.3.
 
 ## Open questions for the owner
 - Is a third-party wake service (ntfy.sh) fine?
