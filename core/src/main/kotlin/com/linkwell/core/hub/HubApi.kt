@@ -23,6 +23,10 @@ interface PublicApi {
 interface AccountApi {
   /** Long app session (feature `app-sessions`). Account calls then use its token as bearer. */
   suspend fun appLogin(username: String, password: String, label: String?): AppLoginResponse
+  /** Like [appLogin] with Google's ID token (feature `google-app-login`), or a ticket for [googleSignup]. 403: a new person, and sign-ups are off. */
+  suspend fun googleLogin(idToken: String, label: String?): GoogleLoginResponse
+  /** Makes the account of a new person. Sent twice, it just signs in. */
+  suspend fun googleSignup(ticket: String, username: String, label: String?): AppLoginResponse
   /** Browser-style cookie session (8 h). Only for hubs without `app-sessions`. */
   suspend fun login(username: String, password: String): AccountSessionResponse
   suspend fun signup(inviteToken: String, username: String, password: String): AccountSessionResponse

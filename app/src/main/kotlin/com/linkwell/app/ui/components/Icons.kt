@@ -10,6 +10,8 @@ import com.linkwell.app.R
  * Add one with `python3 -I tools/fetch_icons.py <name>` and a line here.
  */
 object LwIcons {
+  /** In its own colours: draw it with `iconTint = Color.Unspecified`. */
+  val Google: Painter @Composable get() = painterResource(R.drawable.ic_google)
   val Add: Painter @Composable get() = painterResource(R.drawable.ic_add)
   val ArrowBack: Painter @Composable get() = painterResource(R.drawable.ic_arrow_back)
   val ChatBubble: Painter @Composable get() = painterResource(R.drawable.ic_chat_bubble_fill)

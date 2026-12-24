@@ -34,7 +34,7 @@ class PhoneListTest {
     val other = list.filter { !it.current }
     assertEquals(2, other.size)
     other.forEach { assertEquals(listOf("s1", "s2"), it.sessionIds); assertTrue(it.sameName); assertNull(it.lastUsed) }
-    assertTrue("ask for your password too" in said(other[0], true))
+    assertTrue("ask you to sign in again too" in said(other[0], true))
   }
 
   @Test fun `a sign-in without its device is still listed`() {

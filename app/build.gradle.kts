@@ -103,6 +103,10 @@ dependencies {
 
   implementation(libs.zxing.core)
   implementation(libs.play.services.code.scanner)
+  // "Continue with Google": the phone's own account dialog (ui/auth/GoogleSignIn.kt).
+  implementation(libs.androidx.credentials)
+  implementation(libs.androidx.credentials.play.services)
+  implementation(libs.google.id)
   // Voice calls: peer-to-peer audio (the hub only passes the set-up). Adds about 10 MB per CPU type.
   implementation(libs.webrtc)
   // Notifications while the app is closed. Without analytics and without the Google services plugin.

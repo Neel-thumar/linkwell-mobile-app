@@ -52,9 +52,12 @@ fun UnreadableSignInScreen(lost: UnreadableSignIn) {
   val snackbar = remember { SnackbarHostState() }
   val runner = rememberRunner(snackbar)
   val form = remember(lost.username) { PasswordForm(lost.username) }
+  val way = rememberGoogle(lost.server)
+  val google = rememberGoogleProof(form, way, runner) { container.signInAgainWithGoogle(it) }
   var still by remember { mutableStateOf(false) }
   UnreadableContent(
     form, lost.canSignIn, still, trying = runner.isBusy("try"), signingIn = runner.isBusy("sign-in"), snackbar = snackbar,
+    proof = proofFor(null, way), googleBusy = runner.isBusy(GOOGLE), google = google,
     onTry = {
       var opened = false
       runner.run(tag = "try", onDone = { still = !opened }) { opened = container.readSignInAgain() }
@@ -69,9 +72,10 @@ fun UnreadableSignInScreen(lost: UnreadableSignIn) {
 @Composable
 internal fun UnreadableContent(
   form: PasswordForm, canSignIn: Boolean, still: Boolean, trying: Boolean, signingIn: Boolean, snackbar: SnackbarHostState? = null,
+  proof: Proof = Proof.PASSWORD, googleBusy: Boolean = false, google: () -> Unit = {},
   onTry: () -> Unit, onSignIn: () -> Unit, onOther: () -> Unit,
 ) = LwScreen(snackbar = snackbar) {
-  val busy = trying || signingIn
+  val busy = trying || signingIn || googleBusy
   val beside = Modifier.fillMaxWidth().padding(horizontal = Space.gutter)
   PageIntro("Your chats are still on this phone", "LinkWell can't open your sign-in right now.", Modifier.padding(top = Space.huge))
   if (still) Notice(STILL_UNREADABLE, icon = LwIcons.Info)
@@ -80,10 +84,10 @@ internal fun UnreadableContent(
     HorizontalDivider(beside.padding(vertical = Space.xl), color = LinkWellTheme.colors.line)
     Column(beside, verticalArrangement = Arrangement.spacedBy(Space.l)) {
       Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-        Text("Or use your password", style = MaterialTheme.typography.titleLarge, color = LinkWellTheme.colors.ink, modifier = Modifier.semantics { heading() })
+        Text(if (proof == Proof.PASSWORD) "Or use your password" else "Or sign in again", style = MaterialTheme.typography.titleLarge, color = LinkWellTheme.colors.ink, modifier = Modifier.semantics { heading() })
         Text("Nothing is deleted.", style = MaterialTheme.typography.bodyLarge, color = LinkWellTheme.colors.inkSoft)
       }
-      PasswordFields(form, busy, onSignIn)
+      ProofFields(form, proof, busy, googleBusy, google, onSignIn)
       LwButton("Sign in", onSignIn, Modifier.fillMaxWidth(), ButtonKind.Secondary, enabled = !busy, busy = signingIn)
     }
   }

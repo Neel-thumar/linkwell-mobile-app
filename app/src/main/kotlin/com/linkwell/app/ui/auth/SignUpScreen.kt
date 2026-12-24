@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -35,6 +36,7 @@ import com.linkwell.app.ui.components.NoticeKind
 import com.linkwell.app.ui.components.PageIntro
 import com.linkwell.app.ui.components.SlowNote
 import com.linkwell.app.ui.qr.rememberCodeScanner
+import com.linkwell.app.ui.theme.LinkWellTheme
 import com.linkwell.app.ui.theme.Space
 import kotlinx.coroutines.launch
 
@@ -49,18 +51,31 @@ fun SignUpScreen(open: (NavKey) -> Unit, back: () -> Unit) {
   // Opened or scanned, here or anywhere else: it waits in the container until this page takes it.
   val opened by container.pendingSignUp.collectAsStateWithLifecycle()
   LaunchedEffect(opened) { opened?.let { form.open(it); container.pendingSignUp.compareAndSet(it, null) } }
+  val google = viewModel { GoogleForm() }
+  val way = rememberGoogle()
   BackHandler(form.step == 2) { form.backToLink() }
-  SignUpContent(form, snackbar, back = { if (form.step == 2) form.backToLink() else back() }, paste, rememberCodeScanner(snackbar), haveAccount = { open(SignInKey) }) { form.submit(container) }
+  SignUpContent(form, snackbar, back = { if (form.step == 2) form.backToLink() else back() }, paste, rememberCodeScanner(snackbar), haveAccount = { open(SignInKey) },
+    googleTap(google, way).takeIf { way?.signUp == true }, google.busy, google.problem) { form.submit(container) }
 }
 
 @Composable
-internal fun SignUpContent(form: SignUpForm, snackbar: SnackbarHostState?, back: () -> Unit, paste: () -> Unit, scan: () -> Unit, haveAccount: () -> Unit, submit: () -> Unit) {
+internal fun SignUpContent(
+  form: SignUpForm, snackbar: SnackbarHostState?, back: () -> Unit, paste: () -> Unit, scan: () -> Unit, haveAccount: () -> Unit,
+  google: (() -> Unit)? = null, googleBusy: Boolean = false, googleProblem: String? = null, submit: () -> Unit,
+) {
   val fields = Modifier.padding(horizontal = Space.gutter).padding(top = Space.m)
   if (form.step == 1) LwScreen(title = "Step 1 of 2", back = back, snackbar = snackbar, bottom = {
-    LwButton("Next", form::next, Modifier.fillMaxWidth())
-    LwButton("I already have an account", haveAccount, Modifier.fillMaxWidth(), ButtonKind.Text)
+    LwButton("Next", form::next, Modifier.fillMaxWidth(), enabled = !googleBusy)
+    LwButton("I already have an account", haveAccount, Modifier.fillMaxWidth(), ButtonKind.Text, enabled = !googleBusy)
   }) {
-    PageIntro("Your sign-up link", "LinkWell is by invitation. Ask a friend who uses LinkWell. They can send you a link, or ask the person who runs LinkWell for one.")
+    if (google != null) {
+      PageIntro("Join with Google", "You only choose a username.")
+      GoogleButton(google, Modifier.fillMaxWidth().padding(horizontal = Space.gutter), busy = googleBusy)
+      googleProblem?.let { Notice(it, Modifier.padding(top = Space.s), kind = NoticeKind.Danger, icon = LwIcons.Error) }
+      SlowNote(googleBusy, Modifier.padding(horizontal = Space.gutter))
+      HorizontalDivider(Modifier.padding(horizontal = Space.gutter, vertical = Space.l), color = LinkWellTheme.colors.line)
+      PageIntro("Or use a sign-up link", "A friend who uses LinkWell can send you one. Then you choose a password.")
+    } else PageIntro("Your sign-up link", "LinkWell is by invitation. Ask a friend who uses LinkWell. They can send you a link, or ask the person who runs LinkWell for one.")
     LwField(
       form.link, form::typeLink, "Sign-up link", fields, error = form.problems.link, keyboardType = KeyboardType.Uri,
       onDone = form::next, trailing = { LwButton("Paste", paste, kind = ButtonKind.Text, icon = LwIcons.Paste) },

@@ -84,8 +84,8 @@ internal fun signOutWords(phone: MyPhone, signInsKnown: Boolean): SignOutWords =
       "It also can't start chats or add people anymore.".takeIf { phone.linked || phone.sessionIds.isNotEmpty() },
       "It may still be able to start chats and add people.".takeIf { !signInsKnown },
       "It may still be able to start chats and add people. If this list has a line you don't know, sign that out too.".takeIf { signInsKnown && phone.unsure },
-      "To use it again, someone has to enter your password on it.",
-      "Another phone has the same name, so that one may ask for your password too.".takeIf { phone.sameName && phone.sessionIds.isNotEmpty() },
+      "To use it again, someone has to sign in to your account on it.",
+      "Another phone has the same name, so that one may ask you to sign in again too.".takeIf { phone.sameName && phone.sessionIds.isNotEmpty() },
     ).joinToString(" "),
   )
 }

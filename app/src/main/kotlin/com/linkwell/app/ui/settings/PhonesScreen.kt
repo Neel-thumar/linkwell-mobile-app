@@ -110,8 +110,8 @@ internal fun PhonesContent(
   when (state) {
     PhonesState.Loading -> { SkeletonRows(2); SlowNote(true, Modifier.padding(horizontal = Space.gutter)) }
     PhonesState.NeedsPassword -> {
-      PageIntro("Enter your password once", "Then you can see your other phones here, and sign them out.")
-      LwButton("Enter password", onPassword, Modifier.fillMaxWidth().padding(horizontal = Space.gutter, vertical = Space.s))
+      PageIntro("Sign in once", "Then you can see your other phones here, and sign them out.")
+      LwButton("Sign in", onPassword, Modifier.fillMaxWidth().padding(horizontal = Space.gutter, vertical = Space.s))
     }
     is PhonesState.Failed -> Notice(state.message, icon = LwIcons.CloudOff, action = "Try again", onAction = onRetry)
     is PhonesState.Ready -> {

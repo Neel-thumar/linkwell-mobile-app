@@ -74,11 +74,29 @@ class OkHttpHub(
     val r: AppLoginResponse = call(
       post("auth/app-login", obj { put("username", username); put("password", password); label?.let { put("label", it) } }),
     )
-    // Bearer only from now on: drop any cookie session so the hub never sees two identities.
-    loginAppToken = r.token
+    useAppToken(r.token)
+    return r
+  }
+
+  override suspend fun googleLogin(idToken: String, label: String?): GoogleLoginResponse {
+    val r: GoogleLoginResponse = call(post("auth/google/app-login", obj { put("idToken", idToken); label?.let { put("label", it) } }))
+    r.token?.let(::useAppToken)
+    return r
+  }
+
+  override suspend fun googleSignup(ticket: String, username: String, label: String?): AppLoginResponse {
+    val r: AppLoginResponse = call(
+      post("auth/google/app-signup", obj { put("ticket", ticket); put("username", username); label?.let { put("label", it) } }),
+    )
+    useAppToken(r.token)
+    return r
+  }
+
+  /** Bearer only from now on: drops any cookie session so the hub never sees two identities. */
+  private fun useAppToken(token: String) {
+    loginAppToken = token
     csrfToken = null
     cookies.clear()
-    return r
   }
 
   override suspend fun login(username: String, password: String): AccountSessionResponse {

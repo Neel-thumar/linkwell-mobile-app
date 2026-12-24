@@ -124,6 +124,22 @@ data class AppLoginResponse(
   val idleTimeoutSeconds: Long = 0,
 )
 
+/** [serverClientId]: whom Google makes its ID token for. [signup]: new people may make an account this way. */
+@Serializable data class GoogleInfo(val serverClientId: String, val signup: Boolean = false)
+
+/**
+ * Answer to a Google ID token: `signed_in` with the fields of [AppLoginResponse], or `username_needed` with a [ticket] (a secret,
+ * memory only) for somebody who has no account yet.
+ */
+@Serializable
+data class GoogleLoginResponse(
+  val status: String,
+  val account: AccountInfo? = null,
+  val token: String? = null,
+  val ticket: String? = null,
+  val suggestedUsername: String = "",
+)
+
 @Serializable data class AppSessionListResponse(val sessions: List<AppSessionDto>)
 
 /** A sign-up invite this account made (feature `user-invites`). The hub never repeats its token. */
@@ -200,6 +216,8 @@ data class CapabilitiesResponse(
   val liveWebSocket: Boolean = false,
   /** Present with the `calls` feature. */
   val calls: CallsInfo? = null,
+  /** Present with the `google-app-login` feature. */
+  val google: GoogleInfo? = null,
   val limits: CapabilityLimits = CapabilityLimits(),
 )
 

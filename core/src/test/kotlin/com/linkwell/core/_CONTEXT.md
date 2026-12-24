@@ -34,6 +34,8 @@ Verified: 2026-12-24
 - Does: one test per bug proven in the 2026-12-23 review (double send, missed late commit, file left after delete, stale app token), now fixed; also hosting error pages and making a new key (refused, lost answer, kill).
 ### [EngineWorkTest.kt](./EngineWorkTest.kt)
 - Does: how many writes a sync makes, delete with undo (incl. kill), keys and unlocking, watching joins, call lines.
+### [GoogleAccountTest.kt](./GoogleAccountTest.kt)
+- Does: Google sign-in, sign-up with a ticket, signing in again (same device, never a new account) and the capability, against a mock hub. Covers [AccountFlows](../../../../../main/kotlin/com/linkwell/core/account/AccountFlows.kt).
 ### [AccountAgainTest.kt](./AccountAgainTest.kt)
 - Does: sign in again (same device, other account refused, failure changes nothing), password once, joining a known chat, invite reuse, keys from my other phone, roles.
 ### [SessionDeviceTest.kt](./SessionDeviceTest.kt), [SignUpInvitesTest.kt](./SignUpInvitesTest.kt)

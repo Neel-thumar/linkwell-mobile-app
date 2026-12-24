@@ -79,6 +79,8 @@ fun LwButton(
   enabled: Boolean = true,
   busy: Boolean = false,
   busyText: String? = null,
+  /** Only for a picture with its own colours. */
+  iconTint: Color? = null,
 ) {
   val c = LinkWellTheme.colors
   val on = enabled || busy
@@ -106,7 +108,7 @@ fun LwButton(
         .padding(horizontal = if (kind == ButtonKind.Text) Space.m else Space.l, vertical = Space.s),
       horizontalArrangement = Arrangement.spacedBy(Space.s, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,
     ) {
-      if (busy) Spinner(Sizes.iconSmall, ink) else icon?.let { Icon(it, null, Modifier.size(Sizes.iconSmall)) }
+      if (busy) Spinner(Sizes.iconSmall, ink) else icon?.let { Icon(it, null, Modifier.size(Sizes.iconSmall), tint = iconTint ?: ink) }
       SnugText(if (busy && busyText != null) busyText else text, MaterialTheme.typography.labelLarge, Modifier.weight(1f, fill = false))
     }
   }

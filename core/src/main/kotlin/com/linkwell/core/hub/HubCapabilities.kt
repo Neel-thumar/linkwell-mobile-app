@@ -47,6 +47,10 @@ data class HubCapabilities(
   val callPushedRingSeconds: Int? = null,
   /** Biggest call set-up message (hub `calls.signalMaxBytes`; 16 KiB before video calls). */
   val callSignalMaxBytes: Int = 16_384,
+  /** Whom Google makes its ID token for (hub `google.serverClientId`); null = no Google sign-in. */
+  val googleClientId: String? = null,
+  /** New people may make an account with Google, without an invitation. */
+  val googleSignUp: Boolean = false,
   /** Feature names from `/capabilities` (only ever added to by the hub). Empty = old hub. */
   val features: Set<String> = emptySet(),
   /** True once this came from the hub (or the hub said it has no `/capabilities`). */
@@ -111,6 +115,7 @@ data class HubCapabilities(
     const val F_TOKEN_REFRESH = "token-refresh"
     const val F_SESSION_DEVICE = "session-device"
     const val F_USER_INVITES = "user-invites"
+    const val F_GOOGLE = "google-app-login"
     const val F_CALLS = "calls"
     const val F_VIDEO_CALLS = "video-calls"
     const val F_LIVE_EVENTS = "live-events"
@@ -136,6 +141,8 @@ data class HubCapabilities(
         callRingSeconds = r.calls?.ringSeconds ?: base.callRingSeconds,
         callSetupSeconds = r.calls?.setupSeconds ?: base.callSetupSeconds,
         callPushedRingSeconds = r.calls?.pushedRingSeconds,
+        googleClientId = r.google?.serverClientId?.takeIf { F_GOOGLE in r.features && it.isNotBlank() },
+        googleSignUp = r.google?.signup == true,
         liveWebSocket = r.liveWebSocket,
         callSignalMaxBytes = r.calls?.signalMaxBytes ?: base.callSignalMaxBytes,
         features = r.features.toSet(),

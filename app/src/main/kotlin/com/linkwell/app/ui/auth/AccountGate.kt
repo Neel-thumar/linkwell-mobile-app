@@ -43,10 +43,15 @@ fun rememberAccountGate(snackbar: SnackbarHostState): (action: () -> Unit) -> Un
 
   if (waiting != null) {
     val form = remember { PasswordForm(container.session.value?.identity) }
-    LwSheet(onDismiss = { waiting = null }, title = "Enter your password once") {
+    LwSheet(onDismiss = { waiting = null }, title = "Sign in once") {
+      val identity = container.session.value?.identity
+      val way = rememberGoogle(identity?.server)
+      val proof = proofFor(identity, way)
       val focus = remember { FocusRequester() }
-      LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-      PasswordOnce(form, runner.busy, focus) {
+      // With Google above the fields, the keyboard would only cover them.
+      LaunchedEffect(Unit) { if (proof == Proof.PASSWORD) runCatching { focus.requestFocus() } }
+      val google = rememberGoogleProof(form, way, runner, onDone = { val action = waiting; waiting = null; action?.invoke() }) { container.addGoogle(it) }
+      PasswordOnce(form, runner.busy, focus, proof, runner.isBusy(GOOGLE), google) {
         if (form.starting()) runner.run(
           onDone = { val action = waiting; waiting = null; action?.invoke() },
           onError = { e -> form.failed(e); if (waiting == null) scope.launch { snackbar.showSnackbar(passwordProblem(e, form.owner)) }; true },
@@ -70,14 +75,14 @@ fun rememberAccountGate(snackbar: SnackbarHostState): (action: () -> Unit) -> Un
 
 /** The inside of the sheet. */
 @Composable
-internal fun PasswordOnce(form: PasswordForm, busy: Boolean, focus: FocusRequester? = null, onSubmit: () -> Unit) {
+internal fun PasswordOnce(form: PasswordForm, busy: Boolean, focus: FocusRequester? = null, proof: Proof = Proof.PASSWORD, googleBusy: Boolean = false, google: () -> Unit = {}, onSubmit: () -> Unit) {
   Column(Modifier.padding(horizontal = Space.gutter)) {
     Text(
       "Then you can start new chats on this phone too. Your chats here stay as they are.",
       style = MaterialTheme.typography.bodyLarge, color = LinkWellTheme.colors.inkSoft,
     )
-    PasswordFields(form, busy, onSubmit, Modifier.padding(vertical = Space.l), focus)
-    LwButton("Continue", onSubmit, Modifier.fillMaxWidth(), busy = busy)
+    ProofFields(form, proof, busy, googleBusy, google, onSubmit, Modifier.padding(vertical = Space.l), focus)
+    if (form.showsPassword(proof)) LwButton("Continue", onSubmit, Modifier.fillMaxWidth(), enabled = !busy, busy = busy && !googleBusy)
     SlowNote(busy)
   }
 }

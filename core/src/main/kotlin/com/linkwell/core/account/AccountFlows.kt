@@ -23,7 +23,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** The user needs a password sign-in for this (phone was added by QR). */
-class NeedsAccountException(message: String = "Sign in with your username and password to do this.") : Exception(message)
+class NeedsAccountException(message: String = "Sign in to do this.") : Exception(message)
 
 /** The login is valid, or the code real, but it belongs to another account than this phone's. Nothing was changed. */
 class DifferentAccountException(message: String = "That is a different account. This phone's chats belong to another one.") : Exception(message)
@@ -86,6 +86,13 @@ private class MemoryInvites : InviteStore {
 
 /** Another phone gets no more messages, but ending its account sign-in failed: it may still start chats. */
 class HalfSignedOut(cause: Throwable) : Exception(cause)
+
+/** What came of a Google sign-in. */
+sealed interface GoogleResult {
+  data class SignedIn(val identity: Identity) : GoogleResult
+  /** No account uses this Google account yet: ask for a username, then [AccountFlows.googleSignUp]. [ticket] is a secret and works for 15 minutes. */
+  class NewPerson(val ticket: String, val suggestedUsername: String) : GoogleResult
+}
 
 enum class ChatRole { OWNER, MEMBER, READ_ONLY }
 
@@ -619,11 +626,28 @@ class AccountFlows(
       val account: String
       if (caps.appSessions) hub.appLogin(name, password, label(old.deviceName)).let { appToken = it.token; account = it.account.username }
       else hub.login(name, password).let { appToken = null; account = it.account.username }
+      return renewed(hub, old, account, appToken, if (appToken == null) password else null, viaGoogle = false, caps, newToken, deviceApi)
+    }
+
+    /** [signInAgain] with Google. Never makes an account: a Google account the hub does not know is a [DifferentAccountException]. */
+    suspend fun signInAgainWithGoogle(
+      hub: Hub, old: Identity, idToken: String, caps: HubCapabilities, newToken: Boolean, deviceApi: (String) -> DeviceApi,
+    ): Identity {
+      val r = try { hub.googleLogin(idToken, label(old.deviceName)) } catch (e: HubException.Forbidden) { throw DifferentAccountException() }
+      val token = r.token ?: throw DifferentAccountException()
+      return renewed(hub, old, r.account?.username ?: old.username, token, password = null, viaGoogle = true, caps, newToken, deviceApi)
+    }
+
+    /** The second half of signing in again: [hub] has a new account session, now prove that [old]'s device is this account's. */
+    private suspend fun renewed(
+      hub: Hub, old: Identity, account: String, appToken: String?, password: String?, viaGoogle: Boolean, caps: HubCapabilities, newToken: Boolean,
+      deviceApi: (String) -> DeviceApi,
+    ): Identity {
       return try {
         try { hub.enableDevice(old.deviceId) } catch (e: HubException.NotFound) { throw DifferentAccountException() }
         val token = if (newToken) hub.issueDeviceToken(old.deviceId, caps.deviceTokenDays, "LinkWell app") else old.token
         if (newToken) check(deviceApi(token).session().device.id == old.deviceId) { "The server answered for another device" }
-        old.copy(token = token, username = account, password = if (appToken == null) password else null, appToken = appToken, linked = false)
+        old.copy(token = token, username = account, password = password, appToken = appToken, linked = false, viaGoogle = viaGoogle)
       } catch (e: Exception) {
         withContext(NonCancellable) { runCatching { hub.logout() } }
         throw e
@@ -641,6 +665,24 @@ class AccountFlows(
       }
       return registerDevice(hub, server, username, deviceName, caps, password = password, appToken = null)
     }
+
+    /** Signs in with the ID token of the phone's own Google dialog and registers this phone, or says that this is a new person. */
+    suspend fun googleSignIn(hub: Hub, server: String, idToken: String, deviceName: String, caps: HubCapabilities): GoogleResult {
+      val r = hub.googleLogin(idToken, label(deviceName))
+      val token = r.token ?: return GoogleResult.NewPerson(
+        r.ticket ?: throw HubException.Server(200, "Unexpected answer", fromHub = false), r.suggestedUsername,
+      )
+      return GoogleResult.SignedIn(googlePhone(hub, server, r.account?.username.orEmpty(), token, deviceName, caps))
+    }
+
+    /** Makes the account of a [GoogleResult.NewPerson] and registers this phone. Safe to repeat after a failure. */
+    suspend fun googleSignUp(hub: Hub, server: String, ticket: String, username: String, deviceName: String, caps: HubCapabilities): Identity {
+      val r = hub.googleSignup(ticket, username, label(deviceName))
+      return googlePhone(hub, server, r.account.username, r.token, deviceName, caps)
+    }
+
+    private suspend fun googlePhone(hub: Hub, server: String, username: String, appToken: String, deviceName: String, caps: HubCapabilities) =
+      endSessionOnFailure(hub) { registerDevice(hub, server, username, deviceName, caps, password = null, appToken = appToken).copy(viaGoogle = true) }
 
     /** Becomes a device of someone's account by redeeming a pairing QR. */
     suspend fun pair(publicApi: PublicApi, deviceApi: (String) -> DeviceApi, link: QrLink.Pair, server: String, keys: ChatKeys): Identity {

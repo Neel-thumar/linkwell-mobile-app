@@ -45,5 +45,14 @@ Verified: 2026-12-24
 2. The hub gives a token once. It is kept encrypted (`SecureSignUpTokens`, entries `signup:<id>`) so the link can be shown again, and dropped when the invite is used, ended or taken back. Invites from elsewhere can only be taken back.
 3. The friend: with the app, a tapped link (App Link `/signup`, release app and production host only) or a scanned one goes to `AppContainer.pendingSignUp` → [SignUpScreen](../app/src/main/kotlin/com/linkwell/app/ui/auth/SignUpScreen.kt) step 2; pasting works too, also the whole message. Signed in already: `NotForYouDialog`, nothing is used up. Without the app the hub's web page makes the account, and the person then signs in to the app with that name and password.
 
+## Google sign-in (`google-app-login`)
+1. The hub names `google.serverClientId` and `google.signup` in `/capabilities` → `HubCapabilities.googleClientId`/`googleSignUp` → `AppContainer.googleAt` → `rememberGoogle` ([GoogleSignIn.kt](../app/src/main/kotlin/com/linkwell/app/ui/auth/GoogleSignIn.kt)). No feature, no Google Play services or another server = no button.
+2. `askGoogle`: Credential Manager with `GetSignInWithGoogleOption` → ID token → `AppContainer.signInWithGoogle` → `POST /auth/google/app-login`. `signed_in` goes on like a password sign-in. `username_needed` gives a ticket (15 min, memory only) → `AppContainer.newGooglePerson` → [GoogleNameScreen](../app/src/main/kotlin/com/linkwell/app/ui/auth/GoogleNameScreen.kt) → `POST /auth/google/app-signup` (safe to repeat).
+3. `Identity.viaGoogle`: such an account has no password, so "sign in again" asks Google first (`proofFor`: PASSWORD, GOOGLE or EITHER; a phone added by code does not know, so EITHER). `signInAgainWithGoogle` never makes an account: an unknown Google account is a `DifferentAccountException`.
+- Why only LinkWell's own server (`DEFAULT_HUB_URL`): another server could name our client id, get a token made for our hub and sign in there as that person.
+- Google cannot be linked to an existing password account: whoever has one and uses Google gets a second, empty account. The username page says so.
+- Google Cloud (owner, project `linkwell-518715`, not the Firebase project): one OAuth client of type Android per build, package name + SHA-1 (values in the hub's HUB-UPDATES entry of 2026-12-24). Without it Google's dialog answers "cancelled" with a number (`[16] ...`), which `dialogProblem` tells apart from a person closing it; logcat tag `LinkWell` has the reason.
+- Never log or store the ID token or the ticket.
+
 ## Related
 - [redesign core API](./redesign-core-api.md), [QR links](./qr-links.md), [sync](./sync.md), [core/account notes](../core/src/main/kotlin/com/linkwell/core/account/_CONTEXT.md), [core/hub notes](../core/src/main/kotlin/com/linkwell/core/hub/_CONTEXT.md)

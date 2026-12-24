@@ -67,13 +67,16 @@ fun SignInScreen(back: () -> Unit) {
       scope.launch { snackbar.showSnackbar("That is a friend's code. Sign in first: we keep the code for up to 7 days.") }
     },
   )
-  SignInContent(form, snackbar, back, scan) { form.submit(container) }
+  val google = viewModel { GoogleForm() }
+  val way = rememberGoogle(form.server.ifBlank { null })
+  SignInContent(form, snackbar, back, scan, googleTap(google, way).takeIf { way != null }, google.busy, google.problem) { form.submit(container) }
 }
 
 @Composable
-internal fun SignInContent(form: SignInForm, snackbar: SnackbarHostState?, back: () -> Unit, scan: () -> Unit, submit: () -> Unit) {
+internal fun SignInContent(form: SignInForm, snackbar: SnackbarHostState?, back: () -> Unit, scan: () -> Unit, google: (() -> Unit)? = null, googleBusy: Boolean = false, googleProblem: String? = null, submit: () -> Unit) {
   val c = LinkWellTheme.colors
   val signingIn = form.busy && !form.pairing
+  val busy = form.busy || googleBusy
   // Once the keyboard is up, the warning and the button come above it, as far as they fit with the field.
   val below = remember { BringIntoViewRequester() }
   var inPassword by remember { mutableStateOf(false) }
@@ -82,31 +85,35 @@ internal fun SignInContent(form: SignInForm, snackbar: SnackbarHostState?, back:
   LwScreen(title = "I already use LinkWell", back = back, snackbar = snackbar) {
     if (form.pairing) { WorkingPane(OPENING); return@LwScreen }
     Column(Modifier.padding(horizontal = Space.gutter).padding(top = Space.m, bottom = Space.l), verticalArrangement = Arrangement.spacedBy(Space.m)) {
-      LwButton("Scan from my other phone", scan, Modifier.fillMaxWidth(), icon = LwIcons.Scan, enabled = !form.busy)
+      LwButton("Scan from my other phone", scan, Modifier.fillMaxWidth(), icon = LwIcons.Scan, enabled = !busy)
       Text("Best: your chats open right away.", style = MaterialTheme.typography.bodyLarge, color = c.ink)
       Text("On your other phone, $TAP_YOU, then Add another phone.", style = MaterialTheme.typography.bodyMedium, color = c.inkSoft)
     }
     form.pairProblem?.let { Notice(it, kind = NoticeKind.Danger, icon = LwIcons.Error) }
     HorizontalDivider(Modifier.padding(horizontal = Space.gutter, vertical = Space.s), color = c.line)
+    google?.let {
+      GoogleButton(it, Modifier.fillMaxWidth().padding(horizontal = Space.gutter).padding(top = Space.m), enabled = !busy, busy = googleBusy)
+      googleProblem?.let { p -> Notice(p, Modifier.padding(top = Space.s), kind = NoticeKind.Danger, icon = LwIcons.Error) }
+    }
     Column(Modifier.padding(horizontal = Space.gutter).padding(top = Space.l), verticalArrangement = Arrangement.spacedBy(Space.l)) {
       Text("Use my password", style = MaterialTheme.typography.titleLarge, color = c.ink, modifier = Modifier.semantics { heading() })
       LwField(
         form.username, form::typeUsername, "Username", Modifier.testTag("username").semantics { contentType = ContentType.Username },
-        enabled = !form.busy, error = form.nameProblem, keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next, maxLength = 64,
+        enabled = !busy, error = form.nameProblem, keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next, maxLength = 64,
       )
       LwField(
         form.password, form::typePassword, "Password", Modifier.testTag("password").onFocusChanged { inPassword = it.hasFocus }.semantics { contentType = ContentType.Password },
-        password = true, enabled = !form.busy, error = form.problem, onDone = submit,
+        password = true, enabled = !busy, error = form.problem, onDone = submit,
       )
       Text("Your chats stay locked. To open each one, someone in that chat has to show you its code.", style = MaterialTheme.typography.bodyLarge, color = c.ink)
-      LwButton("Sign in", submit, Modifier.fillMaxWidth().bringIntoViewRequester(below).testTag("signIn"), ButtonKind.Secondary, enabled = !form.busy, busy = signingIn)
+      LwButton("Sign in", submit, Modifier.fillMaxWidth().bringIntoViewRequester(below).testTag("signIn"), ButtonKind.Secondary, enabled = !busy, busy = signingIn)
     }
-    SlowNote(signingIn, Modifier.padding(horizontal = Space.gutter))
+    SlowNote(signingIn || googleBusy, Modifier.padding(horizontal = Space.gutter))
     if (!form.advanced) SettingItem("Advanced", LwIcons.Advanced, Modifier.padding(top = Space.s), opens = true) { form.advanced = true }
     AnimatedVisibility(form.advanced, enter = Motion.expand(), exit = Motion.collapse()) {
       LwField(
         form.server, form::typeServer, "Server address", Modifier.padding(horizontal = Space.gutter).padding(top = Space.xl),
-        help = "Only change this if someone gave you another address.", error = form.serverProblem, enabled = !form.busy,
+        help = "Only change this if someone gave you another address.", error = form.serverProblem, enabled = !busy,
         keyboardType = KeyboardType.Uri, onDone = submit,
       )
     }

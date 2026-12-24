@@ -1,5 +1,8 @@
 package com.linkwell.app.ui.auth
 
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialUnknownException
+import androidx.credentials.exceptions.NoCredentialException
 import com.linkwell.core.account.DifferentAccountException
 import com.linkwell.core.account.Identity
 import com.linkwell.core.hub.HubException
@@ -98,5 +101,42 @@ class AuthFormsTest {
     form.typePassword("x")
     assertTrue(form.complete())
     assertNotNull(checkSignUp("", "").username); assertNotNull(checkSignUp("", "").password)
+  }
+
+  @Test fun onlyAGoogleAccountIsAskedForGoogle() {
+    val way = GoogleWay("x.apps", signUp = true)
+    val me = Identity("https://usual.example", "d1", "Phone", "t", "priya", null, "hubs_x")
+    assertEquals(Proof.PASSWORD, proofFor(me, way))
+    assertEquals(Proof.GOOGLE, proofFor(me.copy(viaGoogle = true), way))
+    assertEquals(Proof.PASSWORD, proofFor(me.copy(viaGoogle = true), null))
+    assertEquals(Proof.EITHER, proofFor(me.copy(appToken = null), way))
+    assertEquals(Proof.EITHER, proofFor(null, way))
+    val form = PasswordForm(me)
+    assertFalse(form.showsPassword(Proof.GOOGLE)); form.usePassword(); assertTrue(form.showsPassword(Proof.GOOGLE))
+  }
+
+  @Test fun closingGooglesDialogIsNoProblemButItsOwnFailuresAre() {
+    assertNull(dialogProblem(GetCredentialCancellationException("activity is cancelled by the user.")))
+    assertNull(dialogProblem(GetCredentialCancellationException(null)))
+    assertEquals(GOOGLE_FAILED, dialogProblem(GetCredentialCancellationException("[16] Account reauth failed.")))
+    assertEquals(GOOGLE_NO_ACCOUNT, dialogProblem(NoCredentialException("none")))
+    assertEquals(GOOGLE_FAILED, dialogProblem(GetCredentialUnknownException("raw")))
+  }
+
+  @Test fun googleErrorsSpeakPlainly() {
+    assertTrue("isn't taking new people" in googleProblem(HubException.Forbidden("RAW")))
+    assertTrue("can't reach Google" in googleProblem(HubException.Server(503, "RAW")))
+    assertFalse("RAW" in googleProblem(HubException.Unauthorized("RAW")))
+    assertTrue("belong to priya" in googleAgainProblem(DifferentAccountException(), "priya"))
+  }
+
+  @Test fun theUsernamePageKnowsATakenNameFromALateTicket() {
+    val form = GoogleNameForm(" Priya S")
+    assertEquals("priyas", form.username)
+    form.failed(HubException.BadRequest("Username is already taken."))
+    assertNotNull(form.problem); assertFalse(form.expired)
+    form.type("priya2"); assertNull(form.problem)
+    form.failed(HubException.BadRequest("This Google sign-up has expired. Please start again."))
+    assertTrue(form.expired); assertNotNull(form.pageProblem)
   }
 }

@@ -118,9 +118,16 @@ internal const val PASSWORD_RULE = "Use 12 characters or more. A short sentence 
 internal data class SignUpProblems(val link: String? = null, val username: String? = null, val password: String? = null, val page: String? = null)
 
 internal fun checkSignUp(username: String, password: String) = SignUpProblems(
-  username = if (username.isEmpty()) "Choose a username first." else USERNAME_RULE.takeIf { !USERNAME.matches(username) },
+  username = usernameProblem(username),
   password = PASSWORD_RULE.takeIf { password.codePointCount(0, password.length) < MIN_PASSWORD },
 )
+
+internal fun usernameProblem(username: String): String? = if (username.isEmpty()) "Choose a username first." else USERNAME_RULE.takeIf { !USERNAME.matches(username) }
+
+internal fun cleanUsername(typed: String) = typed.lowercase().filterNot(Char::isWhitespace)
+
+/** "This Google sign-up has expired. Please start again." */
+internal fun googleExpired(e: Throwable) = e is HubException.BadRequest && "expired" in e.message.orEmpty().lowercase()
 
 /** The hub answers 400 for every mistake; its words tell which. They are only looked at, never shown. */
 internal fun signUpProblems(e: Throwable): SignUpProblems {
@@ -158,7 +165,7 @@ internal class SignUpForm : WorkModel() {
   fun open(v: String) { if (!busy) { typeLink(v); next() } }
 
   fun typeLink(v: String) { link = v; problems = SignUpProblems() }
-  fun typeUsername(v: String) { username = v.lowercase().filterNot(Char::isWhitespace); problems = problems.copy(username = null, page = null) }
+  fun typeUsername(v: String) { username = cleanUsername(v); problems = problems.copy(username = null, page = null) }
   fun typePassword(v: String) { password = v; problems = problems.copy(password = null, page = null) }
 
   fun next() {

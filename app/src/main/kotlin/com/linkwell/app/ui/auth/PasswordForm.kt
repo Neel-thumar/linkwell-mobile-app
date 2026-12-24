@@ -1,7 +1,12 @@
 package com.linkwell.app.ui.auth
 
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -13,8 +18,13 @@ import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.linkwell.app.ui.common.Runner
 import com.linkwell.app.ui.common.friendlyError
+import com.linkwell.app.ui.components.ButtonKind
+import com.linkwell.app.ui.components.LwButton
 import com.linkwell.app.ui.components.LwField
+import com.linkwell.app.ui.theme.LinkWellTheme
 import com.linkwell.app.ui.theme.Space
 import com.linkwell.core.account.DifferentAccountException
 import com.linkwell.core.account.Identity
@@ -44,6 +54,9 @@ internal class PasswordForm(/** Whose chats are on this phone. Null when unknown
 
   var nameProblem by mutableStateOf<String?>(null)
     private set
+  /** Of the Google button beside the fields. */
+  var googleProblem by mutableStateOf<String?>(null)
+    private set
 
   /** What to give to the container: null = the stored name. */
   val otherName: String? get() = username.trim().takeIf { askName && it.isNotEmpty() && it != owner }
@@ -56,9 +69,16 @@ internal class PasswordForm(/** Whose chats are on this phone. Null when unknown
   /** Call before sending: false when something is still empty, which is then marked. */
   fun starting(): Boolean {
     nameProblem = NO_USERNAME.takeIf { askName && username.isBlank() }
+    googleProblem = null
     problem = NO_PASSWORD.takeIf { password.isEmpty() }
     return nameProblem == null && problem == null
   }
+  private var wantsPassword by mutableStateOf(false)
+  fun usePassword() { wantsPassword = true }
+  fun showsPassword(proof: Proof) = proof != Proof.GOOGLE || wantsPassword
+
+  fun startingGoogle() { googleProblem = null; problem = null; nameProblem = null }
+  fun googleFailed(e: Throwable) { googleProblem = googleAgainProblem(e, owner) }
   fun failed(e: Throwable) {
     problem = passwordProblem(e, owner)
     if (e is HubException.Unauthorized) askName = true
@@ -89,3 +109,37 @@ internal fun PasswordFields(form: PasswordForm, busy: Boolean, onDone: () -> Uni
     )
   }
 }
+
+/**
+ * Signs in to this phone's own account: with Google, with the password, or either ([proofFor]). After Google a password may exist
+ * too (an admin can set one), so the other way stays one tap away.
+ */
+@Composable
+internal fun ProofFields(
+  form: PasswordForm, proof: Proof, busy: Boolean, googleBusy: Boolean, google: () -> Unit, onDone: () -> Unit, modifier: Modifier = Modifier, focus: FocusRequester? = null,
+) = Column(modifier) {
+  if (proof != Proof.PASSWORD) {
+    GoogleButton(google, Modifier.fillMaxWidth(), enabled = !busy, busy = googleBusy)
+    form.googleProblem?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = LinkWellTheme.colors.danger, modifier = Modifier.padding(top = Space.s)) }
+  }
+  if (form.showsPassword(proof)) PasswordFields(form, busy, onDone, Modifier.padding(top = if (proof == Proof.PASSWORD) 0.dp else Space.l), focus)
+  else LwButton("Use a password instead", form::usePassword, Modifier.fillMaxWidth().padding(top = Space.s), ButtonKind.Text, enabled = !busy)
+}
+
+/** Runs Google's dialog and then [signIn] with its token. [onDone] only when somebody was chosen. */
+@Composable
+internal fun rememberGoogleProof(form: PasswordForm, way: GoogleWay?, runner: Runner, onDone: () -> Unit = {}, signIn: suspend (String) -> Unit): () -> Unit {
+  val activity = LocalActivity.current
+  return {
+    if (activity != null && way != null) {
+      form.startingGoogle()
+      var chosen = false
+      runner.run(tag = GOOGLE, onDone = { if (chosen) onDone() }, onError = { form.googleFailed(it); true }) {
+        askGoogle(activity, way.clientId)?.let { signIn(it); chosen = true }
+      }
+    }
+  }
+}
+
+/** Tag of the [Runner] while Google is used. */
+internal const val GOOGLE = "google"

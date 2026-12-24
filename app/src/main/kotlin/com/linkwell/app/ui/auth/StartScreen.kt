@@ -35,6 +35,7 @@ import com.linkwell.app.ui.components.LwIcons
 import com.linkwell.app.ui.components.LwLink
 import com.linkwell.app.ui.components.LwScreen
 import com.linkwell.app.ui.components.Notice
+import com.linkwell.app.ui.components.SlowNote
 import com.linkwell.app.ui.components.NoticeKind
 import com.linkwell.app.ui.components.WorkingPane
 import com.linkwell.app.ui.qr.rememberCodeScanner
@@ -53,11 +54,13 @@ fun StartScreen(open: (NavKey) -> Unit) {
   val snackbar = remember { SnackbarHostState() }
   val form = viewModel { PairForm() }
   val scan = rememberCodeScanner(snackbar, onPhone = { form.pair(container, it) })
-  StartContent(form.pairing, form.pairProblem, snackbar, open, scan)
+  val google = viewModel { GoogleForm() }
+  val way = rememberGoogle()
+  StartContent(form.pairing, form.pairProblem ?: google.problem, snackbar, open, scan, googleTap(google, way).takeIf { way != null }, google.busy)
 }
 
 @Composable
-internal fun StartContent(pairing: Boolean, problem: String?, snackbar: SnackbarHostState?, open: (NavKey) -> Unit, scan: () -> Unit) {
+internal fun StartContent(pairing: Boolean, problem: String?, snackbar: SnackbarHostState?, open: (NavKey) -> Unit, scan: () -> Unit, google: (() -> Unit)? = null, googleBusy: Boolean = false) {
   LwScreen(snackbar = snackbar, scroll = false) {
     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
       val room = maxHeight
@@ -74,9 +77,12 @@ internal fun StartContent(pairing: Boolean, problem: String?, snackbar: Snackbar
           if (pairing) WorkingPane(OPENING) else Column {
             problem?.let { Notice(it, kind = NoticeKind.Danger, icon = LwIcons.Error) }
             ButtonStack(Modifier.padding(horizontal = Space.gutter).padding(top = Space.s, bottom = Space.l)) {
-              LwButton("I'm new", { open(SignUpKey) }, Modifier.fillMaxWidth())
-              LwButton("I already use LinkWell", { open(SignInKey) }, Modifier.fillMaxWidth(), ButtonKind.Secondary)
-              LwButton("Scan a code", scan, Modifier.fillMaxWidth(), ButtonKind.Text)
+              SlowNote(googleBusy)
+              // On top: it may appear a moment later, and the buttons below must not move under a finger.
+              google?.let { GoogleButton(it, Modifier.fillMaxWidth(), busy = googleBusy) }
+              LwButton("I'm new", { open(SignUpKey) }, Modifier.fillMaxWidth(), enabled = !googleBusy)
+              LwButton("I already use LinkWell", { open(SignInKey) }, Modifier.fillMaxWidth(), ButtonKind.Secondary, enabled = !googleBusy)
+              LwButton("Scan a code", scan, Modifier.fillMaxWidth(), ButtonKind.Text, enabled = !googleBusy)
             }
             HorizontalDivider(Modifier.padding(horizontal = Space.gutter), color = LinkWellTheme.colors.line)
             LwLink("Use an AI chat only", { open(AgentRoomsKey) }, Modifier.align(Alignment.CenterHorizontally).padding(vertical = Space.xs))

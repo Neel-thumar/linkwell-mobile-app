@@ -593,7 +593,7 @@ internal fun unlockError(e: Throwable): String = when (e) {
   is DifferentAccountException -> "That phone uses another account."
   is OtherServerException -> "That code is for another LinkWell server."
   is ApprovalNeededException -> "The group's owner has to let you in first."
-  is NeedsAccountException -> "This phone needs your password for that."
+  is NeedsAccountException -> "This phone has to sign in to your account for that."
   is HubException.BadRequest, is HubException.NotFound, is HubException.Gone -> USED_CODE
   else -> friendlyError(e)
 }

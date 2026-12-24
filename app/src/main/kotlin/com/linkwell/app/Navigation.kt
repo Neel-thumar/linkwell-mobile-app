@@ -1,5 +1,6 @@
 package com.linkwell.app
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -36,6 +37,7 @@ import com.linkwell.app.ui.auth.UnreadableSignInScreen
 import com.linkwell.app.ui.calls.CallOverlay
 import com.linkwell.app.ui.lock.LockGate
 import com.linkwell.app.ui.settings.ComputerSetupScreen
+import com.linkwell.app.ui.auth.GoogleNameScreen
 import com.linkwell.app.ui.auth.SignInAgainGate
 import com.linkwell.app.ui.auth.SignInScreen
 import com.linkwell.app.ui.auth.SignUpScreen
@@ -158,6 +160,8 @@ private fun FromOutside(stack: NavBackStack<NavKey>, go: Navigator, signedIn: Bo
   // Taken by the sign-up page, or by the sentence below when there is an account already.
   val signUp by container.pendingSignUp.collectAsStateWithLifecycle()
   LaunchedEffect(signUp) { if (signUp != null && !signedIn) go.bringUp(SignUpKey) }
+  val newPerson by container.newGooglePerson.collectAsStateWithLifecycle()
+  LaunchedEffect(newPerson) { if (newPerson != null && !signedIn) go.bringUp(GoogleNameKey) }
   if (signUp != null && signedIn) NotForYouDialog { container.pendingSignUp.value = null }
   if (!signedIn) return
   // One after the other, and what waits is taken away only once it is done: clearing it first would lose it when this is cut off (the lock).
@@ -185,6 +189,16 @@ private fun EntryProviderScope<NavKey>.signedOutEntries(go: Navigator) {
   entry<StartKey> { StartScreen(open = go::open) }
   entry<SignUpKey> { k -> SignUpScreen(open = go::open, back = go.leave(k)) }
   entry<SignInKey> { k -> SignInScreen(back = go.leave(k)) }
+  entry<GoogleNameKey> { k ->
+    val container = LocalContext.current.app.container
+    val waiting by container.newGooglePerson.collectAsStateWithLifecycle()
+    val person = remember { waiting }
+    val leave = { container.newGooglePerson.value = null; go.leave(k)() }
+    if (person == null) Gone(go, k) else {
+      BackHandler { leave() }
+      GoogleNameScreen(person, usePassword = { leave(); go.open(SignInKey) }, back = leave)
+    }
+  }
 }
 
 /** Signed in or out: the question about a scanned chat code. */

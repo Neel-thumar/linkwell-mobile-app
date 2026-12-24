@@ -14,9 +14,12 @@ import com.linkwell.app.data.db.AppDatabase
 import com.linkwell.app.data.LocalCounts
 import com.linkwell.app.data.db.RoomChatStore
 import com.linkwell.app.data.db.UnreadStart
+import com.linkwell.app.ui.auth.GoogleWay
+import com.linkwell.app.ui.auth.forgetGoogle
 import com.linkwell.core.account.AccountFlows
 import com.linkwell.core.account.ChatCode
 import com.linkwell.core.account.ChatRole
+import com.linkwell.core.account.GoogleResult
 import com.linkwell.core.account.Identity
 import com.linkwell.core.account.InviteStore
 import com.linkwell.core.account.DifferentAccountException
@@ -96,6 +99,9 @@ class Session(
   internal fun close() { engine.close(); scope.cancel() }
 }
 
+/** Google knows them, [server] does not yet: only a username is missing. [ticket] is a secret and works for 15 minutes; memory only. */
+class NewGooglePerson(val server: String, val ticket: String, val suggestedUsername: String)
+
 /** [stillLocked]: stored messages the scanned key cannot open (they are from before a key change). */
 data class JoinedChat(val chatId: String, val alreadyMember: Boolean, val stillLocked: Int)
 
@@ -169,6 +175,8 @@ class AppContainer(context: Context) {
    * somebody else. Holds a secret: memory only.
    */
   val pendingSignUp = MutableStateFlow<String?>(null)
+  /** Signed in with Google without having an account: navigation opens the username page (GoogleNameKey). */
+  val newGooglePerson = MutableStateFlow<NewGooglePerson?>(null)
   private val heldCode = com.linkwell.app.data.HeldChatCode(secure)
 
   // Reading the identity (Keystore) and building the HTTP client (TLS) take tens of milliseconds: started
@@ -231,6 +239,42 @@ class AppContainer(context: Context) {
 
   suspend fun signUp(server: String, invite: String, username: String, password: String) = start(server) { hub, caps ->
     AccountFlows.signUp(hub, server, invite.trim(), username.trim(), password, defaultDeviceName, caps)
+  }
+
+  // ---- Google ----
+
+  /**
+   * Google sign-in as [server] (null: LinkWell's own) last offered it. Only ever for LinkWell's own server: another one could name
+   * this server's client id and use the token it gets to sign in here as that person.
+   */
+  fun googleAt(server: String?): GoogleWay? {
+    val own = normalize(BuildConfig.DEFAULT_HUB_URL)
+    if (server != null && !normalize(server).equals(own, ignoreCase = true)) return null
+    return lastKnown(own).let { c -> c.googleClientId?.let { GoogleWay(it, c.googleSignUp) } }
+  }
+
+  /** The same after asking the server; what it said last when it cannot be reached. */
+  suspend fun askGoogleAt(server: String?): GoogleWay? {
+    val own = normalize(BuildConfig.DEFAULT_HUB_URL)
+    if (server == null || normalize(server).equals(own, ignoreCase = true)) fetchCapabilities(OkHttpHub(own, deviceToken = { null }), own)
+    return googleAt(server)
+  }
+
+  /** [idToken] from Google's dialog. Signs in, or leaves a [newGooglePerson]. With an [unreadableSignIn] it is [signInAgainWithGoogle]. */
+  suspend fun signInWithGoogle(idToken: String) {
+    if (unread.value != null) return signInAgainWithGoogle(idToken)
+    val s = normalize(BuildConfig.DEFAULT_HUB_URL)
+    val hub = OkHttpHub(s, deviceToken = { null })
+    val caps = fetchCapabilities(hub, s) ?: lastKnown(s)
+    when (val r = AccountFlows.googleSignIn(hub, s, idToken, defaultDeviceName, caps)) {
+      is GoogleResult.SignedIn -> finish(r.identity, caps)
+      is GoogleResult.NewPerson -> newGooglePerson.value = NewGooglePerson(s, r.ticket, r.suggestedUsername)
+    }
+  }
+
+  suspend fun signUpWithGoogle(person: NewGooglePerson, username: String) {
+    start(person.server) { hub, caps -> AccountFlows.googleSignUp(hub, person.server, person.ticket, username.trim(), defaultDeviceName, caps) }
+    newGooglePerson.value = null
   }
 
   suspend fun pair(link: QrLink.Pair, fallbackServer: String) {
@@ -338,22 +382,40 @@ class AppContainer(context: Context) {
    * Also the way out of an [unreadableSignIn], where [username] is needed if this phone does not know it, and
    * [server] likewise (else the usual one is asked).
    */
-  suspend fun signInAgain(password: String, username: String? = null, server: String? = null) =
-    if (session.value == null && unread.value != null) reclaim(password, username, server) else renew(password, username, newToken = true)
+  suspend fun signInAgain(password: String, username: String? = null, server: String? = null) = again(username, server, newToken = true, byPassword(password, username))
+
+  /** [signInAgain] with Google; a Google account without a LinkWell account is a [DifferentAccountException] here, nothing is made. */
+  suspend fun signInAgainWithGoogle(idToken: String) = again(null, null, newToken = true, byGoogle(idToken))
+
+  private suspend fun again(username: String?, server: String?, newToken: Boolean, prove: Prove) =
+    if (session.value == null && unread.value != null) reclaim(username, server, prove) else renew(newToken, prove)
+
+  private fun byPassword(password: String, username: String?) = Prove { hub, old, caps, newToken ->
+    AccountFlows.signInAgain(hub, old, username, password, caps, newToken) { token -> OkHttpHub(old.server, deviceToken = { token }) }
+  }
+
+  private fun byGoogle(idToken: String) = Prove { hub, old, caps, newToken ->
+    if (googleAt(old.server) == null) throw DifferentAccountException() // see googleAt: the token goes nowhere else
+    AccountFlows.signInAgainWithGoogle(hub, old, idToken, caps, newToken) { token -> OkHttpHub(old.server, deviceToken = { token }) }
+  }
+
+  /** Signs the account of an old identity in again and gives its new one. */
+  private fun interface Prove { suspend fun again(hub: OkHttpHub, old: Identity, caps: HubCapabilities, newToken: Boolean): Identity }
 
   /** Signs the owner of the chats on this phone in again, without their old sign-in: the hub proves that the device is theirs. */
-  private suspend fun reclaim(password: String, username: String?, server: String?) = withContext(Dispatchers.IO) {
+  private suspend fun reclaim(username: String?, server: String?, prove: Prove) = withContext(Dispatchers.IO) {
     renewing.withLock {
       val o = unread.value ?: return@withLock // it could be read after all
       if (!o.known) throw PhoneHasChatsException()
       val at = normalize(server ?: o.server ?: BuildConfig.DEFAULT_HUB_URL)
       // Another server cannot have made these chats.
       if (o.server != null && !normalize(o.server).equals(at, ignoreCase = true)) throw DifferentAccountException()
-      val name = username?.trim()?.ifEmpty { null } ?: requireNotNull(o.username) { "Enter your username" }
+      // Google needs no name.
+      val name = username?.trim()?.ifEmpty { null } ?: o.username.orEmpty()
       val old = Identity(at, o.deviceId, o.deviceName.ifEmpty { defaultDeviceName }, token = "", username = name, password = null)
       val hub = OkHttpHub(at, deviceToken = { null })
       val caps = capabilities(hub, at)
-      val fresh = AccountFlows.signInAgain(hub, old, null, password, caps, newToken = true) { token -> OkHttpHub(at, deviceToken = { token }) }
+      val fresh = prove.again(hub, old, caps, true)
       withContext(NonCancellable) {
         try { open(fresh, caps) } catch (e: Exception) { runCatching { hub.logout() }; throw e }
       }
@@ -381,16 +443,21 @@ class AppContainer(context: Context) {
 
   /** Gives a phone that was added by QR access to its account, so it can start chats. Keeps everything. */
   suspend fun addPassword(password: String, username: String? = null) {
-    if (session.value?.identity?.canManage != true) renew(password, username, newToken = false)
+    if (session.value?.identity?.canManage != true) renew(newToken = false, byPassword(password, username))
   }
 
-  private suspend fun renew(password: String, username: String?, newToken: Boolean) = withContext(Dispatchers.IO) {
+  /** [addPassword] with Google. */
+  suspend fun addGoogle(idToken: String) {
+    if (session.value?.identity?.canManage != true) renew(newToken = false, byGoogle(idToken))
+  }
+
+  private suspend fun renew(newToken: Boolean, prove: Prove) = withContext(Dispatchers.IO) {
     renewing.withLock {
       val s = current()
       val before = s.identity
       val hub = OkHttpHub(before.server, deviceToken = { null })
       val caps = capabilities(hub, before.server)
-      val fresh = AccountFlows.signInAgain(hub, before, username, password, caps, newToken) { token -> OkHttpHub(before.server, deviceToken = { token }) }
+      val fresh = prove.again(hub, before, caps, newToken)
       withContext(NonCancellable) {
         try {
           identities.save(fresh)
@@ -581,6 +648,8 @@ class AppContainer(context: Context) {
     signedOutByHub.value = false
     pendingChatCode.value = null
     pendingSignUp.value = null
+    newGooglePerson.value = null
+    forgetGoogle(appContext)
     roles.clear()
     images.clear()
     openChatId.value = null

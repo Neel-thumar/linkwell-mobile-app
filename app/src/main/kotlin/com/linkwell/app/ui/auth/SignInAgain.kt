@@ -33,27 +33,33 @@ fun SignInAgainGate(useAnotherAccount: () -> Unit, hidden: Boolean) {
   // Outside the "hidden" branch, so an attempt that is still running stays visible after a look at the sign-out page.
   val runner = rememberRunner(remember { SnackbarHostState() })
   val form = remember { PasswordForm(container.session.value?.identity) }
+  val identity = container.session.value?.identity
+  val way = rememberGoogle(identity?.server)
+  val proof = proofFor(identity, way)
+  val google = rememberGoogleProof(form, way, runner) { container.signInAgainWithGoogle(it) }
   if (hidden) return
   fun submit() {
     if (!form.starting()) return
     // Success clears signedOutByHub, which takes this away.
     runner.run(onError = { form.failed(it); true }) { container.signInAgain(form.password, form.otherName) }
   }
-  LwDialog(SIGN_IN_AGAIN, onDismiss = {}, dismissable = false, buttons = { SignInAgainButtons(form, runner.busy, ::submit, useAnotherAccount) }) {
-    SignInAgainFields(form, runner.busy, ::submit)
+  LwDialog(SIGN_IN_AGAIN, onDismiss = {}, dismissable = false, buttons = { SignInAgainButtons(form, runner.busy, ::submit, useAnotherAccount, proof, runner.isBusy(GOOGLE)) }) {
+    SignInAgainFields(form, runner.busy, ::submit, proof, runner.isBusy(GOOGLE), google)
   }
 }
 
 @Composable
-internal fun ColumnScope.SignInAgainFields(form: PasswordForm, busy: Boolean, onSubmit: () -> Unit) {
+internal fun ColumnScope.SignInAgainFields(
+  form: PasswordForm, busy: Boolean, onSubmit: () -> Unit, proof: Proof = Proof.PASSWORD, googleBusy: Boolean = false, google: () -> Unit = {},
+) {
   DialogText("Your chats are safe on this phone.")
-  PasswordFields(form, busy, onSubmit, Modifier.padding(horizontal = Space.xl).padding(top = Space.l))
+  ProofFields(form, proof, busy, googleBusy, google, onSubmit, Modifier.padding(horizontal = Space.xl).padding(top = Space.l))
 }
 
 @Composable
-internal fun ColumnScope.SignInAgainButtons(form: PasswordForm, busy: Boolean, onSubmit: () -> Unit, useAnotherAccount: () -> Unit) {
+internal fun ColumnScope.SignInAgainButtons(form: PasswordForm, busy: Boolean, onSubmit: () -> Unit, useAnotherAccount: () -> Unit, proof: Proof = Proof.PASSWORD, googleBusy: Boolean = false) {
   // Beside the button, not among the fields: those may be scrolled away.
   SlowNote(busy)
-  LwButton("Sign in", onSubmit, Modifier.fillMaxWidth(), busy = busy)
+  if (form.showsPassword(proof)) LwButton("Sign in", onSubmit, Modifier.fillMaxWidth(), enabled = !busy, busy = busy && !googleBusy)
   LwButton("Use another account", useAnotherAccount, Modifier.fillMaxWidth(), ButtonKind.Text, enabled = !busy)
 }

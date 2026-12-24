@@ -44,6 +44,7 @@ class IdentityRepository(private val secure: SecureStore) {
       password = secure.get("password"),
       appToken = secure.get("appToken"),
       linked = secure.get("linked") != null,
+      viaGoogle = secure.get("viaGoogle") != null,
     )
   }
 
@@ -58,6 +59,7 @@ class IdentityRepository(private val secure: SecureStore) {
     "password" to id.password,
     "appToken" to id.appToken,
     "linked" to if (id.linked) "1" else null,
+    "viaGoogle" to if (id.viaGoogle) "1" else null,
   ))
 
   private companion object { val NAMES = listOf("server", "deviceId", "deviceName", "token", "username", "password", "appToken") }

@@ -11,7 +11,8 @@ import java.util.concurrent.ConcurrentHashMap
 // RULE: a key holds ids and choices only. Android may write the back stack to saved state, so a code, link, chat key,
 // password or message text never goes into a key:
 //  - code screens make their own code and keep it in memory (MyCodeKey, ChatCodeKey, PhoneCodeKey, InviteKey, ComputerSetupKey);
-//  - scanned links wait in AppContainer.pendingChatCode / pendingAgentLink / pendingSignUp (JoinChatKey, AgentJoinKey, SignUpKey);
+//  - scanned links wait in AppContainer.pendingChatCode / pendingAgentLink / pendingSignUp / newGooglePerson
+//    (JoinChatKey, AgentJoinKey, SignUpKey, GoogleNameKey);
 //  - other content waits in [Handoff], the key has only its ticket (SendPreviewKey, ShareKey).
 // NavKeysTest checks this.
 
@@ -21,6 +22,9 @@ import java.util.concurrent.ConcurrentHashMap
 @Serializable data object SignUpKey : NavKey
 /** "I already use LinkWell": scan from my other phone, or password. */
 @Serializable data object SignInKey : NavKey
+
+/** After Google, for a new person: choose a username. The ticket waits in AppContainer.newGooglePerson. */
+@Serializable data object GoogleNameKey : NavKey
 
 // ---- Home and connecting ----
 @Serializable data object ChatsKey : NavKey
