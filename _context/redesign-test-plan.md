@@ -91,7 +91,8 @@ Next session: 4.1 and 5.3 with the owner, then 2.x and 4.2 with two phones, 6.4.
 - Merged and released as 1.4.0 on the owner's word, 2026-12-23 ([release](./release.md)).
 
 ## Google sign-in on the phone
-2026-12-25, OPPO, LinkWell Dev 1.5.0, local hub: Google's real dialog opens (the debug OAuth client works). Passed: 1 and 5. 3 failed ("isn't working right now" after closing the dialog) and is fixed in `dialogProblem`; the fix is not seen on the phone yet. 4: the page offers Google first; right and wrong account still to try. 2 still to try. Broken off by a phone call.
+2026-12-25, OPPO, LinkWell Dev 1.5.0, local hub: Google's real dialog opens (the debug OAuth client works). Passed: 1, 3 and 5; 3 first showed "isn't working right now", fixed in `dialogProblem` and seen working on the phone. 4: the right account gets back in, same account, chat kept; a different account still to try. 2 still to try.
+To get "Please sign in again" on the local hub: revoke the account's `account_sessions` row and disable its `devices` row in the local database, then restart the app (an open live connection is not cut by a database change).
 How: LinkWell Dev, local hub, `adb reverse tcp:3000 tcp:3000`; the owner picks the Google account. Accounts made here are only in the local database.
 1. New person: username page, a taken username (`alice_test`), then the account is made.
 2. Sign out, Google again: straight in, same account.
