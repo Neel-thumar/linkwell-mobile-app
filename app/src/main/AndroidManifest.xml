@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Tells "no internet" from "the server does not answer" (data/NetworkMonitor.kt). -->
@@ -20,6 +21,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
 
+    <!-- Notifications while the app is closed (push/); asked after signing in, with a reason, never at the first launch. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- An incoming call shows its page over the lock screen (calls/CallActivity.kt). -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+
     <!-- allowBackup is off: secrets are encrypted with a Keystore key that a backup cannot carry. -->
     <application
         android:name=".LinkWellApp"
@@ -34,6 +40,26 @@
             android:name=".calls.CallService"
             android:exported="false"
             android:foregroundServiceType="microphone" />
+        <!-- Only the call, also over the lock screen. Its own task, so that MainActivity can never come along. -->
+        <activity
+            android:name=".calls.CallActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleInstance"
+            android:taskAffinity=""
+            android:theme="@style/Theme.LinkWell" />
+        <!-- "Decline" on the notification of an incoming call. -->
+        <receiver android:name=".calls.DeclineReceiver" android:exported="false" />
+        <service android:name=".push.PushService" android:exported="false">
+            <intent-filter><action android:name="com.google.firebase.MESSAGING_EVENT" /></intent-filter>
+        </service>
+        <!-- No push token before somebody signs in; push/PushSource.kt asks for one. -->
+        <meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />
+        <!-- Would look for the resources of the Google services plugin; push/PushSource.kt starts Firebase itself. -->
+        <provider
+            android:name="com.google.firebase.provider.FirebaseInitProvider"
+            android:authorities="${applicationId}.firebaseinitprovider"
+            tools:node="remove" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

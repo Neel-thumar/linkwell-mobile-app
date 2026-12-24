@@ -88,6 +88,7 @@ object LwIcons {
   val Palette: Painter @Composable get() = painterResource(R.drawable.ic_palette)
   val TextSize: Painter @Composable get() = painterResource(R.drawable.ic_text_fields)
   val Phone: Painter @Composable get() = painterResource(R.drawable.ic_smartphone)
+  val Alerts: Painter @Composable get() = painterResource(R.drawable.ic_notifications)
   val AlertsOff: Painter @Composable get() = painterResource(R.drawable.ic_notifications_off)
   val CheckCircle: Painter @Composable get() = painterResource(R.drawable.ic_check_circle)
   val Warning: Painter @Composable get() = painterResource(R.drawable.ic_warning)

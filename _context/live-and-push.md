@@ -1,7 +1,7 @@
 # Live connection and push
 > Context note. Follows the Context Notes Protocol: read `AGENTS.md` in the project root before editing this file or the code it describes.
 
-Summary: Plan (2026-12-24) for the hub features of 2026-12-23: one WebSocket while the app is on screen, Firebase push (FCM) while it is not. Every part is feature-detected, so the app also runs on today's production.
+Summary: How the app uses the hub features of 2026-12-23: one WebSocket while the app is on screen, Firebase push (FCM) while it is not. Every part is feature-detected, so the app also runs on today's production.
 Verified: 2026-12-24 (live part checked against the hub's code and the app's; for push see Status)
 
 ## What the user gets
@@ -24,21 +24,12 @@ The hub pushes `chat.message` by itself, but every chat this app creates is a JS
 
 ## How it works: push (app not on screen)
 1. Firebase without the Google services plugin: the build reads `.local/google-services.json` (git-ignored) into BuildConfig fields and the app calls `FirebaseApp.initializeApp` with `FirebaseOptions`. File missing = push is off and the build still works (same pattern as the release key). The repo is public.
-2. Token: `PUT /devices/me/push` after sign-in, in `onNewToken`, and on start if it changed or `GET` says `registered: false`. Sign-out: `DELETE` and drop the token.
-3. `message`: show "New message" (owner's text: no sender, no content). No fetching in the background; opening the app catches up. Skip when that chat is on screen or the cursor is already read. Tap opens the chat, behind the app lock.
-4. `call`: CallStyle notification with full-screen intent, on its own ringing channel, `setTimeoutAfter(expiresAt)`. Answer opens the app, then the microphone service starts (it may not start from the background). Go by call id: push and socket can both report a call. `call.ended` stops the ringing.
+2. Token: `PUT /devices/me/push` after sign-in, in `onNewToken`, and on start if it changed or `GET` says `registered: false`. Sign-out: the hub's device sign-out ends it there, and the token is deleted at Google (later, if offline).
+3. `message`: one notification for all chats, "New message" or "New messages in N chats" (owner's rule: no sender, no content). No fetching in the background; opening the app catches up. Skip when that chat is on screen or the cursor is already read. Tap opens the chat, behind the app lock.
+4. `call`: CallStyle notification with full-screen intent, on its own ringing channel, ends at `expiresAt`. Answer opens the call page (5), then the microphone service starts (it may not start from the background). Go by call id: push and socket can both report a call. `call.ended` stops the ringing.
 5. The page shown over the phone's lock screen is its own activity with only the call on it. `MainActivity` must never show over the lock screen: it would open the chats.
 6. Asking for the notification permission: after sign-in with one plain sentence why, never at first launch. Settings: state, test button (`POST /devices/me/push/test`), way to Android's settings for full-screen calls and battery.
 7. Caller: "Ringing" until the hub ends the call (`missed`), up to `calls.pushedRingSeconds`, not a fixed 30 s.
-
-## Work split
-| Part | Files | Needs |
-|---|---|---|
-| Shared: capability flags | `core/hub/HubCapabilities`, `HubDtos` | done first |
-| A. Live: socket client, engine, sync loop, typing line | `core/live` (new), `core/chat`, `app/sync`, chat screen's title line | shared |
-| B. Push: Firebase, token, notifications, call by push, mute, settings | `app/push` (new), `app/calls`, `core/hub` (push calls), settings, chat menu | shared |
-| C. Review and local-hub test of both, merged | | A, B |
-| D. Phone test, then release after the hub is live | | owner's phone, R-13, hub release |
 
 ## Careful
 - Live: a peer's new photo or name, or a peer who joins another of my chats, sends no frame. The app sees it at the next full check (start, reconnect, pull to refresh) or when an unknown device comes online.
@@ -50,7 +41,7 @@ The hub pushes `chat.message` by itself, but every chat this app creates is a JS
 ## Status
 - 2026-12-24 Hub: WebSocket, push, push-calls and push-notify are on in production.
 - 2026-12-24 Part A (live) merged into `live-push`. Checked against the real hub code on the laptop ([LiveHubTest](../core/src/test/kotlin/com/linkwell/core/LiveHubTest.kt), `live connection ...`): missed messages, five quick ones in order without doubles, reaction, read tick, typing, ring and its end, goodbye, coming back, device switched off (4401). Not tried: the app's own loop on a phone, network changes, hub restart.
-- Part B (push) in progress on `part-push`.
+- 2026-12-24 Part B (push) merged, JVM-tested, not yet on a phone: [app/push](../app/src/main/kotlin/com/linkwell/app/push/_CONTEXT.md), [app/calls](../app/src/main/kotlin/com/linkwell/app/calls/_CONTEXT.md). Texts and files send `notify: true`; edits, deletes, reactions, renames and computer commands leave it out (JSON chats then push nothing).
 
 ## Related
 - [sync](./sync.md), [core/live](../core/src/main/kotlin/com/linkwell/core/live/_CONTEXT.md), [app sync](../app/src/main/kotlin/com/linkwell/app/sync/_CONTEXT.md), [calls](./calls.md), [accounts and devices](./accounts-and-devices.md), [local chat features](./local-chat-features.md), hub spec: `/home/neel/commut/mobile-bridge/HUB-UPDATES.md` entry 2026-12-23 "WebSocket for everything while open"

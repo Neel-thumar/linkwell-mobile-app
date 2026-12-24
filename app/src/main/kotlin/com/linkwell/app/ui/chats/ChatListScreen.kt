@@ -69,6 +69,8 @@ import com.linkwell.app.UpdateKey
 import com.linkwell.app.YouKey
 import com.linkwell.app.app
 import com.linkwell.app.messageKey
+import com.linkwell.app.push.AlertsNote
+import com.linkwell.app.push.alertsNoteFor
 import com.linkwell.app.ui.auth.rememberAccountGate
 import com.linkwell.app.ui.common.line
 import com.linkwell.app.ui.common.rememberRunner
@@ -95,6 +97,7 @@ import com.linkwell.app.ui.components.SectionTitle
 import com.linkwell.app.ui.components.SkeletonRows
 import com.linkwell.app.ui.components.listPadding
 import com.linkwell.app.ui.qr.rememberCodeScanner
+import com.linkwell.app.ui.settings.rememberTurnOnNotifications
 import com.linkwell.app.ui.share.ChatShortcuts
 import com.linkwell.app.ui.theme.Corners
 import com.linkwell.app.ui.theme.LinkWellTheme
@@ -196,16 +199,24 @@ private fun rememberHomeNote(state: HomeState, model: HomeModel, open: (NavKey) 
   val dismissed by updates.dismissed.collectAsStateWithLifecycle()
   val notes = remember { HomeNotes.get(context) }
   val alertsClosed by notes.alertsClosed.collectAsStateWithLifecycle()
+  val askClosed by notes.askClosed.collectAsStateWithLifecycle()
+  val available by context.app.push.available.collectAsStateWithLifecycle()
+  val allowed by context.app.push.allowed.collectAsStateWithLifecycle()
+  val alerts = alertsNoteFor(available, allowed) { if (it == AlertsNote.TurnOn) askClosed else alertsClosed }
+  // Asked once: whatever the answer is, the way back is under You, Notifications.
+  val turnOn = rememberTurnOnNotifications { notes.closeAsk() }
   val backupClosed by notes.backupClosed.collectAsStateWithLifecycle()
   val real = state.chats.count { !it.waiting && !it.gone }
   // Only once the other notes are out of the way, and only when it is true: asks the server for my other phones.
-  val onlyHere by produceState(false, alertsClosed && !backupClosed && real >= BACKUP_NOTE_FROM) {
-    value = alertsClosed && !backupClosed && real >= BACKUP_NOTE_FROM && model.isMyOnlyPhone()
+  val quiet = alerts == AlertsNote.None
+  val onlyHere by produceState(false, quiet && !backupClosed && real >= BACKUP_NOTE_FROM) {
+    value = quiet && !backupClosed && real >= BACKUP_NOTE_FROM && model.isMyOnlyPhone()
   }
   val release = (update as? UpdateState.Available)?.release?.takeIf { it.version != dismissed }
   return when {
     release != null -> HomeNote(null, "Version ${release.version} is available.", { LwIcons.Download }, "See what's new", { open(UpdateKey) }) { updates.dismiss(release.version) }
-    !alertsClosed && real > 0 -> alertsNote { notes.closeAlerts() }
+    alerts == AlertsNote.TurnOn && real > 0 -> askNote(turnOn) { notes.closeAsk() }
+    alerts == AlertsNote.NotYet && real > 0 -> alertsNote { notes.closeAlerts() }
     onlyHere && !backupClosed -> backupNote({ open(AddPhoneKey) }) { notes.closeBackup() }
     else -> null
   }
@@ -213,6 +224,10 @@ private fun rememberHomeNote(state: HomeState, model: HomeModel, open: (NavKey) 
 
 internal fun alertsNote(close: () -> Unit) =
   HomeNote(null, "Open LinkWell to get messages. It can't alert you yet.", { LwIcons.AlertsOff }, null, {}, close)
+
+/** Said before Android's own question, which gives no reason. */
+internal fun askNote(turnOn: () -> Unit, close: () -> Unit) =
+  HomeNote(null, "Turn on notifications, so you notice new messages and calls when LinkWell is closed.", { LwIcons.Alerts }, "Turn on", turnOn, close)
 
 private const val BACKUP_NOTE_FROM = 3
 
@@ -400,7 +415,7 @@ private fun LazyItemScope.Line(line: ChatLine, faces: State<Map<String, Face>>, 
   val writing by remember(line.id, faces) { derivedStateOf { faces.value[line.id]?.typing } }
   val typing = writing.takeIf { !line.waiting && !line.locked && line.draft.isNullOrBlank() }
   ChatListRow(
-    line.title, typing ?: line.preview, line.time, if (Motion.reduced) Modifier else Modifier.animateItem(), line.draft, line.status.takeIf { typing == null }, line.unread, line.markedUnread, line.pinned, line.waiting,
+    line.title, typing ?: line.preview, line.time, if (Motion.reduced) Modifier else Modifier.animateItem(), line.draft, line.status.takeIf { typing == null }, line.unread, line.markedUnread, line.pinned, line.muted, line.waiting,
     avatar = {
       when {
         line.waiting -> Avatar(line.title, icon = LwIcons.QrCode)

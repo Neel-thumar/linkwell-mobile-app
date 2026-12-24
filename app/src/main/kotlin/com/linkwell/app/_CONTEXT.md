@@ -3,11 +3,14 @@
 
 Purpose: App entry points and wiring.
 Connects to: [app note](../../../../../../_CONTEXT.md), [accounts topic](../../../../../../../_context/accounts-and-devices.md).
-Verified: 2026-12-23
+Verified: 2026-12-24
 
 ## Files
 ### [LinkWellApp.kt](./LinkWellApp.kt)
 - Does: Application; creates `AppContainer`, installs `ForegroundSync`, the [update manager](./update/_CONTEXT.md) (`app.updates`) and the app lock ([AppLock](./ui/lock/AppLock.kt)). `Context.app` helper.
+- Also `app.push` ([push](./push/_CONTEXT.md)) and `app.screen`. The sync is attached to `screen`, not through `ForegroundSync.install()`.
+### [AppScreen.kt](./AppScreen.kt)
+- Does: "the app is on screen" without counting the call page over the lock screen. Drives [ForegroundSync](./sync/ForegroundSync.kt) and [AppLock](./ui/lock/AppLock.kt): a long call must neither renew the unlocked time nor mark an open chat as read.
 ### [AppContainer.kt](./AppContainer.kt)
 - Does: owns `SecureStore`, Room db, `RoomChatStore`, `SecureChatKeys`, and the signed-in `session` (`Session` = live `identity` + live `caps` + `OkHttpHub` + `ChatEngine` + `AccountFlows`). `signIn`/`signUp`/`pair` read `/capabilities` first; `refreshHub` (called by sync on each start) updates caps and upgrades a stored password to an app token; `signOut` (device sign-out, logout, then wipes keys, identity, db). `openChatId`, `signedOutByHub` (device token or app session 401), `prefs` ([AppPrefs](./data/AppPrefs.kt)), `pendingShare`/`pendingOpenChat` (set by MainActivity from intents), `clearHistory(chatId)` (local only), `agents` (core `AgentRooms`), `pendingAgentLink`, `freshAgentInvite`, `agentHub()`, `avatars` ([AvatarCache](./data/AvatarCache.kt)), `media` ([AppMediaStore](./data/AppMediaStore.kt)), `autoFetch` policy, `deleteChatLocally`. Session builds ChatEngine with media + transfer (OkHttpHub) + autoFetch. Sign-out also removes chat shortcuts.
 - For the redesigned screens: `signInAgain`, `addPassword`, `joinChat`, `hasKey`, `unlockFromPhone`, `directCode`, `chatCode`, `previewChatCode`, `pendingChatCode`, `enterChat`/`leaveChat`, `chatRole`/`chatExit`, `localCounts`, `saveAllChats`: see [redesign core API](../../../../../../../_context/redesign-core-api.md). Also `images`, `network`, `signIns`, `agentDrafts` ([AgentDrafts](./data/AgentDrafts.kt)). `pendingChatCode` is kept over the end of the app by [HeldChatCode](./data/HeldChatCode.kt) and restored before `session` can be read.

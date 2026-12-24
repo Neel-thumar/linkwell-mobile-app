@@ -1,3 +1,4 @@
+import groovy.json.JsonSlurper
 import java.util.Properties
 
 plugins {
@@ -23,6 +24,11 @@ android {
     // local hub (adb reverse tcp:3000 tcp:3000 makes it reachable on any device).
     buildConfigField("String", "DEFAULT_HUB_URL", "\"https://communication-hub.onrender.com\"")
   }
+
+  // Notifications (Firebase): four values out of the git-ignored .local/google-services.json, without the Google services plugin
+  // (see app/push/_CONTEXT.md). No file, or not this app in it: the values stay empty and the app has no push.
+  val firebase = firebaseValues(rootProject.file(".local/google-services.json"), "com.linkwell.app")
+  defaultConfig { firebase.forEach { (name, value) -> buildConfigField("String", name, "\"$value\"") } }
 
   // Release key lives in the git-ignored .local/ folder (see _context/release.md). Without it, release builds are unsigned.
   val signingProps = rootProject.file(".local/release-signing.properties")
@@ -99,6 +105,23 @@ dependencies {
   implementation(libs.play.services.code.scanner)
   // Voice calls: peer-to-peer audio (the hub only passes the set-up). Adds about 10 MB per CPU type.
   implementation(libs.webrtc)
+  // Notifications while the app is closed. Without analytics and without the Google services plugin.
+  implementation(libs.firebase.messaging)
 
   testImplementation(libs.junit)
+}
+
+fun firebaseValues(file: File, packageName: String): Map<String, String> {
+  val root = if (file.exists()) JsonSlurper().parse(file) as Map<*, *> else emptyMap<String, Any>()
+  val project = root["project_info"] as? Map<*, *>
+  val client = (root["client"] as? List<*>).orEmpty().filterIsInstance<Map<*, *>>().firstOrNull {
+    ((it["client_info"] as? Map<*, *>)?.get("android_client_info") as? Map<*, *>)?.get("package_name") == packageName
+  }
+  val values = mapOf(
+    "FIREBASE_APP_ID" to (client?.get("client_info") as? Map<*, *>)?.get("mobilesdk_app_id"),
+    "FIREBASE_API_KEY" to ((client?.get("api_key") as? List<*>)?.firstOrNull() as? Map<*, *>)?.get("current_key"),
+    "FIREBASE_PROJECT_ID" to project?.get("project_id"),
+    "FIREBASE_SENDER_ID" to project?.get("project_number"),
+  ).mapValues { it.value?.toString().orEmpty() }
+  return if (values.values.any { it.isEmpty() }) values.mapValues { "" } else values
 }

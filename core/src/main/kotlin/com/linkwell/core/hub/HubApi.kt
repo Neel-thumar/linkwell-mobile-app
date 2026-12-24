@@ -72,7 +72,8 @@ interface DeviceApi {
     after: String? = null,
     peek: Boolean = true,
   ): MessageListResponse
-  suspend fun publish(channelId: String, payload: JsonElement, replyTo: String? = null): MessageDto
+  /** [notify] (feature `push-notify`, else null): is this worth a notification on phones where the app is closed? */
+  suspend fun publish(channelId: String, payload: JsonElement, replyTo: String? = null, notify: Boolean? = null): MessageDto
   suspend fun members(channelId: String): List<MemberDto>
   /**
    * Which chats have messages after [after] (feature `changes`). With [waitSeconds] > 0
@@ -98,6 +99,19 @@ interface DeviceApi {
   suspend fun ackBlob(blobId: String): Boolean
   /** Disables this device on the hub (feature `device-sign-out`); its tokens stop working. */
   suspend fun signOutDevice()
+}
+
+/** Notifications while the app is closed, with the device token (feature `push`). */
+interface PushApi {
+  suspend fun pushStatus(): PushStatusDto
+  /** Tells the hub this phone's push token. The hub takes the same token away from any other device that had it. */
+  suspend fun registerPush(token: String)
+  suspend fun removePush()
+  /** Sends this phone a test. 400 without a token, 403 while the hub's push is off. */
+  suspend fun testPush(): PushTestResponse
+  /** No message notifications for a chat; calls still ring. [until]: ISO time in the future, null = until [unmute]. */
+  suspend fun mute(channelId: String, until: String? = null)
+  suspend fun unmute(channelId: String)
 }
 
 /** Voice-call set-up with the device token (feature `calls`). Audio never goes through the hub. */

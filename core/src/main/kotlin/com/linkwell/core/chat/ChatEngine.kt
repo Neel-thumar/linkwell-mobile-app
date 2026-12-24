@@ -749,13 +749,20 @@ class ChatEngine(
     // Deleted here while it waited or uploaded: do not send it any more.
     if (now?.hidden != false) throw RemovedMeanwhile()
     val sent = try {
-      api.publish(chat.id, PayloadCodec.encode(envelope, chat.format, keys.key(chat.id)), m.replyTo)
+      api.publish(chat.id, PayloadCodec.encode(envelope, chat.format, keys.key(chat.id)), m.replyTo, notify = notifies(chat, m.content != Content.CONTROL))
     } catch (e: Throwable) {
       unclear += m.localId // before the lock opens: a sync that brings it must recognise it
       throw e
     }
     markSent(m, sent)
   }
+
+  /**
+   * Only the sender knows whether a locked message is worth a notification. Null (left out) on hubs that do not ask, and for
+   * edits, reactions and the like in JSON chats, which then push nothing; a plain `chat` channel would push without the `false`.
+   */
+  private fun notifies(chat: Chat, worthIt: Boolean): Boolean? =
+    if (!caps.pushNotify) null else if (worthIt) true else false.takeIf { !chat.format.supportsProtocol }
 
   private val HubException.Network.dropped get() = requestSent && cause !is InterruptedIOException
 
@@ -952,7 +959,7 @@ class ChatEngine(
     require(chat.format.supportsProtocol) { "This chat can't be renamed from the app" }
     lock(chatId).withLock {
       val e = Envelope(kind = Envelope.Kind.RENAME, body = name, from = me().displayName)
-      val sent = api.publish(chatId, PayloadCodec.encode(e, chat.format, keys.key(chatId)))
+      val sent = api.publish(chatId, PayloadCodec.encode(e, chat.format, keys.key(chatId)), notify = notifies(chat, false))
       applier.apply(sent, me().deviceId, ring(chatId))
       noteApplied(sent.id)
     }
@@ -1055,10 +1062,10 @@ class ChatEngine(
       val e = envelope.copy(from = me().displayName)
       val payload = PayloadCodec.encode(e, chat.format, keys.key(chat.id))
       val sent = try {
-        api.publish(chat.id, payload)
+        api.publish(chat.id, payload, notify = notifies(chat, false))
       } catch (x: HubException.Network) {
         if (!x.dropped) throw x
-        api.publish(chat.id, payload) // doing the same edit, delete or reaction twice changes nothing
+        api.publish(chat.id, payload, notify = notifies(chat, false)) // doing the same edit, delete or reaction twice changes nothing
       }
       // Apply now so the change shows at once; when sync brings the same op back, applying it again changes nothing.
       val op = PendingOp(sent.id, chat.id, target.serverId, e.kind, me().deviceId, e.from.orEmpty(), e.body, e.emoji)

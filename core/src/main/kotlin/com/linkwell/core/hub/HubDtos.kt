@@ -211,6 +211,16 @@ data class CapabilityLimits(
 
 @Serializable data class ErrorDetail(val code: String, val message: String = "", val requestId: String? = null)
 
+// ---- notifications while the app is closed (feature `push`) ----
+/** `GET /devices/me/push`. [enabled]: the hub sends pushes at all; [registered]: it has a push token of this phone. */
+@Serializable data class PushStatusDto(val enabled: Boolean = false, val registered: Boolean = false, val mutes: List<MuteDto> = emptyList())
+
+/** [until]: ISO time, null = until it is turned on again. */
+@Serializable data class MuteDto(val channelId: String, val until: String? = null)
+
+/** [result]: sent | gone | failed. */
+@Serializable data class PushTestResponse(val result: String = "")
+
 // ---- voice calls (feature `calls`; the hub only carries the WebRTC set-up) ----
 @Serializable data class CallsInfo(val stunServers: List<String> = emptyList(), val ringSeconds: Int = 30, val setupSeconds: Int = 90, val signalMaxBytes: Int? = null, val pushedRingSeconds: Int? = null)
 

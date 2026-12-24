@@ -12,8 +12,14 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import com.linkwell.app.AppContainer
+import com.linkwell.app.AppScreen
+import com.linkwell.app.push.PushEvent
+import com.linkwell.app.push.ringMs
 import com.linkwell.core.calls.CallState
 import com.linkwell.core.chat.Chat
+import com.linkwell.core.hub.CallPeerDto
+import com.linkwell.core.hub.HubException
+import com.linkwell.core.hub.IncomingCallDto
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -22,8 +28,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * What an incoming call is called here: my own name for its chat, else the chat's title, as on its page and in
@@ -32,12 +41,27 @@ import kotlinx.coroutines.withContext
 internal fun callerName(chat: Chat?, customName: String?, me: String): String? =
   customName?.ifBlank { null } ?: chat?.title?.takeIf { it.isNotBlank() && !(chat.direct && it == me) }
 
+/** Who makes the noise for an incoming call. */
+internal enum class Ringer { None, App, Notification }
+
+/**
+ * Exactly one of them. A closed app may not play sound (Android 17 mutes it), so the notification rings then; on screen the app
+ * does it itself, as before pushes. [CallActivity] is not "the app on screen": it belongs to the notification.
+ */
+internal fun ringerFor(state: CallState, appVisible: Boolean): Ringer =
+  if (state !is CallState.Incoming) Ringer.None else if (appVisible) Ringer.App else Ringer.Notification
+
+/** What a stranger who sees the phone may read. The same rule as for the names on the app icon (HomeModel.shortcuts). */
+internal fun shownCaller(name: String, appLock: Boolean, hidden: Boolean): String = if (appLock || hidden || name.isBlank()) SOMEONE else name
+
+internal const val SOMEONE = "Someone"
+
 /**
  * Connects the signed-in session's [com.linkwell.core.calls.CallEngine] to the phone: feeds it
  * the hub's ringing calls, rings (ringtone, vibration, ringback), switches the audio into
  * call mode, and runs [CallService] while a call is on. The call screens live in ui/calls.
  */
-class CallController(private val context: Context, private val container: AppContainer) {
+class CallController(private val context: Context, private val container: AppContainer, private val screen: AppScreen) {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
   private val audio = context.getSystemService(AudioManager::class.java)
   private var ringtone: Ringtone? = null
@@ -71,10 +95,12 @@ class CallController(private val context: Context, private val container: AppCon
       val sessions = withContext(Dispatchers.IO) { container.session }
       sessions.collectLatest { s ->
         session = s
-        if (s == null) { settle(CallState.Idle); return@collectLatest }
+        if (s == null) { settle(CallState.Idle); ring(CallState.Idle, false); return@collectLatest }
         coroutineScope {
           launch { s.engine.incomingCall.collect { s.calls.onIncoming(it, it?.let { call -> chatName(s, call.channelId) }) } }
           launch { s.calls.state.collect { settle(it) } }
+          launch { combine(s.calls.state, screen.visible, ::Pair).collect { (state, visible) -> ring(state, visible) } }
+          launch { s.calls.missedCalls.collect { if (!screen.visible.value) missed(it.channelId) } }
         }
       }
     }
@@ -83,10 +109,75 @@ class CallController(private val context: Context, private val container: AppCon
   private suspend fun chatName(s: com.linkwell.app.Session, chatId: String): String? =
     runCatching { callerName(container.store.chat(chatId), container.db.chats().prefs(chatId)?.customName, s.identity.username) }.getOrNull()
 
+  /** Shows that a call was missed while the app was closed; set by LinkWellApp. */
+  var missed: (chatId: String) -> Unit = {}
+
+  /** The call is on [CallActivity], so its notification leads back there and not into the app. */
+  var ownPage = false
+
+  /** The incoming call that is being rung, and by whom. */
+  private val ringing = MutableStateFlow<Pair<String, Ringer>?>(null)
+
+  private fun ring(state: CallState, visible: Boolean) {
+    val by = ringerFor(state, visible)
+    val now = (state as? CallState.Incoming)?.let { it.call.id to by }
+    if (now == ringing.value) return
+    if (by != Ringer.App) stopRinging()
+    if (by != Ringer.Notification) RingNotification.cancel(context)
+    if (state is CallState.Incoming) {
+      if (by == Ringer.App) startRinging()
+      else RingNotification.show(context, state.call, shownCaller(state.peerName, container.prefs.appLock.value, container.prefs.secureScreen.value))
+    }
+    ringing.value = now
+  }
+
+  /**
+   * A push reports a call. The hub connection may report the same one; the engine goes by its id. Returns when the phone rings
+   * (or will not), because the process of a closed app may end soon after.
+   */
+  suspend fun pushed(e: PushEvent.Call) {
+    val s = withContext(Dispatchers.IO) { container.session.value } ?: return
+    val longest = (s.caps.callPushedRingSeconds ?: s.caps.callRingSeconds) * 1000L
+    var name = chatName(s, e.chatId)
+    var left = ringMs(e.expiresAt, System.currentTimeMillis(), longest)
+    if (left == null || name == null) {
+      // Over by this phone's clock, which may be wrong, or from a chat that is new here: only the hub knows.
+      val call = withTimeoutOrNull(ASK_MS) {
+        try { s.hub.call(e.callId) } catch (_: HubException.NotFound) { return@withTimeoutOrNull null } catch (_: HubException) { null }
+      }
+      if (left == null && call?.status != "ringing") return
+      name = name ?: call?.peer?.name
+      left = left ?: longest
+    }
+    s.calls.onIncoming(IncomingCallDto(e.callId, e.chatId, CallPeerDto(e.from, name ?: SOMEONE), ((left + 999) / 1000).toInt(), if (e.video) "video" else "audio"), name ?: SOMEONE, pushed = true)
+    withTimeoutOrNull(RING_START_MS) {
+      combine(ringing, s.calls.state) { r, state -> r?.first == e.callId || (state as? CallState.Incoming)?.call?.id != e.callId }.first { it }
+    }
+  }
+
+  fun pushedEnd(callId: String) {
+    RingNotification.cancel(context, callId)
+    container.session.value?.calls?.onRingEnded(callId)
+  }
+
+  /** "Decline" on the notification. The process may be a new one that knows nothing of the call. */
+  suspend fun declineFromNotification(callId: String) {
+    RingNotification.cancel(context, callId)
+    val s = withContext(Dispatchers.IO) { container.session.value } ?: return
+    if ((s.calls.state.value as? CallState.Incoming)?.call?.id == callId) s.calls.decline()
+    // Waited for here, also after decline(), which does it in the background: the process may be stopped right after this. Twice is harmless.
+    runCatching { s.hub.endCall(callId) }
+  }
+
   fun setSpeaker(on: Boolean) {
     _speaker.value = on
     @Suppress("DEPRECATION")
     audio.isSpeakerphoneOn = on
+  }
+
+  private companion object {
+    const val ASK_MS = 3_000L
+    const val RING_START_MS = 4_000L
   }
 
   private var lastKind: Class<*>? = null
@@ -94,14 +185,13 @@ class CallController(private val context: Context, private val container: AppCon
   private fun settle(state: CallState) {
     if (state::class.java == lastKind) return
     lastKind = state::class.java
-    if (state is CallState.Incoming) startRinging() else stopRinging()
     if (state is CallState.Outgoing) startRingback() else stopRingback()
     when (state) {
       is CallState.Outgoing, is CallState.Connecting, is CallState.Connected -> {
         if (!inCallAudio) { enterCallAudio(); if (isVideo(state)) setSpeaker(true) } // video calls are held away from the ear
-        CallService.start(context, peerName(state))
+        CallService.start(context, shownCaller(peerName(state), container.prefs.appLock.value, container.prefs.secureScreen.value), ownPage)
       }
-      else -> { cameraPausedByBackground = false; if (inCallAudio) { leaveCallAudio(); CallService.stop(context) } }
+      else -> { cameraPausedByBackground = false; if (state is CallState.Idle) ownPage = false; if (inCallAudio) { leaveCallAudio(); CallService.stop(context) } }
     }
   }
 

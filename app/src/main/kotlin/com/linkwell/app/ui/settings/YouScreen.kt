@@ -37,6 +37,7 @@ import com.linkwell.app.LookKey
 import com.linkwell.app.PhonesKey
 import com.linkwell.app.PrivacyKey
 import com.linkwell.app.SignOutKey
+import com.linkwell.app.NotificationsKey
 import com.linkwell.app.StarredKey
 import com.linkwell.app.StorageKey
 import com.linkwell.app.UpdateKey
@@ -125,6 +126,7 @@ internal fun YouContent(
     SettingItem("AI chats", LwIcons.Agent, opens = true) { open(AgentRoomsKey) }
   }
   SettingSection("Settings") {
+    SettingItem("Notifications", LwIcons.Alerts, opens = true) { open(NotificationsKey) }
     SettingItem("Look and text size", LwIcons.Palette, opens = true) { open(LookKey) }
     SettingItem("Privacy and lock", LwIcons.LockOutline, opens = true) { open(PrivacyKey) }
     SettingItem("Photos and storage", LwIcons.Photos, opens = true) { open(StorageKey) }

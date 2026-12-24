@@ -59,6 +59,7 @@ import com.linkwell.app.ui.settings.AdvancedScreen
 import com.linkwell.app.ui.settings.HelpScreen
 import com.linkwell.app.ui.settings.LookScreen
 import com.linkwell.app.ui.settings.PhonesScreen
+import com.linkwell.app.ui.settings.NotificationsScreen
 import com.linkwell.app.ui.settings.PrivacyScreen
 import com.linkwell.app.ui.settings.SignOutScreen
 import com.linkwell.app.ui.settings.StorageScreen
@@ -225,6 +226,7 @@ private fun EntryProviderScope<NavKey>.youEntries(go: Navigator) {
   entry<AddPhoneKey> { k -> AddPhoneScreen(open = go::open, back = go.leave(k)) }
   entry<PhonesKey> { k -> PhonesScreen(open = go::open, back = go.leave(k)) }
   entry<LookKey> { k -> LookScreen(open = go::open, back = go.leave(k)) }
+  entry<NotificationsKey> { k -> NotificationsScreen(back = go.leave(k)) }
   entry<PrivacyKey> { k -> PrivacyScreen(back = go.leave(k)) }
   entry<StorageKey> { k -> StorageScreen(open = go::open, back = go.leave(k)) }
   entry<AdvancedKey> { k -> AdvancedScreen(open = go::open, back = go.leave(k)) }

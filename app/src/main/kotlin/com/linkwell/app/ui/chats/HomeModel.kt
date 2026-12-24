@@ -88,6 +88,8 @@ class HomeModel(context: Context) : ViewModel() {
     computers.toSet()
   }.onStart { emit(computers.toSet()) }.distinctUntilChanged()
 
+  private val muted: Flow<Set<String>> = combine(app.app.push.available, app.app.push.mutes) { can, mutes -> if (can) mutes.keys else emptySet() }.distinctUntilChanged()
+
   private val emptiness: Flow<Emptiness> = combine(known.map { it.isEmpty() }.distinctUntilChanged(), sync.lastChecked.map { it != null }.distinctUntilChanged(), sync.connection) { none, checked, link ->
     when {
       !none || checked -> Emptiness.Certain
@@ -96,11 +98,11 @@ class HomeModel(context: Context) : ViewModel() {
     }
   }.distinctUntilChanged()
 
-  val state: StateFlow<HomeState> = combine(known, locked, computerChats, container.db.agents().roomRows(), emptiness) { all, locked, computers, rooms, empty ->
+  val state: StateFlow<HomeState> = combine(combine(known, muted, ::Pair), locked, computerChats, container.db.agents().roomRows(), emptiness) { (all, muted), locked, computers, rooms, empty ->
     val me = container.session.value?.identity?.username.orEmpty()
     val now = Instant.now()
     HomeState(
-      all.map { chatLine(it, me, it.id in locked, it.id in computers) },
+      all.map { chatLine(it, me, it.id in locked, it.id in computers, it.id in muted) },
       rooms.size, rooms.count { !it.ended && runCatching { Instant.parse(it.expiresAt) > now }.getOrDefault(true) },
       rooms.sumOf { it.unread }, empty,
     )

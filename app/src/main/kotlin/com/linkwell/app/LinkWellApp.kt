@@ -14,15 +14,28 @@ class LinkWellApp : Application() {
   lateinit var updates: com.linkwell.app.update.UpdateManager
     private set
 
+  lateinit var push: com.linkwell.app.push.PushCenter
+    private set
+
+  /** Whether the app (not just a call) is on screen. */
+  lateinit var screen: AppScreen
+    private set
+
   lateinit var calls: com.linkwell.app.calls.CallController
     private set
 
   override fun onCreate() {
     super.onCreate()
     container = AppContainer(this)
-    sync = ForegroundSync(container).also { it.install() }
-    calls = com.linkwell.app.calls.CallController(this, container).also { it.install() }
-    lock = com.linkwell.app.ui.lock.AppLock(container.prefs).also { it.install() }
+    screen = AppScreen().also { it.install(this) }
+    lock = com.linkwell.app.ui.lock.AppLock(container.prefs).also { it.install(screen.lifecycle) }
+    // Not ForegroundSync.install(): the page of a call over the lock screen must not start it.
+    sync = ForegroundSync(container).also { screen.lifecycle.addObserver(it) }
+    calls = com.linkwell.app.calls.CallController(this, container, screen)
+    push = com.linkwell.app.push.PushCenter(this, container, calls, screen, lock)
+    calls.missed = push::missedCall
+    calls.install()
+    push.install()
     updates = com.linkwell.app.update.UpdateManager(this).also { it.install() }
   }
 

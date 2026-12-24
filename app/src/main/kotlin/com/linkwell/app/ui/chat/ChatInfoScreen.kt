@@ -41,6 +41,9 @@ import com.linkwell.app.ui.common.KnownFaces
 import com.linkwell.app.ui.common.plural
 import com.linkwell.app.ui.common.presenceText
 import com.linkwell.app.ui.common.rememberRunner
+import com.linkwell.app.push.FOREVER
+import com.linkwell.app.ui.common.dayAndTime
+import com.linkwell.app.ui.settings.MuteDialog
 import com.linkwell.app.ui.components.Avatar
 import com.linkwell.app.ui.components.AvatarKind
 import com.linkwell.app.ui.components.ButtonKind
@@ -74,6 +77,7 @@ import com.linkwell.core.account.NeedsAccountException
 import com.linkwell.core.chat.Peer
 import com.linkwell.core.chat.format
 import com.linkwell.core.hub.MemberDto
+import java.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -115,6 +119,9 @@ internal data class ChatInfoState(
   val iAmOwner: Boolean = false,
   val privacy: ChatPrivacy = ChatPrivacy.Private,
   val pinned: Boolean = false,
+  /** Null: this server or this version has no notifications to mute. Else "On", or how long it is muted. */
+  val alerts: String? = null,
+  val muted: Boolean = false,
   val archived: Boolean = false,
   val messages: Int = 0,
   /** Null = not known (yet): none of the three ways out is shown then. */
@@ -128,11 +135,12 @@ internal class ChatInfoEvents(
   val back: () -> Unit = {}, val rename: () -> Unit = {}, val showCode: () -> Unit = {}, val media: () -> Unit = {}, val starred: () -> Unit = {},
   val wallpaper: () -> Unit = {}, val privacy: () -> Unit = {}, val reloadPeople: () -> Unit = {}, val setReadOnly: (InfoPerson, Boolean) -> Unit = { _, _ -> },
   val remove: (InfoPerson) -> Unit = {}, val pin: (Boolean) -> Unit = {}, val archive: (Boolean) -> Unit = {}, val save: () -> Unit = {},
-  val computer: () -> Unit = {}, val clear: () -> Unit = {}, val exit: () -> Unit = {},
+  val mute: () -> Unit = {}, val computer: () -> Unit = {}, val clear: () -> Unit = {}, val exit: () -> Unit = {},
 )
 
 private sealed interface Ask {
   data object WhichName : Ask
+  data object Mute : Ask
   data object MyName : Ask
   data object GroupName : Ask
   data object Clear : Ask
@@ -165,6 +173,9 @@ fun ChatInfoScreen(chatId: String, open: (NavKey) -> Unit, back: () -> Unit, clo
   val save = rememberChatExporter(snackbar)
   var ask by remember { mutableStateOf<Ask?>(null) }
   // Leaving happens here and not in the runner, which also finishes after the person went elsewhere.
+  val push = app.push
+  val canMute by push.available.collectAsStateWithLifecycle()
+  val mutes by push.mutes.collectAsStateWithLifecycle()
   var finished by remember { mutableStateOf(false) }
   LaunchedEffect(finished) { if (finished) closeChat() }
 
@@ -226,8 +237,9 @@ fun ChatInfoScreen(chatId: String, open: (NavKey) -> Unit, back: () -> Unit, clo
     canShowCode = !c.gone && !c.readOnly && !locked,
     starred = starred.size, ownWallpaper = prefs?.wallpaper != null, people = people, peopleFailed = membersFailed, iAmOwner = people?.any { it.me && it.owner } == true,
     privacy = when { !c.encrypted -> ChatPrivacy.Open; !hasKey -> ChatPrivacy.Locked; codeChanged -> ChatPrivacy.CodeChanged; else -> ChatPrivacy.Private },
+    alerts = if (canMute && !c.gone && !waiting) alertsWords(mutes[chatId]) else null, muted = chatId in mutes,
     pinned = prefs?.pinnedAt != null, archived = prefs?.archived == true, messages = count, exit = exit, exitUnknown = exitAsked && exit == null,
-    busy = listOf("exit", "clear", "name").firstOrNull { runner.isBusy(it) } ?: people?.firstOrNull { runner.isBusy(it.accountId) }?.accountId,
+    busy = listOf("exit", "clear", "name", "mute").firstOrNull { runner.isBusy(it) } ?: people?.firstOrNull { runner.isBusy(it.accountId) }?.accountId,
   )
   ChatInfoContent(state, snackbar, ChatInfoEvents(
     back = back, rename = { ask = if (state.canRenameGroup) Ask.WhichName else Ask.MyName }, showCode = { withAccount { open(ChatCodeKey(chatId)) } }, computer = { open(ComputerSetupKey(chatId)) },
@@ -236,7 +248,7 @@ fun ChatInfoScreen(chatId: String, open: (NavKey) -> Unit, back: () -> Unit, clo
     setReadOnly = { p, on -> manage(p.accountId, { membersVersion++ }) { session.flows.setReadOnly(chatId, p.accountId, on) } },
     remove = { ask = Ask.Remove(it) },
     pin = { on -> AppScope.launch { dao.updatePrefs(chatId) { it.copy(pinnedAt = if (on) System.currentTimeMillis() else null) } } },
-    archive = ::setArchived,
+    archive = ::setArchived, mute = { if (state.muted) runner.run(tag = "mute") { push.unmute(chatId) } else ask = Ask.Mute },
     save = { save(chatId) }, clear = { ask = Ask.Clear }, exit = { exit?.let { ask = Ask.Exit(it) } },
   ))
 
@@ -247,6 +259,7 @@ fun ChatInfoScreen(chatId: String, open: (NavKey) -> Unit, back: () -> Unit, clo
       SheetRow("For everyone", LwIcons.Group, detail = "Everyone in the group sees the new name") { ask = Ask.GroupName }
       SheetRow("Only for me", LwIcons.Person, detail = "Only you see it, on this phone") { ask = Ask.MyName }
     }
+    Ask.Mute -> MuteDialog(close) { how -> runner.run(tag = "mute") { push.mute(chatId, how) } }
     Ask.MyName -> RenameForMeDialog(chatId, prefs?.customName, c.title.takeIf { !waiting }, close)
     Ask.GroupName -> InputDialog("Rename the group", "Group name", "Save", close, body = "Everyone in the group sees the new name.", initial = c.sharedName ?: c.title) { name ->
       runner.run(tag = "name") { session.engine.renameGroup(chatId, name) }
@@ -297,6 +310,13 @@ internal fun peopleOf(members: List<MemberDto>, myName: String, peers: List<Peer
   val face = theirs.firstOrNull { it.avatarVersion != null } ?: theirs.firstOrNull()
   InfoPerson(m.accountId, m.username, m.username == myName, m.role == "owner", m.role == "readonly", theirs.any { it.online }, face?.deviceId, face?.avatarVersion)
 }.sortedByDescending { it.me }
+
+/** [until]: when the mute ends (epoch ms), null = not muted. */
+internal fun alertsWords(until: Long?): String = when (until) {
+  null -> "No notifications for new messages. Calls still ring."
+  FOREVER -> "Muted until you turn them on."
+  else -> "Muted until ${dayAndTime(Instant.ofEpochMilli(until).toString())}."
+}
 
 internal data class Question(val title: String, val body: String, val confirm: String)
 
@@ -352,6 +372,13 @@ internal fun ChatInfoContent(s: ChatInfoState, snackbar: SnackbarHostState, on: 
       s.people != null -> s.people.forEach { PersonRow(it, s, on) }
       s.peopleFailed -> Notice("Couldn't load the people in this group.", icon = LwIcons.CloudOff, action = "Try again", onAction = on.reloadPeople)
       else -> SkeletonRows(2)
+    }
+  }
+
+  s.alerts?.let { words ->
+    SettingSection("Notifications") {
+      if (s.muted) SettingItem("Turn notifications on", LwIcons.Alerts, detail = "$words Calls still ring.", busy = s.busy == "mute", onClick = on.mute)
+      else SettingItem("Mute this chat", LwIcons.AlertsOff, detail = words, busy = s.busy == "mute", onClick = on.mute)
     }
   }
 

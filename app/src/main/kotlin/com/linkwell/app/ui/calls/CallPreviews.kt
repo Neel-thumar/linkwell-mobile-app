@@ -20,7 +20,7 @@ private val talking = CallView(CallPhase.On, WHO, "12:40", muted = true)
 private val nobody = CallView(CallPhase.Over, WHO, endText(CallEnd.OFFLINE, WHO, true), offerMessage = true)
 
 @Composable private fun Show(v: CallView, mine: Boolean = false) = CallContent(
-  v, CallEvents(), { Avatar(WHO, Sizes.avatarHero) },
+  v, CallEvents(), { Avatar(v.name, Sizes.avatarHero) },
   big = { if (v.picture) Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF6F9FC4), Color(0xFFD9B48A), Color(0xFF4F6B4A))))) },
   mine = if (mine) ({ Box(Modifier.fillMaxSize().background(Color(0xFFB9C7BE))) }) else null,
 )
@@ -33,3 +33,6 @@ private val nobody = CallView(CallPhase.Over, WHO, endText(CallEnd.OFFLINE, WHO,
 @Preview(widthDp = 360, heightDp = 760, fontScale = 2f) @Composable internal fun CallRingingBig() = Show(ringing)
 @Preview(widthDp = 360, heightDp = 760, fontScale = 2f) @Composable internal fun CallVideoBig() = Show(talking.copy(video = true, cameraOn = false))
 @Preview(widthDp = 360, heightDp = 760, fontScale = 2f) @Composable internal fun CallNobodyBig() = Show(nobody)
+// On its own page over the lock screen, with the app lock on.
+@Preview(widthDp = 360, heightDp = 760) @Composable internal fun CallRingingHidden() = Show(CallView(CallPhase.Ringing, com.linkwell.app.calls.SOMEONE, "Voice call"))
+@Preview(widthDp = 360, heightDp = 760, fontScale = 2f) @Composable internal fun CallTooLateBig() = CallOver()

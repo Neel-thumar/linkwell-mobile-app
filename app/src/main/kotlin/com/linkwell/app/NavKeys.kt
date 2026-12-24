@@ -64,6 +64,7 @@ fun messageKey(chatId: String, localId: String) = ChatKey(chatId, localId, Syste
 @Serializable data object PhonesKey : NavKey
 @Serializable data object LookKey : NavKey
 @Serializable data object PrivacyKey : NavKey
+@Serializable data object NotificationsKey : NavKey
 @Serializable data object StorageKey : NavKey
 @Serializable data object AdvancedKey : NavKey
 @Serializable data class HelpKey(val topic: HelpTopic? = null) : NavKey

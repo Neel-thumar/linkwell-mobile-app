@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The mark of ic_launcher_monochrome without its margin, for the status bar (Android uses only the alpha). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="54" android:viewportHeight="54">
+    <group android:translateX="-27" android:translateY="-27">
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="5.28" android:fillColor="#00000000"
+            android:pathData="M57.71,46.87A13.64,13.64 0 1,1 49.03,40.68" />
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="5.28" android:fillColor="#00000000"
+            android:pathData="M50.29,61.13A13.64,13.64 0 1,1 58.97,67.32" />
+    </group>
+</vector>

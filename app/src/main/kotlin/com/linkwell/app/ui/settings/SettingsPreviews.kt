@@ -80,8 +80,8 @@ private val usage = listOf(ChatUsage("1", "Goa trip", false, 230, 48_000_000), C
 
 @Preview(device = PHONE) @Composable fun AdvancedBoth() = Phones { AdvancedContent("communication-hub.onrender.com", {}, {}) }
 
-@Preview(device = PHONE) @Composable fun HelpBoth() = Phones { HelpScreen(HelpTopic.LostPhone) {} }
-@Preview(device = LONG, fontScale = 2f) @Composable fun HelpBig() = Phones { HelpScreen(HelpTopic.Alerts) {} }
+@Preview(device = PHONE) @Composable fun HelpBoth() = Phones { HelpContent(HelpTopic.LostPhone, false) {} }
+@Preview(device = LONG, fontScale = 2f) @Composable fun HelpBig() = Phones { HelpContent(HelpTopic.Alerts, true) {} }
 
 @Composable private fun SignOut(saving: SaveState, offline: Boolean = false, ended: Boolean = false, busy: Boolean = false) =
   SignOutContent(Loss(counts, 2), true, saving, offline, if (ended) "Go back and enter your password. Then nothing is deleted." else null, busy, onAddPhone = {}, onSave = {}, onSignOut = {}, back = {})
@@ -111,3 +111,8 @@ private val setup = ScriptSetup("c", "My computer", "https://communication-hub.o
   listOf(false, true).forEach { LinkWellTheme(darkTheme = false, reducedMotion = true) { Box(Modifier.weight(1f)) { Steps(if (it) 5_000 else 0, it) } } }
 }
 @Preview(device = PHONE) @Composable fun ComputerAgain() = Phones { ComputerAgainContent(false, codeProblem(com.linkwell.core.hub.HubException.BadRequest("")), onNext = {}, back = {}) }
+
+@Preview(device = PHONE) @Composable fun NotificationsOn() = Phones { NotificationsContent(available = true, allowed = true, calls = true, fullScreen = false) }
+@Preview(device = PHONE) @Composable fun NotificationsOff() = Phones { NotificationsContent(available = true, allowed = false, calls = true, fullScreen = true) }
+@Preview(device = PHONE) @Composable fun NotificationsNotYet() = Phones { NotificationsContent(available = false, allowed = false, calls = false, fullScreen = true) }
+@Preview(device = LONG, fontScale = 2f) @Composable fun NotificationsBig() = Phones { NotificationsContent(available = true, allowed = true, calls = true, fullScreen = false) }

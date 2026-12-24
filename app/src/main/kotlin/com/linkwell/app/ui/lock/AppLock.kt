@@ -32,8 +32,8 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.linkwell.app.app
 import com.linkwell.app.data.AppPrefs
@@ -59,7 +59,8 @@ class AppLock(private val prefs: AppPrefs) : DefaultLifecycleObserver {
   val locked: StateFlow<Boolean> = _locked.asStateFlow()
   private var stoppedAt = 0L
 
-  fun install() = ProcessLifecycleOwner.get().lifecycle.addObserver(this)
+  /** [screen]: the app without the call page, which can be open for long over the lock screen. */
+  fun install(screen: Lifecycle) = screen.addObserver(this)
 
   private var asked = false
 
