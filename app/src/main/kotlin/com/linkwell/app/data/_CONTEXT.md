@@ -11,8 +11,8 @@ Verified: 2026-12-23
 - Careful: chat keys here are the only copy. A master key that seems missing is never created again under its name while values need it (new values use `linkwell_secure_store_2` and start with `2:`); `putAll(keepUnreadable)` moves a value it cannot read to `kept:<name>:…`, and `SecureChatKeys` reads those again later. Tested in [SecureStoreTest](../../../../../../test/kotlin/com/linkwell/app/data/SecureStoreTest.kt).
 - Careful: values cannot be read after an uninstall or on another phone; backups are off for this reason.
 ### [SecureRepos.kt](./SecureRepos.kt)
-- Does: `IdentityRepository` (load/save `Identity`: server, deviceId, deviceName, token, username, appToken, password), `SecureChatKeys` (core `ChatKeys`, entries `chatkey:<chatId>` = newest key, `chatkeyold:<chatId>` = older keys joined by commas, so past messages stay readable after a key change).
-- `SecureChatKeys` keeps keys in memory (`forget` on sign-out), `version` counts key changes, `saveOlder` adds a key for reading only. `SecureInvites` (core `InviteStore`): the last chat code per chat.
+- Does: `IdentityRepository` (load/save `Identity`: server, deviceId, deviceName, token, username, appToken, linked, password), `SecureChatKeys` (core `ChatKeys`, entries `chatkey:<chatId>` = newest key, `chatkeyold:<chatId>` = older keys joined by commas, so past messages stay readable after a key change).
+- `SecureChatKeys` keeps keys in memory (`forget` on sign-out), `version` counts key changes, `saveOlder` adds a key for reading only. `SecureInvites` (core `InviteStore`): the last chat code per chat. `SecureSignUpTokens` (core `SignUpTokens`, entries `signup:<invite id>`): open sign-up links.
 - Careful: saving an identity with an app token writes `password` as null, which deletes a stored password.
 ### [HeldChatCode.kt](./HeldChatCode.kt)
 - Does: keeps `AppContainer.pendingChatCode` in the SecureStore (entry `heldcode`, with the scan time) for at most 7 days. `keep` saves every change; `load` at start. Used by [AppContainer](../AppContainer.kt); tested in [HeldThingsTest](../../../../../../test/kotlin/com/linkwell/app/data/HeldThingsTest.kt).

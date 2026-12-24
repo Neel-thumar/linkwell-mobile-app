@@ -3,7 +3,7 @@
 
 Purpose: JVM tests for core. Run `./gradlew :core:test`.
 Connects to: [core note](../../../../../../_CONTEXT.md).
-Verified: 2026-12-23
+Verified: 2026-12-24
 
 ## Files
 ### [CodecTest.kt](./CodecTest.kt)
@@ -20,7 +20,7 @@ Verified: 2026-12-23
 - Does: MockWebServer checks for cookie + CSRF, body-less PUT, bearer + peek, error mapping, capabilities flags, app sign-in (bearer, no CSRF/cookie, no password kept), app-token 401 without re-login, sign-out order, changes query.
 ### [LiveHubTest.kt](./LiveHubTest.kt)
 - Does: end-to-end run against the real local hub; skipped unless `LINKWELL_LIVE_HUB=1`. See [dev and testing](../../../../../../../_context/dev-and-testing.md).
-- Careful: never point it at production; each test signs in twice (user A; user B for the lost-phone check) with new devices and ends only those. Leaves chats "LinkWell live check…" on the test accounts; a phone signed in as user A may show the first one with a message it cannot open (the key is new in every run).
+- Careful: never point it at production; each test signs in twice (user A; user B for the lost-phone and linking checks) with new devices and ends only those. Leaves chats "LinkWell live check…" on the test accounts; a phone signed in as user A may show the first one with a message it cannot open (the key is new in every run).
 ### [Fakes.kt](./Fakes.kt)
 - Does: `FakeStore` (incl. `otherSenderName`, attachments), `FakeKeys`, `FakeMedia`, `FakeHub` (+ read events, peers, avatars, blobs with an in-memory object store `transfer`) (cursor rules like the real hub, global-cursor `changes`, `inject` for out-of-order messages, `reads` log).
 - Careful: pages are newest first like the hub's, also with `after`. Still unlike the hub: ids are in order (the hub's are random UUIDs), pages carry no `readers`, old messages are never trimmed, an unknown `replyTo` is accepted (the hub refuses it).
@@ -36,6 +36,8 @@ Verified: 2026-12-23
 - Does: how many writes a sync makes, delete with undo (incl. kill), keys and unlocking, watching joins, call lines.
 ### [AccountAgainTest.kt](./AccountAgainTest.kt)
 - Does: sign in again (same device, other account refused, failure changes nothing), password once, joining a known chat, invite reuse, keys from my other phone, roles.
+### [SessionDeviceTest.kt](./SessionDeviceTest.kt), [SignUpInvitesTest.kt](./SignUpInvitesTest.kt)
+- Does: linking the app session (once, quiet failure, again for every new session), signing phones out (linked, unlinked, half); sign-up invites (link, open ones only, tokens kept and dropped, 403/409).
 ### [SetupFlowsTest.kt](./SetupFlowsTest.kt)
 - Does: phone codes (end time, replaced, used, expired, failed), computer set-up (every step refused: nothing left; no connection: cleaned later), new code for an existing computer, against a small scripted hub.
 ### [CallEngineTest.kt](./CallEngineTest.kt)

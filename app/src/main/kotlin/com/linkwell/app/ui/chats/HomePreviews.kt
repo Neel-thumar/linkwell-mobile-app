@@ -37,7 +37,7 @@ private fun Home(state: HomeState = full, connection: ConnectionState = Connecti
 }
 
 @Composable private fun Sheet(other: Boolean) = Box(Modifier.background(LinkWellTheme.colors.raised)) {
-  SheetBody(if (other) "Connect something else" else "New chat") { NewChatRows(other, {}, NewChatActions({}, {}, {}, {}, {}), {}) }
+  SheetBody(if (other) "Connect something else" else "New chat") { NewChatRows(other, {}, NewChatActions({}, {}, {}, {}, {}, {}), {}) }
 }
 private val found = Hits("sta", listOf(
   HitLine("a", "2", "Priya Shah", AvatarKind.Person, "Priya: See you at the station", "13:40"),

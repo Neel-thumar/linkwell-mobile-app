@@ -100,10 +100,13 @@ internal fun readSignUpLink(text: String, defaultServer: String): SignUpLink? {
   return SIGN_UP_TOKEN.find(text)?.let { SignUpLink(defaultServer, it.value.trimEnd('.')) }
 }
 
+/** Exactly a sign-up link and nothing else, for what was scanned or opened; other sites may have a "/signup#" page too. */
+internal fun isSignUpLink(text: String): Boolean = SIGN_UP_URL.matchEntire(text.trim())?.groupValues?.get(2)?.startsWith("hubi_") == true
+
 internal fun signUpLinkProblem(text: String): String =
   if (text.isBlank()) "Paste your sign-up link here first."
   else if (QrLink.parse(text) != null) "This link is for a chat, not for a new account. Ask for a sign-up link."
-  else "This isn't a sign-up link. The person who runs LinkWell can send you one."
+  else "This isn't a sign-up link. Ask the person who invited you for one."
 
 /** What the hub accepts (hub: packages/application accounts.ts); it checks again, this only answers sooner. */
 private val USERNAME = Regex("^[a-z0-9][a-z0-9._-]{2,31}$")
@@ -150,6 +153,9 @@ internal class SignUpForm : WorkModel() {
 
   /** Named on the page when it is not the usual one: this is where the password goes. */
   val otherServer: String? get() = read?.server?.takeIf { it.trimEnd('/') != BuildConfig.DEFAULT_HUB_URL.trimEnd('/') }?.substringAfter("://")
+
+  /** A link that was opened or scanned: straight on to the name and password. */
+  fun open(v: String) { if (!busy) { typeLink(v); next() } }
 
   fun typeLink(v: String) { link = v; problems = SignUpProblems() }
   fun typeUsername(v: String) { username = v.lowercase().filterNot(Char::isWhitespace); problems = problems.copy(username = null, page = null) }

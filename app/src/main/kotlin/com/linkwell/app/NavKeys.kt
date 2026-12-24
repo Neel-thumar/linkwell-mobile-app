@@ -10,8 +10,8 @@ import java.util.concurrent.ConcurrentHashMap
 //
 // RULE: a key holds ids and choices only. Android may write the back stack to saved state, so a code, link, chat key,
 // password or message text never goes into a key:
-//  - code screens make their own code and keep it in memory (MyCodeKey, ChatCodeKey, PhoneCodeKey, ComputerSetupKey);
-//  - scanned links wait in AppContainer.pendingChatCode / pendingAgentLink (JoinChatKey, AgentJoinKey);
+//  - code screens make their own code and keep it in memory (MyCodeKey, ChatCodeKey, PhoneCodeKey, InviteKey, ComputerSetupKey);
+//  - scanned links wait in AppContainer.pendingChatCode / pendingAgentLink / pendingSignUp (JoinChatKey, AgentJoinKey, SignUpKey);
 //  - other content waits in [Handoff], the key has only its ticket (SendPreviewKey, ShareKey).
 // NavKeysTest checks this.
 
@@ -34,6 +34,8 @@ import java.util.concurrent.ConcurrentHashMap
 @Serializable data class ChatCodeKey(val chatId: String, val justMade: Boolean = false) : NavKey
 /** "Scan with your new phone", ten minutes. */
 @Serializable data object PhoneCodeKey : NavKey
+/** "Invite someone new": sign-up links for people without an account. The links stay in the screen's memory. */
+@Serializable data object InviteKey : NavKey
 /** Pick a chat for shared or forwarded text; the ticket leads to a [ShareContent]. Make it with [shareKey]. */
 @Serializable data class ShareKey(override val ticket: String) : NavKey, HasTicket
 

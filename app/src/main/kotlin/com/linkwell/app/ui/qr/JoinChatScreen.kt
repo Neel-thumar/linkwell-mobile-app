@@ -216,6 +216,6 @@ internal fun JoinContent(
   }
 }
 
-/** Their code is no way into LinkWell, and [name] cannot make the link that is: say who can, or they ask each other in circles. */
+/** Their code is no way into LinkWell. Whether [name] can make the link that is depends on their LinkWell: name both ways. */
 internal fun accountFirst(name: String?) =
-  "You need a LinkWell account first. New people need a sign-up link from the person who runs LinkWell. ${name ?: "Your friend"} can ask for one for you.\n\nWe keep this code for up to 7 days."
+  "You need a LinkWell account first. For that you need a sign-up link. ${name ?: "Your friend"} can send you one, or ask the person who runs LinkWell for it.\n\nWe keep this code for up to 7 days."

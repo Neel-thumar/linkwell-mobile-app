@@ -38,7 +38,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /** The ways to start something. Each one closes the sheet first. */
-class NewChatActions(val showCode: () -> Unit, val scan: () -> Unit, val group: () -> Unit, val aiAgent: () -> Unit, val computer: () -> Unit)
+/** [invite] null: this LinkWell does not let me invite people. */
+class NewChatActions(val showCode: () -> Unit, val scan: () -> Unit, val group: () -> Unit, val aiAgent: () -> Unit, val computer: () -> Unit, val invite: (() -> Unit)? = null)
 
 @Composable
 internal fun NewChatSheet(actions: NewChatActions, onDismiss: () -> Unit) {
@@ -54,6 +55,7 @@ internal fun ColumnScope.NewChatRows(other: Boolean, onOther: (Boolean) -> Unit,
     SheetRow("Show my code", LwIcons.QrCode, detail = "A friend scans it to chat with you", onClick = after(actions.showCode))
     SheetRow("Scan a code", LwIcons.Scan, detail = "A friend is showing you one", onClick = after(actions.scan))
     SheetRow("New group", LwIcons.GroupAdd, detail = "One code for everyone", onClick = after(actions.group))
+    actions.invite?.let { SheetRow("Invite someone new", LwIcons.PersonAdd, detail = "A friend who doesn't have LinkWell yet", onClick = after(it)) }
     HorizontalDivider(Modifier.padding(horizontal = Space.gutter, vertical = Space.s), color = LinkWellTheme.colors.line)
     SheetRow("Connect something else", LwIcons.Devices, detail = "AI agent or computer") { onOther(true) }
   } else {

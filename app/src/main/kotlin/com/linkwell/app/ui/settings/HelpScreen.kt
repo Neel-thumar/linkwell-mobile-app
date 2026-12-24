@@ -50,7 +50,7 @@ private fun help(topic: HelpTopic, alerts: Boolean): Pair<String, List<String>> 
   )
   HelpTopic.Codes -> "How do I start a chat?" to listOf(
     "Sit next to your friend. One of you taps “Show my code”, the other “Scan a code”. If you don't see these, tap “New chat” first.",
-    "Is your friend new? They need a sign-up link first. The person who runs LinkWell makes it. The code you scan is something else.",
+    "Is your friend new? They need a sign-up link first. Tap “New chat”, then “Invite someone new”. If you don't see that, ask the person who runs LinkWell for a link.",
     "There is no search for people: only someone who scans your code can chat with you.",
     "A code opens the chat, so don't send a picture of it to anyone. A code for one friend works once. A group's code works for everyone who scans it, until it runs out.",
   )

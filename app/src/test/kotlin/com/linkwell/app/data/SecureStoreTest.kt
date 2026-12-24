@@ -109,6 +109,20 @@ class SecureStoreTest {
     assertNull(IdentityRepository(SecureStore(MapPrefs(), masters)).load())
   }
 
+  @Test fun `whether the sign-in is linked is kept with it`() {
+    val id = com.linkwell.core.account.Identity("https://h", "d1", "Phone", "t", "priya", password = null, appToken = "x", linked = true)
+    IdentityRepository(store()).save(id); assertEquals(id, IdentityRepository(store()).load())
+    IdentityRepository(store()).save(id.copy(appToken = "y", linked = false)); assertEquals(false, IdentityRepository(store()).load()!!.linked)
+  }
+
+  @Test fun `sign-up links are stored encrypted and go one by one`() = kotlinx.coroutines.runBlocking {
+    val kept = SecureSignUpTokens(store())
+    kept.put("i1", "hubi_ONE"); kept.put("i2", "hubi_TWO")
+    assertTrue(prefs.map.values.none { "hubi_" in it.toString() })
+    assertEquals(setOf("i1", "i2"), SecureSignUpTokens(store()).ids()); assertEquals("hubi_ONE", SecureSignUpTokens(store()).get("i1"))
+    kept.put("i1", null); assertEquals(setOf("i2"), kept.ids()); assertNull(kept.get("i1"))
+  }
+
   @Test fun `what a hub can do is known at the next start`() {
     HubMemory(prefs).remember("https://h", CapabilitiesResponse(features = listOf("blobs", "changes")))
     val caps = HubMemory(prefs).capabilities("https://h")!!

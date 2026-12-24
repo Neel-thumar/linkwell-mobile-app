@@ -59,9 +59,11 @@ Files: `chats/*`, `qr/*`, `share/*`.
 **Home** `ChatListScreen(open, archived, back)`, top to bottom: `HomeTopBar("Chats")` with "You" and my photo → YouKey; `SearchField`; `ConnectionLine(connection.line, refreshNow)`; at most one `Notice` (update, "Open LinkWell to get messages" after the first chat, or "Your chats are only on this phone" from three chats); `FilterToggle`s Unread and Groups from 10 chats; row "AI chats · 1 active" only while one is active or unread; `ChatListRow`s; "Archived" after the last one; `FloatingAction("New chat")`, only its icon while scrolling down. Pull to refresh → `sync.refreshAndWait()`, then "Checked just now". Pictures: `HomePreviews.kt`.
 - Waiting row: title "New chat", `waiting = true`, tap → `ChatCodeKey(chatId)`. Draft shows even without messages.
 - Long-press: `LwSheet` titled with the name: pin, mark unread, rename for me, archive, chat info.
-- New chat sheet: three `SheetRow`s with details, hairline, "Connect something else" which swaps the sheet to "AI agent" (AgentRoomsKey) and "Computer" (ComputerSetupKey). My code and New group go through the account gate; scanning does so on Start chat.
+- New chat sheet: three `SheetRow`s with details, with `caps.userInvites` a fourth "Invite someone new" (InviteKey), hairline, "Connect something else" which swaps the sheet to "AI agent" (AgentRoomsKey) and "Computer" (ComputerSetupKey). My code and New group go through the account gate; scanning does so on Start chat.
 - Search results: `SectionTitle` "People and groups", then "Messages"; tap → `ChatKey(id, focus)`.
 - Archived: `LwTopBar("Archived")`, the same list, no floating button.
+
+**Invite someone new** `InviteScreen(back)` (hidden without `caps.userInvites`): what a link does, how many are left, "Not used yet" with Take back, Primary "Make an invite" → the code of the link with Primary "Send the link". Also reached by a link under my code and a group's code.
 
 **Join question** `JoinChatScreen(link, open, back, joined)`: `closes`; signed in: avatar, "Chat with Priya?" or "Join Goa trip?", Primary "Start chat" (through the account gate). Signed out: "Priya wants to chat with you" and `accountFirst` with the two ways in. Already a member: `joined` at once. Own code, used, approval needed, other server: `PageIntro` with the sentence and one button.
 

@@ -9,6 +9,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
 import com.google.mlkit.common.MlKitException
 import com.linkwell.app.app
+import com.linkwell.app.ui.auth.isSignUpLink
 import com.linkwell.app.ui.common.AppScope
 import com.linkwell.app.ui.common.friendlyError
 import com.linkwell.core.agent.AgentLink
@@ -26,6 +27,7 @@ import kotlinx.coroutines.launch
  *   sheet) with container.joinChat;
  * - an AI chat's phone link goes to container.pendingAgentLink (AgentJoinKey);
  * - a phone-adding code goes to [onPhone] (sign-in, unlock from my other phone), else a sentence says where to scan it;
+ * - a sign-up link goes to container.pendingSignUp: the sign-up page takes it, or navigation says that it is for somebody new;
  * - anything else: "This isn't a LinkWell code."
  * The scanned text holds secrets: it is never logged, shown or saved.
  */
@@ -54,6 +56,7 @@ fun rememberCodeScanner(snackbar: SnackbarHostState, onPhone: ((QrLink.Pair) -> 
                   if (waiting) scope.say(snackbar, "We kept this code. First, set up your account.")
                 },
                 agent = { c.pendingAgentLink.value = it },
+                signUp = { c.pendingSignUp.value = it },
                 say = { scope.say(snackbar, it) },
               )
             })
@@ -75,13 +78,14 @@ private class ScanCaller {
   var onChat: ((QrLink.Join) -> Unit)? = null
 }
 
-private class Routes(val chat: (QrLink.Join) -> Unit, val agent: (AgentLink) -> Unit, val say: (String) -> Unit)
+private class Routes(val chat: (QrLink.Join) -> Unit, val agent: (AgentLink) -> Unit, val signUp: (String) -> Unit, val say: (String) -> Unit)
 
 private fun handle(text: String, caller: ScanCaller, to: Routes) {
   when (val s = recognise(text)) {
     is Scanned.Chat -> caller.onChat?.takeIf { caller.alive }?.invoke(s.link) ?: to.chat(s.link)
     is Scanned.Phone -> caller.onPhone?.let { if (caller.alive) it(s.link) } ?: to.say("This code adds a new phone. Scan it on the new phone, under “I already use LinkWell”.")
     is Scanned.AiChat -> to.agent(s.link)
+    is Scanned.SignUp -> to.signUp(s.link)
     Scanned.ForAiAgent -> to.say("This link is for your AI agent. Paste it into your AI app.")
     Scanned.Unknown -> to.say(NOT_OURS)
   }
@@ -92,6 +96,8 @@ internal sealed interface Scanned {
   class Chat(val link: QrLink.Join) : Scanned
   class Phone(val link: QrLink.Pair) : Scanned
   class AiChat(val link: AgentLink) : Scanned
+  /** An invitation to make an account. */
+  class SignUp(val link: String) : Scanned
   /** The AI agent's own link: a phone must not use it up. */
   data object ForAiAgent : Scanned
   data object Unknown : Scanned
@@ -100,6 +106,7 @@ internal sealed interface Scanned {
 internal fun recognise(text: String): Scanned {
   AgentLinks.parse(text)?.let { return Scanned.AiChat(it) }
   if (AgentLinks.isAgentSeatLink(text)) return Scanned.ForAiAgent
+  if (isSignUpLink(text)) return Scanned.SignUp(text.trim())
   return when (val link = QrLink.parse(text)) {
     is QrLink.Join -> if (link.inviteToken.isBlank()) Scanned.Unknown else Scanned.Chat(link)
     is QrLink.Pair -> if (link.code.isBlank()) Scanned.Unknown else Scanned.Phone(link)

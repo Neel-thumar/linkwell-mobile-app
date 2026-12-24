@@ -83,6 +83,8 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" android:host="communication-hub.onrender.com" android:pathPrefix="/agent-connect/phone" />
+                <!-- Sign-up links ("Invite someone new"): the app's own sign-up page instead of the web page. -->
+                <data android:scheme="https" android:host="communication-hub.onrender.com" android:pathPrefix="/signup" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

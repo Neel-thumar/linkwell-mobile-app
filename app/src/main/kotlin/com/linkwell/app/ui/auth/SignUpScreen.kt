@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
@@ -17,6 +19,7 @@ import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.NavKey
 import com.linkwell.app.SignInKey
@@ -31,6 +34,7 @@ import com.linkwell.app.ui.components.Notice
 import com.linkwell.app.ui.components.NoticeKind
 import com.linkwell.app.ui.components.PageIntro
 import com.linkwell.app.ui.components.SlowNote
+import com.linkwell.app.ui.qr.rememberCodeScanner
 import com.linkwell.app.ui.theme.Space
 import kotlinx.coroutines.launch
 
@@ -42,22 +46,26 @@ fun SignUpScreen(open: (NavKey) -> Unit, back: () -> Unit) {
   val scope = rememberCoroutineScope()
   val form = viewModel { SignUpForm() }
   val paste = rememberPaste { if (it.isEmpty()) scope.launch { snackbar.showSnackbar("Nothing to paste. Copy the link first.") } else form.typeLink(it) }
+  // Opened or scanned, here or anywhere else: it waits in the container until this page takes it.
+  val opened by container.pendingSignUp.collectAsStateWithLifecycle()
+  LaunchedEffect(opened) { opened?.let { form.open(it); container.pendingSignUp.compareAndSet(it, null) } }
   BackHandler(form.step == 2) { form.backToLink() }
-  SignUpContent(form, snackbar, back = { if (form.step == 2) form.backToLink() else back() }, paste, haveAccount = { open(SignInKey) }) { form.submit(container) }
+  SignUpContent(form, snackbar, back = { if (form.step == 2) form.backToLink() else back() }, paste, rememberCodeScanner(snackbar), haveAccount = { open(SignInKey) }) { form.submit(container) }
 }
 
 @Composable
-internal fun SignUpContent(form: SignUpForm, snackbar: SnackbarHostState?, back: () -> Unit, paste: () -> Unit, haveAccount: () -> Unit, submit: () -> Unit) {
+internal fun SignUpContent(form: SignUpForm, snackbar: SnackbarHostState?, back: () -> Unit, paste: () -> Unit, scan: () -> Unit, haveAccount: () -> Unit, submit: () -> Unit) {
   val fields = Modifier.padding(horizontal = Space.gutter).padding(top = Space.m)
   if (form.step == 1) LwScreen(title = "Step 1 of 2", back = back, snackbar = snackbar, bottom = {
     LwButton("Next", form::next, Modifier.fillMaxWidth())
     LwButton("I already have an account", haveAccount, Modifier.fillMaxWidth(), ButtonKind.Text)
   }) {
-    PageIntro("Your sign-up link", "LinkWell is by invitation. The person who runs it makes the links. Your friend can ask them for one. This is not the code you scan.")
+    PageIntro("Your sign-up link", "LinkWell is by invitation. Ask a friend who uses LinkWell. They can send you a link, or ask the person who runs LinkWell for one.")
     LwField(
       form.link, form::typeLink, "Sign-up link", fields, error = form.problems.link, keyboardType = KeyboardType.Uri,
       onDone = form::next, trailing = { LwButton("Paste", paste, kind = ButtonKind.Text, icon = LwIcons.Paste) },
     )
+    LwButton("Scan it from their phone", scan, Modifier.padding(horizontal = Space.m, vertical = Space.xs), ButtonKind.Text, LwIcons.Scan)
   } else LwScreen(title = "Step 2 of 2", back = back, snackbar = snackbar, bottom = {
     SlowNote(form.busy)
     LwButton("Create account", submit, Modifier.fillMaxWidth().testTag("signIn"), busy = form.busy)
