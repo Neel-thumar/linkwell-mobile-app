@@ -160,6 +160,33 @@ class LiveHubTest {
     }
   }
 
+  /** Feature `session-device`: a linked sign-in ends with its device, one that was never linked does not. */
+  @Test fun `switching off a linked phone ends its sign-in too`() = runBlocking {
+    assumeTrue(System.getenv("LINKWELL_LIVE_HUB") == "1")
+    val mine = Phone(FakeKeys(), "b1", "TEST_USER_B"); val lost = Phone(FakeKeys(), "b2", "TEST_USER_B")
+    mine.signIn("LinkWell live check 7")
+    try {
+      assumeTrue("hub without session-device", mine.caps.sessionDevice)
+      lost.signIn("LinkWell live check 8")
+      try {
+        suspend fun linkedTo(p: Phone) = p.flows.appSessions().single { it.current }.deviceId
+        assertNull(linkedTo(lost))
+        lost.id = lost.flows.linkDevice()!!
+        assertTrue(lost.id.linked); assertEquals(lost.id.deviceId, linkedTo(lost)); assertNull(linkedTo(mine))
+        mine.flows.signOutPhone(lost.id.deviceId, emptyList())
+        try { lost.hub.enableDevice(lost.id.deviceId); fail("the sign-in still works") } catch (e: HubException.Unauthorized) { }
+        assertTrue(mine.flows.appSessions().none { it.deviceId == lost.id.deviceId })
+      } finally {
+        lost.flows.signOut()
+      }
+      // My own sign-out after linking: the logout answers 401, which nobody hears about.
+      mine.id = mine.flows.linkDevice()!!
+    } finally {
+      mine.flows.signOut()
+    }
+    assertTrue(!mine.signedOut)
+  }
+
   /** The live connection against the real hub: B listens over the socket, A acts over REST. Two people, for the call. */
   @Test fun `live connection brings messages, ticks, typing and calls, and says goodbye`() = runBlocking {
     assumeTrue(System.getenv("LINKWELL_LIVE_HUB") == "1")

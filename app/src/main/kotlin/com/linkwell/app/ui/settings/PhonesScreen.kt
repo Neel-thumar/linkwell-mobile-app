@@ -30,7 +30,7 @@ import com.linkwell.app.ui.components.ConfirmButtons
 import com.linkwell.app.ui.components.DialogText
 import com.linkwell.app.ui.components.LwDialog
 import com.linkwell.app.ui.theme.*
-import com.linkwell.core.hub.HubException
+import com.linkwell.core.account.HalfSignedOut
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -73,7 +73,7 @@ fun PhonesScreen(open: (NavKey) -> Unit, back: () -> Unit) {
     val known = (state as? PhonesState.Ready)?.signInsKnown == true
     LwDialog("Sign out ${phone.name}?", { asking = null }, buttons = { ConfirmButtons("Sign out", true, null, {}, { asking = null }, onConfirm = {
       runner.run(
-        onDone = { reload++; scope.launch { snackbar.showSnackbar("${phone.name} is signed out") } }, tag = phone,
+        onDone = { reload++; scope.launch { snackbar.showSnackbar(signedOutLine(phone, known)) } }, tag = phone,
         onError = { e ->
           if (e is HalfSignedOut) {
             reload++
@@ -81,7 +81,7 @@ fun PhonesScreen(open: (NavKey) -> Unit, back: () -> Unit) {
           }
           e is HalfSignedOut
         },
-      ) { signOutPhone(session, phone) }
+      ) { session.flows.signOutPhone(phone.deviceId, phone.sessionIds) }
     }) }) { SignOutBody(signOutWords(phone, known)) }
   }
 }
@@ -100,20 +100,6 @@ private suspend fun loadPhones(session: Session): PhonesState.Ready {
   val known = session.caps.appSessions
   val sessions = if (known) session.flows.appSessions() else emptyList()
   return PhonesState.Ready(myPhones(devices, sessions, session.identity.deviceId), known)
-}
-
-/** First the messages, because that is what matters on a lost phone; then its access to the account. */
-private suspend fun signOutPhone(session: Session, phone: MyPhone) {
-  phone.deviceId?.let { session.flows.disableDevice(it) }
-  for (id in phone.sessionIds) {
-    try {
-      session.flows.revokeAppSession(id)
-    } catch (e: HubException.NotFound) {
-      // Already ended.
-    } catch (e: Exception) {
-      throw if (phone.deviceId != null) HalfSignedOut(e) else e
-    }
-  }
 }
 
 @Composable

@@ -32,6 +32,13 @@ class AuthFormsTest {
     assertTrue(signUpLinkProblem(" ").startsWith("Paste"))
   }
 
+  @Test fun anOpenedLinkGoesStraightToNameAndPassword() {
+    val form = SignUpForm()
+    form.typeLink("hello"); form.next(); assertEquals(1, form.step)
+    form.open("https://hub.example/signup#$token")
+    assertEquals(2, form.step); assertEquals("hub.example", form.otherServer); assertNull(form.problems.link)
+  }
+
   @Test fun checksNameAndPasswordFirst() {
     assertEquals(SignUpProblems(), checkSignUp("priya.s", "a long sentence"))
     assertNotNull(checkSignUp("pr", "a long sentence").username)

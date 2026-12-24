@@ -51,8 +51,10 @@ import com.linkwell.app.ui.chat.WallpaperScreen
 import com.linkwell.app.ui.chats.ChatListScreen
 import com.linkwell.app.ui.chats.NewGroupScreen
 import com.linkwell.app.ui.qr.ChatCodeScreen
+import com.linkwell.app.ui.qr.InviteScreen
 import com.linkwell.app.ui.qr.JoinChatScreen
 import com.linkwell.app.ui.qr.MyCodeScreen
+import com.linkwell.app.ui.qr.NotForYouDialog
 import com.linkwell.app.ui.qr.PhoneCodeScreen
 import com.linkwell.app.ui.settings.AddPhoneScreen
 import com.linkwell.app.ui.settings.AdvancedScreen
@@ -76,6 +78,8 @@ import kotlinx.coroutines.withContext
 private class Navigator(private val stack: NavBackStack<NavKey>) {
   /** Opens a screen; a double tap does not open it twice. */
   fun open(key: NavKey) { if (!same(stack.lastOrNull(), key)) stack.add(key) }
+  /** Back to [key] when it is open already, else opens it. */
+  fun bringUp(key: NavKey) { if (key in stack) while (stack.last() != key) stack.removeAt(stack.lastIndex) else open(key) }
   private fun same(a: NavKey?, b: NavKey) = a == b || (a is ChatKey && b is ChatKey && a.copy(visit = 0) == b.copy(visit = 0))
   /** Android's own back. Never empties the stack: the root's own back leaves the app. */
   fun back() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
@@ -151,6 +155,10 @@ private fun FromOutside(stack: NavBackStack<NavKey>, go: Navigator, signedIn: Bo
   // The link stays in the container (memory) until its question is answered; a held chat code survives signing in.
   LaunchedEffect(agentLink) { if (agentLink != null && AgentJoinKey !in stack) go.open(AgentJoinKey) }
   LaunchedEffect(chatCode) { if (chatCode != null && JoinChatKey !in stack) go.open(JoinChatKey) }
+  // Taken by the sign-up page, or by the sentence below when there is an account already.
+  val signUp by container.pendingSignUp.collectAsStateWithLifecycle()
+  LaunchedEffect(signUp) { if (signUp != null && !signedIn) go.bringUp(SignUpKey) }
+  if (signUp != null && signedIn) NotForYouDialog { container.pendingSignUp.value = null }
   if (!signedIn) return
   // One after the other, and what waits is taken away only once it is done: clearing it first would lose it when this is cut off (the lock).
   LaunchedEffect(Unit) {
@@ -198,8 +206,9 @@ private fun EntryProviderScope<NavKey>.homeEntries(go: Navigator) {
   entry<ChatsKey> { ChatListScreen(open = go::open) }
   entry<ArchivedKey> { k -> ChatListScreen(open = go::open, archived = true, back = go.leave(k)) }
   entry<NewGroupKey> { k -> NewGroupScreen(back = go.leave(k), created = { chatId -> go.replace(k, ChatCodeKey(chatId, justMade = true)) }) }
-  entry<MyCodeKey> { k -> MyCodeScreen(back = go.leave(k), joined = go::chat) }
-  entry<ChatCodeKey> { k -> ChatCodeScreen(k.chatId, back = { if (k.justMade) go.chat(k.chatId) else go.leave(k)() }, openChat = { go.chat(k.chatId) }) }
+  entry<MyCodeKey> { k -> MyCodeScreen(back = go.leave(k), invite = { go.open(InviteKey) }, joined = go::chat) }
+  entry<InviteKey> { k -> InviteScreen(back = go.leave(k)) }
+  entry<ChatCodeKey> { k -> ChatCodeScreen(k.chatId, back = { if (k.justMade) go.chat(k.chatId) else go.leave(k)() }, invite = { go.open(InviteKey) }, openChat = { go.chat(k.chatId) }) }
   entry<PhoneCodeKey> { k -> PhoneCodeScreen(back = go.leave(k)) }
   entry<ShareKey> { k ->
     val content = remember(k) { Handoff.get(k.ticket) as? ShareContent }

@@ -54,6 +54,7 @@ import com.linkwell.app.ui.components.ButtonKind
 import com.linkwell.app.ui.components.CodeFrame
 import com.linkwell.app.ui.components.LwButton
 import com.linkwell.app.ui.components.LwIcons
+import com.linkwell.app.ui.components.LwLink
 import com.linkwell.app.ui.components.LwScreen
 import com.linkwell.app.ui.components.PageIntro
 import com.linkwell.app.ui.components.SlowNote
@@ -72,6 +73,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 // A code's text holds secrets: it lives in a ViewModel's memory only, is drawn, and is never saved, logged, copied or shared.
+// (InviteScreen.kt is the exception: a sign-up link is made to be sent.)
 
 /** What the frame shows. */
 internal sealed interface Frame {
@@ -116,7 +118,7 @@ internal class CodeModel<T : Any>(private val qr: (T) -> String, private val mak
 
 /** "Let your friend scan this": reuses or makes the one waiting chat and opens it when the friend joins. Spec 4.2. */
 @Composable
-fun MyCodeScreen(back: () -> Unit, joined: (chatId: String) -> Unit) {
+fun MyCodeScreen(back: () -> Unit, invite: () -> Unit, joined: (chatId: String) -> Unit) {
   val container = LocalContext.current.app.container
   val snackbar = remember { SnackbarHostState() }
   val withAccount = rememberAccountGate(snackbar)
@@ -129,7 +131,7 @@ fun MyCodeScreen(back: () -> Unit, joined: (chatId: String) -> Unit) {
   }
   LaunchedEffect(model.made) { model.made?.let { chatId = it.chatId } }
   val friend = rememberFriend(chatId, joined)
-  PersonCode(model.frame, model.made?.expiresAt, friend, snackbar, back) { withAccount { model.load() } }
+  PersonCode(model.frame, model.made?.expiresAt, friend, snackbar, back, invite.takeIf { rememberCanInvite() }) { withAccount { model.load() } }
 }
 
 /** The code of [chatId] when it is still there; joining is noticed by watching it. */
@@ -147,15 +149,16 @@ private class ChatCodeInfo(val code: ChatCode, val title: String, val kind: Kind
 
 /** The code of a chat or group, with "3 people joined" while it is open; **Done** calls [openChat]. Spec 4.4. */
 @Composable
-fun ChatCodeScreen(chatId: String, back: () -> Unit, openChat: () -> Unit) {
+fun ChatCodeScreen(chatId: String, back: () -> Unit, invite: () -> Unit, openChat: () -> Unit) {
   val container = LocalContext.current.app.container
   val snackbar = remember { SnackbarHostState() }
   val withAccount = rememberAccountGate(snackbar)
   val model = viewModel(key = "chat-code-$chatId") { CodeModel({ c: ChatCodeInfo -> c.code.qr }) { container.chatCodeInfo(chatId) } }
   val retry = { withAccount { model.load() } }
   val made = model.made
+  val inviteNew = invite.takeIf { rememberCanInvite() }
   when (made?.kind) {
-    ChatCodeInfo.Kind.WAITING -> PersonCode(model.frame, made.code.expiresAt, rememberFriend(chatId) { openChat() }, snackbar, back, retry)
+    ChatCodeInfo.Kind.WAITING -> PersonCode(model.frame, made.code.expiresAt, rememberFriend(chatId) { openChat() }, snackbar, back, inviteNew, retry)
     ChatCodeInfo.Kind.PAIR -> PairCode(made.title, model.frame, made.code.expiresAt, snackbar, back, openChat, retry)
     ChatCodeInfo.Kind.GROUP -> {
       var people by remember { mutableStateOf<List<String>?>(null) }
@@ -166,7 +169,7 @@ fun ChatCodeScreen(chatId: String, back: () -> Unit, openChat: () -> Unit) {
         people?.let { old -> now.lastOrNull { it !in old } }?.let { newest = it; haptics.performHapticFeedback(HapticFeedbackType.Confirm) }
         people = now
       }
-      GroupCode(made.title, model.frame, made.code.expiresAt, people?.size, newest, snackbar, back, openChat, retry)
+      GroupCode(made.title, model.frame, made.code.expiresAt, people?.size, newest, snackbar, back, openChat, inviteNew, retry)
     }
     null -> CodePage("Show this code", null, model.frame, retry, snackbar, back)
   }
@@ -258,16 +261,17 @@ private fun whereToScan(who: String) = "$who LinkWell and ${if (who.endsWith("op
 
 /** For the most common dead end: the friend has no account, and this code cannot give one. */
 @Composable
-private fun NewHere(text: String) = Text(
-  text, style = MaterialTheme.typography.bodyMedium, color = LinkWellTheme.colors.inkSoft, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = Space.xl),
-)
+private fun NewHere(who: String, invite: (() -> Unit)?) = Column(Modifier.fillMaxWidth().padding(horizontal = Space.xl), horizontalAlignment = Alignment.CenterHorizontally) {
+  Text("Is $who new? They need a sign-up link first.", style = MaterialTheme.typography.bodyMedium, color = LinkWellTheme.colors.inkSoft, textAlign = TextAlign.Center)
+  invite?.let { LwLink("Invite someone new", it) }
+}
 
 @Composable
-internal fun PersonCode(frame: Frame, expiresAt: Long?, friend: String?, snackbar: SnackbarHostState?, back: () -> Unit, retry: () -> Unit) =
+internal fun PersonCode(frame: Frame, expiresAt: Long?, friend: String?, snackbar: SnackbarHostState?, back: () -> Unit, invite: (() -> Unit)?, retry: () -> Unit) =
   CodePage("Let your friend scan this", "Works for one person, ${rememberLasting(expiresAt)}.", frame, retry, snackbar, back) {
     Tell(whereToScan("Your friend opens"))
     if (frame is Frame.Ready) LiveLine(if (friend != null) "$friend joined" else "Waiting for your friend…", done = friend != null)
-    NewHere("Is your friend new? They need a sign-up link first.")
+    NewHere("your friend", invite)
   }
 
 @Composable
@@ -278,13 +282,13 @@ internal fun PairCode(name: String, frame: Frame, expiresAt: Long?, snackbar: Sn
 
 @Composable
 internal fun GroupCode(
-  name: String, frame: Frame, expiresAt: Long?, count: Int?, newest: String?, snackbar: SnackbarHostState?, back: () -> Unit, done: () -> Unit, retry: () -> Unit,
+  name: String, frame: Frame, expiresAt: Long?, count: Int?, newest: String?, snackbar: SnackbarHostState?, back: () -> Unit, done: () -> Unit, invite: (() -> Unit)?, retry: () -> Unit,
 ) = CodePage(
   "Scan to join $name", "Anyone who scans this can join, ${rememberLasting(expiresAt)}. Show it only to people you trust.", frame, retry, snackbar, back, done,
 ) {
   if (frame is Frame.Ready && count != null) LiveLine(joinedLine(count, newest), done = count > 0)
   Tell(whereToScan("Your friends open"))
-  NewHere("Is someone new? They need a sign-up link first.")
+  NewHere("someone", invite)
 }
 
 @Composable
@@ -295,16 +299,21 @@ internal fun PhoneCodeContent(frame: Frame, leftOut: Int, snackbar: SnackbarHost
     if (leftOut > 0) Tell("You have many chats, so the newest ones open right away. ${if (leftOut == 1) "One older chat stays" else "$leftOut older chats stay"} locked until you scan that chat's code.")
   }
 
-/** Every code page: what it is, the code, what to say to the other person, [done] at the bottom. */
+/** Every code page: what it is, the code, what to say to the other person, [done] at the bottom. [send]: only for a code that may be sent. */
 @Composable
-private fun CodePage(
+internal fun CodePage(
   title: String, body: String?, frame: Frame, retry: () -> Unit, snackbar: SnackbarHostState?, back: () -> Unit, done: (() -> Unit)? = null,
-  under: @Composable ColumnScope.() -> Unit = {},
+  send: (() -> Unit)? = null, under: @Composable ColumnScope.() -> Unit = {},
 ) {
   if (frame is Frame.Ready) BrightScreen()
   LwScreen(
     title = "", back = back, closes = true, snackbar = snackbar,
-    bottom = done?.let { d -> { LwButton("Done", d, Modifier.fillMaxWidth(), if (frame is Frame.Problem) ButtonKind.Secondary else ButtonKind.Primary) } },
+    bottom = done?.let { d ->
+      {
+        send?.let { LwButton("Send the link", it, Modifier.fillMaxWidth(), icon = LwIcons.Share) }
+        LwButton("Done", d, Modifier.fillMaxWidth(), if (send != null || frame is Frame.Problem) ButtonKind.Secondary else ButtonKind.Primary)
+      }
+    },
   ) {
     PageIntro(title, body)
     Box(Modifier.fillMaxWidth().padding(horizontal = Space.gutter, vertical = Space.s), contentAlignment = Alignment.Center) {
@@ -336,7 +345,7 @@ private fun ProblemFrame(p: Frame.Problem, retry: () -> Unit) {
 }
 
 @Composable
-private fun Tell(text: String) = Text(
+internal fun Tell(text: String) = Text(
   text, style = MaterialTheme.typography.bodyLarge, color = LinkWellTheme.colors.ink, textAlign = TextAlign.Center,
   modifier = Modifier.fillMaxWidth().padding(horizontal = Space.xl),
 )

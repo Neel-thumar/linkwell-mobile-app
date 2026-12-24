@@ -30,6 +30,13 @@ interface AccountApi {
   suspend fun logout()
   suspend fun appSessions(): List<AppSessionDto>
   suspend fun revokeAppSession(sessionId: String)
+  /** Says which device this app session runs as (feature `session-device`). 404: not an active device of this account. */
+  suspend fun linkSessionDevice(deviceId: String)
+  /** This account's sign-up invites for new people (feature `user-invites`). */
+  suspend fun signUpInvites(): SignUpInviteListResponse
+  /** One use, 7 days. 403: inviting is off or paused, 409: none left. */
+  suspend fun createSignUpInvite(): CreateSignUpInviteResponse
+  suspend fun revokeSignUpInvite(inviteId: String)
   suspend fun createDevice(name: String): DeviceDto
   /** Every device of the account: phones and computers, switched-off ones included. */
   suspend fun devices(): List<DeviceDto>

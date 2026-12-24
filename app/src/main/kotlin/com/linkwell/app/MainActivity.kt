@@ -18,6 +18,7 @@ import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.linkwell.app.data.ThemeMode
+import com.linkwell.app.ui.auth.isSignUpLink
 import com.linkwell.app.ui.intro.IntroGate
 import com.linkwell.app.ui.share.ChatShortcuts
 import com.linkwell.app.ui.theme.LinkWellTheme
@@ -63,6 +64,8 @@ class MainActivity : ComponentActivity() {
     if (chatId != null) c.pendingOpenChat.value = chatId
     // Agent room phone link (App Link https://<hub>/agent-connect/phone#lwl_..., or linkwell://agent-connect?...).
     intent.dataString?.let(AgentLinks::parse)?.let { c.pendingAgentLink.value = it }
+    // Sign-up link (App Link https://<hub>/signup#hubi_...): somebody was invited.
+    intent.dataString?.takeIf(::isSignUpLink)?.let { c.pendingSignUp.value = it }
     // The link is a one-time secret: don't keep it in the intent (it would come back on recreation).
     intent.data = null
   }

@@ -21,6 +21,7 @@ import com.linkwell.core.account.Identity
 import com.linkwell.core.account.InviteStore
 import com.linkwell.core.account.DifferentAccountException
 import com.linkwell.core.account.LeftoverStore
+import com.linkwell.core.account.SignUpTokens
 import com.linkwell.core.chat.Chat
 import com.linkwell.core.chat.ChatEngine
 import com.linkwell.core.chat.ChatKeys
@@ -59,7 +60,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * Everything that exists while signed in, built for one server and identity.
- * [identity] changes only when an old password identity is upgraded to an app token;
+ * [identity] changes when an old password identity is upgraded to an app token, linked to its device, or signed in again;
  * [caps] when the hub's `/capabilities` is read. Hub, engine and flows read both live.
  */
 class Session(
@@ -73,6 +74,7 @@ class Session(
   peerLinks: com.linkwell.core.calls.PeerLinkFactory,
   invites: InviteStore,
   leftovers: LeftoverStore,
+  signUpTokens: SignUpTokens,
   onNewChat: (String) -> Unit,
   online: () -> Boolean,
 ) {
@@ -82,7 +84,7 @@ class Session(
     internal set
   val hub = OkHttpHub(identity.server, deviceToken = { this.identity.token }, appToken = { this.identity.appToken })
   val engine = ChatEngine(hub, store, keys, { Me(this.identity.deviceId, this.identity.username) }, { this.caps }, media, hub, autoFetch, online = online)
-  val flows = AccountFlows(hub, { this.identity }, keys, { this.caps }, onAccountSignedOut, invites, leftovers = leftovers, onNewChat = onNewChat)
+  val flows = AccountFlows(hub, { this.identity }, keys, { this.caps }, onAccountSignedOut, invites, leftovers = leftovers, onNewChat = onNewChat, signUpTokens = signUpTokens)
   /** Voice calls (hub feature `calls`); idle unless the user calls or a call rings. */
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
   val calls = com.linkwell.core.calls.CallEngine(
@@ -121,6 +123,7 @@ class AppContainer(context: Context) {
   /** Does the phone have a network? Runs with ForegroundSync. */
   val network = com.linkwell.app.data.NetworkMonitor(context)
   private val invites = com.linkwell.app.data.SecureInvites(secure)
+  private val signUpTokens = com.linkwell.app.data.SecureSignUpTokens(secure)
   /** Whose data is on this phone, readable without the key store. */
   private val owner = com.linkwell.app.data.PhoneOwner(context.getSharedPreferences("owner", Context.MODE_PRIVATE))
   private val leftovers = com.linkwell.app.data.SavedLeftovers(context.getSharedPreferences("leftovers", Context.MODE_PRIVATE))
@@ -160,6 +163,12 @@ class AppContainer(context: Context) {
    * until then [heldCode] keeps it, encrypted, over the end of the app. Holds secrets: never in saved state or a log.
    */
   val pendingChatCode = MutableStateFlow<QrLink.Join?>(null)
+
+  /**
+   * A sign-up link that was opened or scanned. Signed out, the sign-up page takes it; signed in, navigation says that it is for
+   * somebody else. Holds a secret: memory only.
+   */
+  val pendingSignUp = MutableStateFlow<String?>(null)
   private val heldCode = com.linkwell.app.data.HeldChatCode(secure)
 
   // Reading the identity (Keystore) and building the HTTP client (TLS) take tens of milliseconds: started
@@ -208,7 +217,7 @@ class AppContainer(context: Context) {
 
   private fun buildSession(id: Identity, caps: HubCapabilities) =
     Session(id, caps, store, keys, media, ::autoFetch, onAccountSignedOut = { signedOutByHub.value = true }, peerLinks = peerLinks,
-      invites = invites, leftovers = leftovers, onNewChat = newChats::add, online = { network.online.value })
+      invites = invites, leftovers = leftovers, signUpTokens = signUpTokens, onNewChat = newChats::add, online = { network.online.value })
 
   /** Received photos and voice notes download at once (when allowed); other files wait for a tap. */
   private fun autoFetch(a: com.linkwell.core.chat.Attachment): Boolean =
@@ -255,8 +264,10 @@ class AppContainer(context: Context) {
     identities.save(id)
     owner.note(id)
     signedOutByHub.value = false
-    _session.value = buildSession(id, caps)
+    val s = buildSession(id, caps)
+    _session.value = s
     unread.value = null
+    linkSoon(s)
   }
 
   /**
@@ -289,6 +300,28 @@ class AppContainer(context: Context) {
       if (s.identity == before) signedOutByHub.value = true
     } catch (e: HubException) {
       // Try again on the next start.
+    }
+    linkSoon(s)
+  }
+
+  private val linking = Mutex()
+
+  /**
+   * Links the app session to this phone's device (feature `session-device`), in the background: it never holds up signing in.
+   * Called after every new app session and, for a link that failed or an app from before it, at every start.
+   */
+  private fun linkSoon(s: Session) {
+    scope.launch {
+      runCatching {
+        linking.withLock {
+          val before = s.identity
+          val linked = s.flows.linkDevice() ?: return@withLock
+          renewing.withLock {
+            // Signed in again or out meanwhile: this was about the old session.
+            if (s.identity == before && _session.value === s) { identities.save(linked); s.identity = linked }
+          }
+        }
+      }
     }
   }
 
@@ -369,6 +402,7 @@ class AppContainer(context: Context) {
         s.identity = fresh
         if (newToken) signedOutByHub.value = false
         _signIns.update { it + 1 }
+        linkSoon(s)
         // The old account session, if it still lives, has no owner any more.
         before.appToken?.takeIf { it != fresh.appToken }?.let { old -> scope.launch { runCatching { OkHttpHub(before.server, { null }, { old }).logout() } } }
       }
@@ -546,6 +580,7 @@ class AppContainer(context: Context) {
     _session.value = null
     signedOutByHub.value = false
     pendingChatCode.value = null
+    pendingSignUp.value = null
     roles.clear()
     images.clear()
     openChatId.value = null

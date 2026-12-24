@@ -3,6 +3,7 @@ package com.linkwell.app.data
 import com.linkwell.core.account.Identity
 import com.linkwell.core.account.InviteStore
 import com.linkwell.core.account.SavedInvite
+import com.linkwell.core.account.SignUpTokens
 import com.linkwell.core.chat.ChatKeys
 import com.linkwell.core.crypto.Enc1Key
 import java.util.concurrent.ConcurrentHashMap
@@ -42,6 +43,7 @@ class IdentityRepository(private val secure: SecureStore) {
       username = secure.get("username").orEmpty(),
       password = secure.get("password"),
       appToken = secure.get("appToken"),
+      linked = secure.get("linked") != null,
     )
   }
 
@@ -55,6 +57,7 @@ class IdentityRepository(private val secure: SecureStore) {
     // With an app token the password is never kept (null removes an old one).
     "password" to id.password,
     "appToken" to id.appToken,
+    "linked" to if (id.linked) "1" else null,
   ))
 
   private companion object { val NAMES = listOf("server", "deviceId", "deviceName", "token", "username", "password", "appToken") }
@@ -156,6 +159,15 @@ class SecureInvites(private val secure: SecureStore) : InviteStore {
   }
 
   private companion object { const val PREFIX = "invite:" }
+}
+
+/** Tokens of open sign-up invites, one secure entry per invite: each lets one new person in. */
+class SecureSignUpTokens(private val secure: SecureStore) : SignUpTokens {
+  override suspend fun ids(): Set<String> = secure.keys(PREFIX).mapTo(HashSet()) { it.removePrefix(PREFIX) }
+  override suspend fun get(inviteId: String): String? = withContext(Dispatchers.IO) { secure.get(PREFIX + inviteId) }
+  override suspend fun put(inviteId: String, token: String?) = withContext(Dispatchers.IO) { secure.put(PREFIX + inviteId, token) }
+
+  private companion object { const val PREFIX = "signup:" }
 }
 
 /** Agent room tokens (`lwa_`), one secure entry per room. */

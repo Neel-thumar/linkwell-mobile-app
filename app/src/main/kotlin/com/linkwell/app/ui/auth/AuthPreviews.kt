@@ -34,7 +34,7 @@ private fun signUp(fill: SignUpForm.() -> Unit) = SignUpForm().apply(fill)
 @Preview(widthDp = 360, heightDp = 860) @Composable fun SignInDark() = LinkWellTheme(true, true) { SignIn { typeUsername("priya"); typePassword("secret"); advanced = true } }
 @Preview(widthDp = 360, heightDp = 1700, fontScale = 2f) @Composable fun SignInBig() = LinkWellTheme(false, true) { SignIn { complete() } }
 
-@Composable private fun SignUp(fill: SignUpForm.() -> Unit = {}) = SignUpContent(remember { signUp(fill) }, null, {}, {}, {}, {})
+@Composable private fun SignUp(fill: SignUpForm.() -> Unit = {}) = SignUpContent(remember { signUp(fill) }, null, {}, {}, {}, {}, {})
 private fun SignUpForm.second() { typeLink("https://example.org/signup#hubi_x"); next() }
 @Preview(widthDp = 360, heightDp = 700) @Composable fun SignUpLinkLight() = LinkWellTheme(false, true) { SignUp() }
 @Preview(widthDp = 360, heightDp = 700) @Composable fun SignUpLinkWrong() = LinkWellTheme(true, true) { SignUp { typeLink("hello there"); next() } }

@@ -10,7 +10,8 @@ import org.junit.Test
 
 class PhoneListTest {
   private fun said(p: MyPhone, known: Boolean) = signOutWords(p, known).let { it.short + " " + it.more }
-  private fun session(id: String, label: String?, current: Boolean = false, seen: String = "2026-12-20T10:00:00Z") = AppSessionDto(id, label, lastSeenAt = seen, current = current)
+  private fun session(id: String, label: String?, current: Boolean = false, seen: String = "2026-12-20T10:00:00Z", device: String? = null) =
+    AppSessionDto(id, label, lastSeenAt = seen, current = current, deviceId = device)
 
   @Test fun `this phone first, switched off ones hidden, computers known`() {
     val list = myPhones(
@@ -46,6 +47,38 @@ class PhoneListTest {
   @Test fun `long names match their shortened sign-in`() {
     val long = "LinkWell · " + "x".repeat(70)
     assertEquals(listOf("s"), myPhones(listOf(DeviceDto("a", long)), listOf(session("s", long.take(60))), "me").single().sessionIds)
+  }
+
+  @Test fun `a linked sign-in belongs to its device, whatever it is called`() {
+    val list = myPhones(
+      listOf(DeviceDto("me", "LinkWell · X"), DeviceDto("a", "LinkWell · X"), DeviceDto("b", "LinkWell · X")),
+      listOf(session("mine", "LinkWell · X", current = true, device = "me"), session("s1", "Renamed", device = "a", seen = "2026-12-21T10:00:00Z"), session("s2", "LinkWell · X")), "me",
+    )
+    assertEquals(listOf("me", "a", "b"), list.map { it.deviceId })
+    val (_, a, b) = list
+    // Nothing to end by name: switching the device off is enough, and the other phone's sign-in is left alone.
+    assertTrue(a.linked); assertEquals(emptyList<String>(), a.sessionIds); assertFalse(a.sameName); assertEquals("2026-12-21T10:00:00Z", a.lastUsed)
+    assertTrue("also can't start chats" in said(a, true)); assertEquals("X is signed out", signedOutLine(a, true))
+    // The only one left with that name, so it is not in doubt anymore.
+    assertFalse(b.linked); assertEquals(listOf("s2"), b.sessionIds); assertFalse(b.sameName)
+  }
+
+  @Test fun `an old sign-in with a linked phone's name is not hidden`() {
+    val list = myPhones(
+      listOf(DeviceDto("me", "LinkWell · X"), DeviceDto("a", "LinkWell · Y")),
+      listOf(session("s1", "LinkWell · Y", device = "a"), session("old", "LinkWell · Y"), session("before", "LinkWell · X", device = "me")), "me",
+    )
+    assertEquals(listOf(listOf("old"), listOf("before")), list.filter { it.deviceId == null }.map { it.sessionIds })
+  }
+
+  @Test fun `signed out is said only when nothing is known to be left`() {
+    val phones = myPhones(listOf(DeviceDto("me", "LinkWell · X"), DeviceDto("a", "LinkWell · Y")), listOf(session("s", "Something else")), "me")
+    val y = phones.single { it.deviceId == "a" }
+    assertTrue(y.unsure); assertEquals("Y gets no more messages", signedOutLine(y, true)); assertTrue("may still be able to start chats" in said(y, true))
+    assertEquals("Something else can't start chats anymore", signedOutLine(phones.last(), true))
+    val alone = myPhones(listOf(DeviceDto("a", "LinkWell · Y")), emptyList(), "me").single()
+    assertFalse(alone.unsure); assertEquals("Y is signed out", signedOutLine(alone, true))
+    assertEquals("an old server lists no sign-ins", "Y gets no more messages", signedOutLine(alone, false))
   }
 
   @Test fun `the text claims account access only when a sign-in is ended`() {

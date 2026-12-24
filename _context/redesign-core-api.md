@@ -168,8 +168,7 @@ After sign-in, if the flow holds a link, ask and call `joinChat`, then set it to
 ## Lost phone
 The hub already has what is needed, for the account session: `GET /api/v1/devices` and `POST /api/v1/devices/:id/disable` (tried against the local hub 2026-12-23 with throwaway devices, [LiveHubTest](../core/src/test/kotlin/com/linkwell/core/LiveHubTest.kt)): after both steps that phone cannot send, read, wait for messages or turn itself on again; a request it had open ends with 401. After `disableDevice` alone its account session can still turn the device on again.
 - `suspend fun AccountFlows.devices(): List<DeviceDto>` (`status` is `active` or `disabled`; `createdAt: String?` is when it was added, ISO time, null from an old hub) and `suspend fun AccountFlows.disableDevice(deviceId)`: that phone's token stops working at once; its owner can turn it on again by signing in there with the password.
-- This does **not** end that phone's account session. For a lost phone do both: `disableDevice` and `revokeAppSession`. The hub does not link the two, so the UI can only match them by name (both use the phone's name).
-- Hub wish: link a session to its device so one request signs a phone out fully. Not needed to ship.
+- Use `suspend fun AccountFlows.signOutPhone(deviceId: String?, sessionIds: List<String>)`: device first, then the sign-ins in `sessionIds`. Throws `HalfSignedOut` when the device is off but a sign-in may still live. A session whose `deviceId` is that device ends by itself (hub feature `session-device`): leave it out. Sessions with `deviceId` null can only be matched by name.
 - Computers are devices too: the list includes scripts.
 
 ## Old calls

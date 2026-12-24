@@ -79,7 +79,7 @@ Reach: primary actions (New chat, Send, Scan, Answer) sit in the bottom third; t
 ## 4. Target flows
 
 **4.1 First open.** One screen: "Private chats with people you know." Buttons: **I'm new**, **I already use LinkWell**. Third: **Scan a code**. Small and set apart: "Use an AI chat only".
-- *I'm new:* step 1, sign-up link with a Paste button and "LinkWell is by invitation. The person who runs it makes the links. Your friend can ask them for one. This is not the code you scan." Step 2, username and password: "Write your password down. Only the person who runs LinkWell can reset it."
+- *I'm new:* step 1, sign-up link with a Paste button and "LinkWell is by invitation. Ask a friend who uses LinkWell. They can send you a link, or ask the person who runs LinkWell for one." and "Scan it from their phone" Step 2, username and password: "Write your password down. Only the person who runs LinkWell can reset it."
 - *I already use LinkWell:* first **Scan from my other phone** ("Best: your chats open right away"), then **Use my password** ("Your chats stay locked. To open each one, someone in that chat has to show you its code.").
 - *Has a friend's chat code:* preview it (works signed out), keep it encrypted on the phone until answered, 7 days at most: "Priya wants to chat with you", who can give out a sign-up link, and "We keep this code for up to 7 days." After sign-in show the join question straight away.
 - Then an empty home with two buttons: **Show my code**, **Scan a code**.
@@ -161,6 +161,8 @@ Copy rules: one idea per sentence, about 12 words; say what happened, then what 
 | QR, person | **Let your friend scan this** / "Works for one person, for 7 days." |
 | QR, group | **Scan to join {group}** / "Anyone who scans this can join, for 7 days. Show it only to people you trust." |
 | QR, own phone | **Scan with your new phone** / "This code opens your chats. Show it to nobody else." |
+| Invite someone new | **For a friend without LinkWell** / "You send them a link. With it they make their own account. Each link works once, for one person, and for 7 days." / Make an invite |
+| Sign-up link on a signed-in phone | **This link is for someone new** / "It makes a new account, and you already have one. The link still works for the person it is meant for." |
 | Waiting row, locked row | "Waiting. Tap to show the code" / "Locked. Tap to open" (one line at 360 dp) |
 | Locked messages | "1 locked message" / "8 locked messages", a tap unlocks; "Locked message" in quotes and on home |
 | Many pages of only locked messages | "Show older messages" |
@@ -237,7 +239,7 @@ State 2026-12-23. `[x]` met by the code (read, and unit-tested or rendered where
 - [~] A chat code scanned signed out leads to its join question after sign-in, also when Android ended the app before; it is stored only encrypted. **Needs a device: scan signed out, end the app, open it, sign in.**
 
 **Home**
-- [x] Top bar holds title, search and "You" with my photo only; New sheet has 3 rows plus "Connect something else". **Met.**
+- [x] Top bar holds title, search and "You" with my photo only; New sheet has 3 rows plus "Connect something else", and "Invite someone new" where the server allows it. **Met.**
 - [x] AI chats row only while one is active or unread (else under You); Archived after the last chat, when not empty; filters only from 10 chats. **Met.**
 - [x] Never two waiting chats made by Show my code; a waiting row never shows my own name or "say hi". **Met (`unusedWaitingChat`).**
 - [x] A draft shows even in a chat without messages (today `ChatListScreen.kt:428` hides it). **Met.**
@@ -290,6 +292,7 @@ State 2026-12-23. `[x]` met by the code (read, and unit-tested or rendered where
 - 2026-12-23 "End this chat" (replaces 2026-12-23 "Delete chat for everyone"), because other people keep their copies.
 - 2026-12-23 Words say that LinkWell must stay open to send, because there is no background work (owner's rule).
 - 2026-12-23 AI chats stay a separate list, shown on home only while one is active or unread, and Archived stands after the last chat (replaces 2026-12-23 both above the chats), because on a real phone only four chats fitted.
+- 2026-12-24 "Invite someone new" stands in the New chat sheet and under my code, not under You, because that is where a person notices that a friend has no account, and You is at its 12 rows.
 
 ## Open items
 - Owner to confirm: no bottom bar; whether signing out a lost phone needs a new hub request (disable another phone's device token).

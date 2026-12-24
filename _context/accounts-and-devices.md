@@ -2,7 +2,7 @@
 > Context note. Follows the Context Notes Protocol: read `AGENTS.md` in the project root before editing this file or the code it describes.
 
 Summary: How this phone gets and keeps its identity on the hub. Long-lived device token for messages; an app session token (new hubs) or a short cookie session (old hubs) for managing chats.
-Verified: 2026-12-23
+Verified: 2026-12-24
 
 ## How it works
 1. Capabilities first: [AppContainer](../app/src/main/kotlin/com/linkwell/app/AppContainer.kt) reads `GET /capabilities` (no auth) into [HubCapabilities](../core/src/main/kotlin/com/linkwell/core/hub/HubCapabilities.kt). 404 = old hub (all new flags off); unreachable = old flow for now, retried later.
@@ -17,9 +17,10 @@ Verified: 2026-12-23
    - app token: one call; a 401 calls `onAccountSignedOut` → `AppContainer.signedOutByHub` → [SignInAgainGate](../app/src/main/kotlin/com/linkwell/app/ui/auth/SignInAgain.kt) asks for the password in place and calls `signInAgain`. No re-login by itself.
    - old hub: logs in lazily with the stored password, once more after a 401.
 6. Upgrade: on each app start `AppContainer.refreshHub` trades a stored password for an app token once the hub has `app-sessions` (`AccountFlows.upgradeToAppToken`), then forgets the password. A 401 there asks to sign in again.
-7. Settings shows "Signed-in phones" (`GET /auth/app-sessions`) and can sign another phone out (`DELETE /auth/app-sessions/{id}`).
-8. Sign out ([AppContainer.signOut](../app/src/main/kotlin/com/linkwell/app/AppContainer.kt) → `AccountFlows.signOut`): `POST /devices/me/sign-out` with the device token (feature `device-sign-out`; disables the device, frees its slot), then `POST /auth/logout` with the app token, then wipe identity, chat keys and the database. Hub steps are best effort.
-9. A 401 on the device token also sets `signedOutByHub`.
+7. Linking (`caps.sessionDevice`): the hub does not know which device an app session runs as until the app says so. `AppContainer.linkSoon` → `AccountFlows.linkDevice` (`PUT /auth/app-sessions/current/device`) runs in the background after every new app session (sign-in, sign-up, sign in again, password once, upgrade) and at every start until `Identity.linked` is true. A new `appToken` always starts unlinked.
+8. "My phones" ([PhoneList](../app/src/main/kotlin/com/linkwell/app/ui/settings/PhoneList.kt)) lists devices and `GET /auth/app-sessions`. Signing one out (`AccountFlows.signOutPhone`): disable the device; that ends a linked session too. Sessions with `deviceId` null (older app) are still matched by name and ended one by one (`DELETE /auth/app-sessions/{id}`).
+9. Sign out ([AppContainer.signOut](../app/src/main/kotlin/com/linkwell/app/AppContainer.kt) → `AccountFlows.signOut`): `POST /devices/me/sign-out` with the device token (feature `device-sign-out`; disables the device, frees its slot), then `POST /auth/logout` with the app token, then wipe identity, chat keys and the database. Hub steps are best effort; for a linked session the logout answers 401, which is normal.
+10. A 401 on the device token also sets `signedOutByHub`.
 
 ## Why it is this way
 - Owner's hub update 2026-12-18 (see `/home/neel/commut/mobile-bridge/HUB-UPDATES.md`): app tokens last 365 days (60 days idle; end on logout or password change), so no password needs to live on the phone.
@@ -34,9 +35,15 @@ Verified: 2026-12-23
 - `PUT /devices/{id}/channels/{channelId}` must be sent without a body (an empty JSON body is a 400).
 - Sign-out while offline wipes the phone but leaves the device active on the hub.
 - Session ended by the hub: `AppContainer.signInAgain` (same account, same device id, nothing lost). A phone added by QR gets account access with `addPassword`. See [redesign core API](./redesign-core-api.md).
-- Lost phone: `flows.disableDevice` stops its device token; its account session is separate (`revokeAppSession`).
+- Lost phone: always `flows.signOutPhone`. `disableDevice` alone leaves an unlinked account session alive, and that can turn the device on again.
+- A failed link is silent, also a 401: nobody asked for it, so it must not bring up the password question at a start.
 - Chats here but the sign-in unreadable: `AppContainer.unreadableSignIn`; signing in again as the same account keeps everything, another account is refused. See [redesign core API](./redesign-core-api.md).
 - Every pairing code needs its own hub device. `AccountFlows.tidy` switches off those nobody used; without it they fill the 50-device limit.
+
+## Inviting a new person (`caps.userInvites`, app session)
+1. [InviteScreen](../app/src/main/kotlin/com/linkwell/app/ui/qr/InviteScreen.kt) → `AccountFlows.newSignUpInvite` (`POST /auth/invites`) → link `<server>/signup#hubi_…`: one use, 7 days. 403 = off or paused, 409 = none left. `signUpInvites` lists the open ones and how many are left, `takeBackSignUpInvite` ends one. The limit counts used and open invites.
+2. The hub gives a token once. It is kept encrypted (`SecureSignUpTokens`, entries `signup:<id>`) so the link can be shown again, and dropped when the invite is used, ended or taken back. Invites from elsewhere can only be taken back.
+3. The friend: with the app, a tapped link (App Link `/signup`, release app and production host only) or a scanned one goes to `AppContainer.pendingSignUp` → [SignUpScreen](../app/src/main/kotlin/com/linkwell/app/ui/auth/SignUpScreen.kt) step 2; pasting works too, also the whole message. Signed in already: `NotForYouDialog`, nothing is used up. Without the app the hub's web page makes the account, and the person then signs in to the app with that name and password.
 
 ## Related
 - [redesign core API](./redesign-core-api.md), [QR links](./qr-links.md), [sync](./sync.md), [core/account notes](../core/src/main/kotlin/com/linkwell/core/account/_CONTEXT.md), [core/hub notes](../core/src/main/kotlin/com/linkwell/core/hub/_CONTEXT.md)
