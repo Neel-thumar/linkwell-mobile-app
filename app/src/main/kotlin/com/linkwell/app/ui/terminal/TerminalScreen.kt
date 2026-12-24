@@ -15,6 +15,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
@@ -78,6 +79,7 @@ fun TerminalScreen(id: String, back: () -> Unit) {
   }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun Terminals(model: TerminalModel, back: () -> Unit) {
   val context = LocalContext.current
@@ -100,24 +102,29 @@ internal fun Terminals(model: TerminalModel, back: () -> Unit) {
   val font = remember { ResourcesCompat.getFont(context, R.font.atkinson_mono) }
   val paste = rememberPaste { model.send(it) }
 
+  val cramped = LocalConfiguration.current.screenHeightDp < 480 && WindowInsets.isImeVisible
+
   Box(Modifier.fillMaxSize().background(TerminalPaper)) {
     Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        LwIconButton(LwIcons.ArrowBack, "Back", back, tint = TerminalInk)
-        Text(name, color = TerminalInk, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        LwIconButton(LwIcons.Add, "New terminal", {
-          if (all.size < TerminalModel.MOST) model.new() else scope.launch { snackbar.showSnackbar("${TerminalModel.MOST} terminals are open. End one first.") }
-        }, tint = TerminalInk, enabled = state == LineState.Ready)
-      }
-      Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-        all.forEachIndexed { i, t ->
-          val on = t.id == front
-          Row(Modifier.background(if (on) KeyPaper else TerminalPaper), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-              titleOf(t, i), color = if (on) Amber else TerminalInk, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-              modifier = Modifier.widthIn(max = 200.dp).clickable(role = Role.Tab) { if (on) menuFor = t else model.pick(t.id) }.padding(start = 14.dp, end = if (on) 2.dp else 14.dp, top = 14.dp, bottom = 14.dp),
-            )
-            if (on) LwIconButton(LwIcons.Close, "End ${titleOf(t, i)}", { killing = t }, tint = TerminalInk)
+      // On its side the keyboard leaves about four lines: they belong to the terminal.
+      if (!cramped) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          LwIconButton(LwIcons.ArrowBack, "Back", back, tint = TerminalInk)
+          Text(name, color = TerminalInk, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+          LwIconButton(LwIcons.Add, "New terminal", {
+            if (all.size < TerminalModel.MOST) model.new() else scope.launch { snackbar.showSnackbar("${TerminalModel.MOST} terminals are open. End one first.") }
+          }, tint = TerminalInk, enabled = state == LineState.Ready)
+        }
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+          all.forEachIndexed { i, t ->
+            val on = t.id == front
+            Row(Modifier.background(if (on) KeyPaper else TerminalPaper), verticalAlignment = Alignment.CenterVertically) {
+              Text(
+                titleOf(t, i), color = if (on) Amber else TerminalInk, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 200.dp).clickable(role = Role.Tab) { if (on) menuFor = t else model.pick(t.id) }.padding(start = 14.dp, end = if (on) 2.dp else 14.dp, top = 14.dp, bottom = 14.dp),
+              )
+              if (on) LwIconButton(LwIcons.Close, "End ${titleOf(t, i)}", { killing = t }, tint = TerminalInk)
+            }
           }
         }
       }
@@ -184,7 +191,7 @@ private fun KeyRow(model: TerminalModel, mods: StickyKeys, paste: () -> Unit) {
 
 @Composable
 private fun Key(label: String, on: Boolean = false, tap: () -> Unit) = Box(
-  Modifier.background(if (on) Amber else KeyPaper).clickable(role = Role.Button, onClick = tap).defaultMinSize(48.dp, 48.dp).padding(horizontal = 10.dp),
+  Modifier.background(if (on) Amber else KeyPaper).clickable(role = Role.Button, onClick = tap).defaultMinSize(44.dp, 48.dp).padding(horizontal = 6.dp),
   contentAlignment = Alignment.Center,
 ) { Text(label, color = if (on) TerminalPaper else TerminalInk, fontSize = 15.sp) }
 

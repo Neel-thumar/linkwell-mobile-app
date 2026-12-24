@@ -32,7 +32,7 @@ import org.connectbot.terminal.TerminalEmulator
 import org.connectbot.terminal.TerminalEmulatorFactory
 
 internal val TerminalInk = Color(0xFFE8E6E3)
-internal val TerminalPaper = Color(0xFF14130F)
+internal val TerminalPaper = Color.Black
 
 internal sealed interface LineState {
   data object Connecting : LineState
