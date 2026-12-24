@@ -1,8 +1,8 @@
 # Releases
 > Context note. Follows the Context Notes Protocol: read `AGENTS.md` in the project root before editing this file or the code it describes.
 
-Summary: How to build, sign and publish a LinkWell APK, and how installed apps update themselves. v1.0.0 released 2026-12-18, v1.1.0, v1.2.0 and v1.3.0 built 2026-12-20, v1.4.0 2026-12-23.
-Verified: 2026-12-23
+Summary: How to build, sign and publish a LinkWell APK, and how installed apps update themselves. v1.0.0 released 2026-12-18, v1.1.0, v1.2.0 and v1.3.0 built 2026-12-20, v1.4.0 2026-12-23, v1.5.0 2026-12-25.
+Verified: 2026-12-25
 
 ## How it works
 1. Bump `versionCode` (+1) and `versionName` in [app/build.gradle.kts](../app/build.gradle.kts).
@@ -30,7 +30,7 @@ Verified: 2026-12-23
 
 - 1.4.0 (versionCode 5, 2026-12-23): complete redesign and video calls (hub feature `video-calls`, live). Same release key, database schema unchanged (v5). The redesign was tested on a phone as a debug build; the signed release file itself was checked (key, version, server) but not installed.
 
-- 1.5.0 (versionCode 6): NOT released, prepared on 2026-12-24 from `google-sign-in`. Everything since 1.4.0: live connection, push for messages and calls, mute, Google sign-in, invites, phones signed out with their sign-in. New permissions: notifications, full-screen calls. Database schema unchanged (v5). Google sign-in in it depends on the OAuth client for `com.linkwell.app` with this key's SHA-1. Signed build checked 2026-12-24: package, version, key (SHA-1 E0:14:…:BF:E1, same as 1.4.0), production server; not installed anywhere yet.
+- 1.5.0 (versionCode 6, 2026-12-25): live connection, push for messages and calls, mute, Google sign-in, invites, phones signed out with their sign-in. New permissions: notifications, full-screen calls. Same release key, database schema unchanged (v5). Tested on a phone as a debug build; the signed file was checked (package, version, key, server) but not installed, so Google sign-in in it is untried: it depends on the OAuth client for `com.linkwell.app` with this key's SHA-1.
 
 ## Careful
 - The release key must never change or be lost: Android refuses updates signed with another key. Back up `.local/linkwell-release.jks` and its properties file outside the laptop. Never commit them.
