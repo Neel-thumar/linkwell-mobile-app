@@ -100,9 +100,10 @@ Works today without any code of ours, and the hub is not involved. Not the produ
 ## Status
 - 2026-12-25 Tried on the owner's OPPO over USB with `tools/terminal_proof.sh` (no hub): connecting 3.0 s first, 1.4 s when coming back to the same shell; colours, Ctrl+C during a flood, `top`, `nano`. Its "monospace" is proportional, so the app uses the bundled mono font.
 - Built: app side on branch `terminal` ([screens](../app/src/main/kotlin/com/linkwell/app/ui/terminal/_CONTEXT.md), [core](../core/src/main/kotlin/com/linkwell/core/terminal/_CONTEXT.md)), hidden until the hub offers `terminal`. Computer side: https://github.com/Neel-thumar/linkwell-terminal, 0.1.0 public; its PROTOCOL.md is the contract.
-- Hub: R-15 in the bridge, being built by the hub session.
+- Hub: R-15 is live on production (2026-12-25); limits and close codes in HUB-UPDATES.
+- Second round on the phone passed: two tabs, switching, `top` in one while typing in the other, coming back, rename, end, the on-screen Ctrl. Rotation showed no room for the terminal beside the keyboard: title and tabs now hide there (NOT tried on the phone yet). 10 MB of output: seen flowing, the end was not checked.
 - Builds and tests run on GitHub (`.github/workflows/build.yml`, branch `terminal`): the laptop has too little memory next to other work. An APK from there has another debug signature: sign it again with this laptop's debug key before installing over LinkWell Dev.
-- Next: when the hub is live, pair the phone for real, then version bump, merge, release and R-16. Not tried yet: pairing with a real hub, mobile network, long absence and wake after sleep, delay through Render.
+- Next: pair the owner's phone for real with 1.6.0, then publish it (R-16) and tell the hub session to switch the website on. Not tried yet: pairing with a real hub, mobile network, long absence and wake after sleep, delay through Render.
 - sshlib stays at 0.6.12: from 0.6.16 it needs a newer Kotlin than 2.3.
 
 ## Open questions for the owner

@@ -57,7 +57,7 @@ Hub bridge (local, outside this repo): read `/home/neel/commut/mobile-bridge/HUB
 - Agent rooms (chat with and control an AI agent, no account): [agent rooms](./_context/agent-rooms.md)
 - Photos, voice messages, files (encrypted relay): [files](./_context/files.md)
 - Build, sign and publish an APK; in-app updates: [releases](./_context/release.md)
-- Computer terminal on the phone (plan, not built, Linux first): [terminal](./_context/terminal.md)
+- Real terminal of the user's own Linux computer (hub feature `terminal`, program in github.com/Neel-thumar/linkwell-terminal): [terminal](./_context/terminal.md)
 - Voice and video calls (peer to peer, hub only passes set-up): [calls](./_context/calls.md)
 - Tester feedback: key change, leave/delete/remove, device-control protocol, hand-over to parent project: [friend feedback plan](./_context/friend-feedback-plan.md), wire format for script control: [device control protocol](./_context/device-control-protocol.md)
 
@@ -102,6 +102,7 @@ Hub bridge (local, outside this repo): read `/home/neel/commut/mobile-bridge/HUB
 - 2026-12-18 On the emulator under memory pressure the Pixel Launcher and System UI show "isn't responding" dialogs. Disabling the launcher on the test AVD helped (`adb shell pm disable-user --user 0 com.google.android.apps.nexuslauncher`); launch the app with `adb shell am start -n com.linkwell.app.debug/com.linkwell.app.MainActivity`.
 
 ## Now
+- 2026-12-25 Terminal, 1.6.0: hub (R-15) live, computer program 0.1.1 public, app merged. Next: owner pairs a phone by QR, then publish 1.6.0 (R-16). State and what is untried: [terminal status](./_context/terminal.md#status).
 - 2026-12-25 v1.5.0 released here on the owner's word (tag v1.5.0): live connection, push for messages and calls, mute, [Google sign-in](./_context/accounts-and-devices.md#google-sign-in-google-app-login), invites, phones signed out with their sign-in. `live-push` and `google-sign-in` are merged into `main`. Publishing by the hub requested as R-14 in the bridge. NOT tried, the owner chose to release without it: Google sign-in in the signed release app (other package name and OAuth client than Dev), "sign in again" with a different Google account, sign out then Google again ([results](./_context/redesign-test-plan.md#google-sign-in-on-the-phone)). If Google fails only in the release app, look at the OAuth client for `com.linkwell.app` first.
 - 2026-12-24 WebSocket while open, push while closed: [live and push](./_context/live-and-push.md); what is left to try stands under Status there.
 - 2026-12-23 v1.4.0 built and released here (tag v1.4.0): the complete redesign plus video calls; `redesign` is merged into `main`. Publishing by the hub requested as R-12 in the bridge. The owner tests the rest in daily use and reports: [what is untested](./_context/redesign-test-plan.md#results-of-2026-12-23) (opening the app lock, dangerous computer command, camera photo, scanning between phones, call sound and video). 1.3.0's "Sign in again" wipes the chats: people should update.
