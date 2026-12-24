@@ -83,7 +83,7 @@ internal class InviteModel(private val container: AppContainer) : WorkModel() {
   fun load() {
     var now: SignUpInvites? = null
     problem = null
-    work(failed = { problem = inviteProblem(it) }, done = { invites = now }) { now = flows().signUpInvites() }
+    work(failed = { problem = friendlyError(it) }, done = { invites = now }) { now = flows().signUpInvites() }
   }
 
   fun make() {
@@ -91,7 +91,11 @@ internal class InviteModel(private val container: AppContainer) : WorkModel() {
     problem = null
     making = true
     var made: SignUpInvite? = null
-    work(failed = { making = false; problem = inviteProblem(it) }, done = {
+    work(failed = { e ->
+      making = false
+      val told = invites?.let { refused(it, e) }
+      if (told != null) invites = told else problem = friendlyError(e)
+    }, done = {
       making = false
       invites = invites?.let { SignUpInvites(listOfNotNull(made) + it.open, it.limit, (it.remaining - 1).coerceAtLeast(0)) }
       shown = made
@@ -108,7 +112,7 @@ internal class InviteModel(private val container: AppContainer) : WorkModel() {
     problem = null
     ending = id
     var now: SignUpInvites? = null
-    work(failed = { ending = null; problem = inviteProblem(it) }, done = {
+    work(failed = { ending = null; problem = friendlyError(it) }, done = {
       ending = null
       invites = now ?: invites?.let { old -> SignUpInvites(old.open.filter { it.id != id }, old.limit, old.remaining) }
     }) {
@@ -207,7 +211,7 @@ internal fun inviteMessage(invite: SignUpInvite): String =
 private fun until(invite: SignUpInvite): String = dayOf(invite.expiresAt).let { if (it.isEmpty()) "for 7 days" else "until $it" }
 
 internal fun inviteDetail(invite: SignUpInvite): String =
-  "Works ${until(invite)}. " + if (invite.link != null) "Tap to show it again." else "Made on another phone or on the website, so it can't be shown here."
+  "Works ${until(invite)}. " + if (invite.link != null) "Tap to show it again." else "Its link isn't on this phone."
 
 internal fun remainingLine(i: SignUpInvites): String = when {
   i.limit <= 0 -> INVITES_OFF
@@ -219,8 +223,9 @@ internal fun remainingLine(i: SignUpInvites): String = when {
 private const val NONE_LEFT = "You have no invites left."
 internal const val INVITES_OFF = "You can't invite people right now. Ask the person who runs LinkWell."
 
-internal fun inviteProblem(e: Throwable): String = when (e) {
-  is HubException.Forbidden -> INVITES_OFF
-  is HubException.Conflict -> "$NONE_LEFT If one was never used, take it back and make a new one."
-  else -> friendlyError(e)
+/** The server refused a new invite because things changed since [old]: what is true now, for [remainingLine]. Null for any other failure. */
+internal fun refused(old: SignUpInvites, e: Throwable): SignUpInvites? = when (e) {
+  is HubException.Forbidden -> SignUpInvites(old.open, limit = 0, remaining = 0)
+  is HubException.Conflict -> SignUpInvites(old.open, old.limit, remaining = 0)
+  else -> null
 }

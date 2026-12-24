@@ -36,7 +36,7 @@ private val someInvites = SignUpInvites(listOf(invite("a"), invite("b", null)), 
 @Preview(widthDp = 360, heightDp = 760) @Composable fun InviteLight() = LinkWellTheme(false, true) { Invite(someInvites) }
 @Preview(widthDp = 360, heightDp = 760) @Composable fun InviteDark() = LinkWellTheme(true, true) { Invite(someInvites, ending = "b") }
 @Preview(widthDp = 360, heightDp = 1160, fontScale = 2f) @Composable fun InviteBig() = LinkWellTheme(false, true) { Invite(someInvites) }
-@Preview(widthDp = 360, heightDp = 760) @Composable fun InviteNoneLeft() = LinkWellTheme(false, true) { Invite(SignUpInvites(listOf(invite("a")), 5, 0), inviteProblem(com.linkwell.core.hub.HubException.Conflict(""))) }
+@Preview(widthDp = 360, heightDp = 760) @Composable fun InviteNoneLeft() = LinkWellTheme(false, true) { Invite(SignUpInvites(listOf(invite("a")), 5, 0), OFFLINE) }
 @Preview(widthDp = 360, heightDp = 760) @Composable fun InviteOffline() = LinkWellTheme(true, true) { Invite(null, OFFLINE) }
 @Preview(widthDp = 360, heightDp = 860) @Composable fun InviteCodeLight() = LinkWellTheme(false, true) { InviteCode(invite("a"), {}, {}) }
 @Preview(widthDp = 360, heightDp = 860) @Composable fun InviteCodeDark() = LinkWellTheme(true, true) { InviteCode(invite("a"), {}, {}) }

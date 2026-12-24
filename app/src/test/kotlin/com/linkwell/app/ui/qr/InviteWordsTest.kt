@@ -1,12 +1,12 @@
 package com.linkwell.app.ui.qr
 
 import com.linkwell.app.ui.auth.readSignUpLink
-import com.linkwell.app.ui.common.friendlyError
 import com.linkwell.core.account.SignUpInvite
 import com.linkwell.core.account.SignUpInvites
 import com.linkwell.core.hub.HubException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -28,9 +28,11 @@ class InviteWordsTest {
   }
 
   @Test fun `off, none left and other troubles differ`() {
-    assertEquals(INVITES_OFF, inviteProblem(HubException.Forbidden("RAW")))
-    assertTrue(inviteProblem(HubException.Conflict("RAW")).startsWith("You have no invites left"))
-    val down = HubException.Server(500, "RAW"); assertEquals(friendlyError(down), inviteProblem(down))
+    val before = SignUpInvites(listOf(invite), 5, 2)
+    assertEquals(INVITES_OFF, remainingLine(refused(before, HubException.Forbidden("RAW"))!!))
+    val none = refused(before, HubException.Conflict("RAW"))!!
+    assertTrue(remainingLine(none).startsWith("You have no invites left")); assertEquals("open ones stay in the list", 1, none.open.size)
+    assertNull(refused(before, HubException.Server(500, "RAW")))
   }
 
   @Test fun `only a link this phone has can be shown again`() {
