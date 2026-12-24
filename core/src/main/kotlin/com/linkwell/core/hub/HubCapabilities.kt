@@ -69,6 +69,10 @@ data class HubCapabilities(
   val blobs: Boolean get() = F_BLOBS in features
   /** Device tokens with the `channel:manage` scope can leave, remove members and disable channels (no password needed). */
   val channelManage: Boolean get() = F_CHANNEL_MANAGE in features
+  /** `PUT /auth/app-sessions/current/device`: switching a device off also ends the account sign-in linked to it. */
+  val sessionDevice: Boolean get() = F_SESSION_DEVICE in features
+  /** A member may invite new people (`/auth/invites`). The hub leaves it out while its admin has invites or sign-ups off. */
+  val userInvites: Boolean get() = F_USER_INVITES in features
   /** Channels carry a public `keyId` label, so members see "key changed" before a message fails to open. */
   val keyId: Boolean get() = F_KEY_ID in features
   /** `POST /devices/me/token/refresh` renews a device token before it expires. */
@@ -105,6 +109,8 @@ data class HubCapabilities(
     const val F_CHANNEL_MANAGE = "channel-manage"
     const val F_KEY_ID = "key-id"
     const val F_TOKEN_REFRESH = "token-refresh"
+    const val F_SESSION_DEVICE = "session-device"
+    const val F_USER_INVITES = "user-invites"
     const val F_CALLS = "calls"
     const val F_VIDEO_CALLS = "video-calls"
     const val F_LIVE_EVENTS = "live-events"

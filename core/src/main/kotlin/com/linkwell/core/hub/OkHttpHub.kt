@@ -111,6 +111,15 @@ class OkHttpHub(
   override suspend fun revokeAppSession(sessionId: String) =
     callUnit(request("auth/app-sessions/$sessionId", "DELETE", null).account())
 
+  override suspend fun linkSessionDevice(deviceId: String) =
+    callUnit(request("auth/app-sessions/current/device", "PUT", obj { put("deviceId", deviceId) }).account())
+
+  override suspend fun signUpInvites(): SignUpInviteListResponse = call(get("auth/invites").account())
+
+  override suspend fun createSignUpInvite(): CreateSignUpInviteResponse = call(postOnce("auth/invites", JsonObject(emptyMap())).account())
+
+  override suspend fun revokeSignUpInvite(inviteId: String) = callUnit(request("auth/invites/$inviteId", "DELETE", null).account())
+
   override suspend fun createDevice(name: String): DeviceDto = call(postOnce("devices", obj { put("name", name) }).account())
 
   override suspend fun devices(): List<DeviceDto> = call<DeviceListResponse>(get("devices?limit=100").account()).devices

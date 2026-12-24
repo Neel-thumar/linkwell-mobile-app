@@ -12,8 +12,11 @@ import com.linkwell.core.hub.HubCapabilities
 import com.linkwell.core.hub.HubException
 import com.linkwell.core.hub.OkHttpHub
 import com.linkwell.core.hub.PublicApi
+import com.linkwell.core.hub.SignUpInviteDto
 import com.linkwell.core.links.QrLink
 import com.linkwell.core.protocol.ChannelFormat
+import java.time.Instant
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -81,6 +84,9 @@ private class MemoryInvites : InviteStore {
   override suspend fun put(chatId: String, invite: SavedInvite?) { if (invite == null) map.remove(chatId) else map[chatId] = invite }
 }
 
+/** Another phone gets no more messages, but ending its account sign-in failed: it may still start chats. */
+class HalfSignedOut(cause: Throwable) : Exception(cause)
+
 enum class ChatRole { OWNER, MEMBER, READ_ONLY }
 
 /** Hub, account and device APIs of one server, as one object. */
@@ -103,6 +109,7 @@ class AccountFlows(
   private val leftovers: LeftoverStore = MemoryLeftovers(),
   /** A chat this phone just made or joined: nothing is written in it yet, so its messages cannot say how new it is. */
   private val onNewChat: (chatId: String) -> Unit = {},
+  private val signUpTokens: SignUpTokens = MemorySignUpTokens(),
 ) {
   private val sessionLock = Mutex()
 
@@ -374,7 +381,7 @@ class AccountFlows(
   /** All devices of this account: phones and computers, switched-off ones included. */
   suspend fun devices(): List<DeviceDto> = withSession { it.devices() }
 
-  /** Switches another phone or computer off: it gets no more messages. It keeps its account session; see [revokeAppSession]. */
+  /** Switches another phone or computer off: it gets no more messages. That also ends an account sign-in linked to it; others need [revokeAppSession]. */
   suspend fun disableDevice(deviceId: String) = withSession { it.disableDevice(deviceId) }
 
   /** Makes a new device on this account and returns the QR another phone scans to become it. */
@@ -479,8 +486,80 @@ class AccountFlows(
   suspend fun revokeAppSession(sessionId: String) = withSession { it.revokeAppSession(sessionId) }
 
   /**
+   * Signs another phone out: first its messages, because that is what matters on a lost phone, then its access to the account.
+   * [sessionIds]: only sign-ins that are not linked to [deviceId]; a linked one ends with the device.
+   * Throws [HalfSignedOut] when the device is off but a sign-in could not be ended.
+   */
+  suspend fun signOutPhone(deviceId: String?, sessionIds: List<String>) {
+    deviceId?.let { disableDevice(it) }
+    for (id in sessionIds) {
+      try {
+        revokeAppSession(id)
+      } catch (e: HubException.NotFound) {
+        // Already ended.
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        throw if (deviceId != null) HalfSignedOut(e) else e
+      }
+    }
+  }
+
+  /**
+   * Tells the hub that this phone's app session runs on its device, once per session (feature `session-device`): then switching
+   * the device off from another phone really signs this one out. Returns the identity to save, or null when there is nothing to
+   * do or it did not work; call again later. Quiet on purpose: nobody asked for it, so a 401 does not ask for the password.
+   */
+  suspend fun linkDevice(): Identity? {
+    val id = identity() ?: return null
+    if (!caps().sessionDevice || id.appToken == null || id.linked) return null
+    return try {
+      hub.linkSessionDevice(id.deviceId)
+      id.copy(linked = true)
+    } catch (e: HubException) {
+      null
+    }
+  }
+
+  // ---- inviting new people (feature `user-invites`) ----
+
+  /** So that a list from before a new invite does not drop its token. */
+  private val inviting = Mutex()
+
+  /** The invites that still work, newest first, and how many more there can be. */
+  suspend fun signUpInvites(): SignUpInvites = inviting.withLock {
+    val r = withSession { it.signUpInvites() }
+    val open = r.invites.filter { it.works() }.sortedByDescending { it.createdAt }
+    (signUpTokens.ids() - open.mapTo(HashSet()) { it.id }).forEach { signUpTokens.put(it, null) }
+    SignUpInvites(open.map { signUpInvite(it, signUpTokens.get(it.id)) }, r.limit, r.remaining)
+  }
+
+  /** A new sign-up link for one person. [HubException.Forbidden]: inviting is off or paused; [HubException.Conflict]: none left. */
+  suspend fun newSignUpInvite(): SignUpInvite = inviting.withLock {
+    val made = withSession { it.createSignUpInvite() }
+    // Kept so that it can be shown again. Failing that, it still works now.
+    withContext(NonCancellable) { runCatching { signUpTokens.put(made.link.id, made.token) } }
+    signUpInvite(made.link, made.token)
+  }
+
+  /** The link stops working. If nobody used it, it can be made again. */
+  suspend fun takeBackSignUpInvite(inviteId: String) = inviting.withLock {
+    try { withSession { it.revokeSignUpInvite(inviteId) } } catch (e: HubException.NotFound) { /* gone already */ }
+    signUpTokens.put(inviteId, null)
+  }
+
+  private fun SignUpInviteDto.works() =
+    revokedAt == null && useCount < maxUses && (runCatching { Instant.parse(expiresAt).toEpochMilli() }.getOrNull()?.let { it > now() } ?: true)
+
+  private fun signUpInvite(dto: SignUpInviteDto, token: String?): SignUpInvite {
+    val server = identity()?.server.orEmpty().trimEnd('/')
+    return SignUpInvite(dto.id, dto.createdAt, dto.expiresAt, server, token?.let { "$server/signup#$it" })
+  }
+
+  /**
    * Hub side of signing out, in the hub's order: disable this device (frees its slot
-   * in the 50-device limit), then end the account session. Best effort: the caller
+   * in the 50-device limit), then end the account session. A linked session ended with
+   * the device, so its logout answers 401: normal. Best effort: the caller
    * wipes local data even when the hub cannot be reached.
    */
   suspend fun signOut() {
@@ -499,7 +578,7 @@ class AccountFlows(
     if (!caps().appSessions || id.appToken != null) return null
     val password = id.password ?: return null
     val r = hub.appLogin(id.username, password, label(id.deviceName))
-    return id.copy(appToken = r.token, password = null)
+    return id.copy(appToken = r.token, password = null, linked = false)
   }
 
   companion object {
@@ -544,7 +623,7 @@ class AccountFlows(
         try { hub.enableDevice(old.deviceId) } catch (e: HubException.NotFound) { throw DifferentAccountException() }
         val token = if (newToken) hub.issueDeviceToken(old.deviceId, caps.deviceTokenDays, "LinkWell app") else old.token
         if (newToken) check(deviceApi(token).session().device.id == old.deviceId) { "The server answered for another device" }
-        old.copy(token = token, username = account, password = if (appToken == null) password else null, appToken = appToken)
+        old.copy(token = token, username = account, password = if (appToken == null) password else null, appToken = appToken, linked = false)
       } catch (e: Exception) {
         withContext(NonCancellable) { runCatching { hub.logout() } }
         throw e

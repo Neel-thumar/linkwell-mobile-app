@@ -17,6 +17,8 @@ data class Identity(
   val username: String,
   val password: String?,
   val appToken: String? = null,
+  /** The hub knows that the sign-in of [appToken] runs on [deviceId]: switching the device off ends both. A new [appToken] starts with false. */
+  val linked: Boolean = false,
 ) {
   val canManage: Boolean get() = appToken != null || password != null
 }

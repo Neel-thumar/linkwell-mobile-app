@@ -112,6 +112,8 @@ data class AppSessionDto(
   val lastSeenAt: String = "",
   val expiresAt: String = "",
   val current: Boolean = false,
+  /** The device this sign-in runs as (feature `session-device`); null until the app on it has said so. */
+  val deviceId: String? = null,
 )
 
 @Serializable
@@ -123,6 +125,23 @@ data class AppLoginResponse(
 )
 
 @Serializable data class AppSessionListResponse(val sessions: List<AppSessionDto>)
+
+/** A sign-up invite this account made (feature `user-invites`). The hub never repeats its token. */
+@Serializable
+data class SignUpInviteDto(
+  val id: String,
+  val maxUses: Int = 1,
+  val useCount: Int = 0,
+  val createdAt: String = "",
+  val expiresAt: String = "",
+  val revokedAt: String? = null,
+)
+
+/** `GET /auth/invites`: used and ended ones included. [limit]: people in total, 0 = inviting is off. */
+@Serializable data class SignUpInviteListResponse(val invites: List<SignUpInviteDto> = emptyList(), val limit: Int = 0, val remaining: Int = 0)
+
+/** Not a data class: [token] lets a person in and must not end up in a log through toString. */
+@Serializable class CreateSignUpInviteResponse(val link: SignUpInviteDto, val token: String)
 
 /** A chat with messages newer than the `after` cursor of a changes request. */
 @Serializable data class ChannelChangeDto(val channelId: String, val latestCursor: String, val latestAt: String = "")
