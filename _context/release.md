@@ -32,7 +32,10 @@ Verified: 2026-12-25
 
 - 1.5.0 (versionCode 6, 2026-12-25): live connection, push for messages and calls, mute, Google sign-in, invites, phones signed out with their sign-in. New permissions: notifications, full-screen calls. Same release key, database schema unchanged (v5). Tested on a phone as a debug build; the signed file was checked (package, version, key, server) but not installed, so Google sign-in in it is untried: it depends on the OAuth client for `com.linkwell.app` with this key's SHA-1.
 
+- 1.6.0 (versionCode 7, built 2026-12-25, NOT published until pairing passes on the owner's phone): terminal of the user's computer (hub feature `terminal`, live). Same release key, database schema unchanged. APK 77 MB (terminal library for four processor types).
+
 ## Careful
+- `assembleRelease` with `--no-daemon -Pkotlin.compiler.execution.strategy=in-process` needs `"-Dorg.gradle.jvmargs=-Xmx1536m -XX:MaxMetaspaceSize=1g"`: with 512 MB metaspace it hangs without failing, and the old APK stays in the output folder. Always check the version of the APK.
 - The release key must never change or be lost: Android refuses updates signed with another key. Back up `.local/linkwell-release.jks` and its properties file outside the laptop. Never commit them.
 - Release default server is production (HTTPS only); debug default is the local hub.
 - Lint's release check is off (`lint { checkReleaseBuilds = false }`): it ran out of memory with the 1.5 GB Gradle heap. Run `./gradlew :app:lint` on its own when there is memory.
