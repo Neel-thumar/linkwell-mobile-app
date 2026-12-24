@@ -148,7 +148,8 @@ internal class TerminalModel(private val way: Way) : ViewModel() {
   }
 
   fun pick(t: String) { _front.value = t }
-  fun new() { _front.value = newId() }
+  /** The computer allows [MOST]; one more would only be refused. */
+  fun new() { if (terminals.value.size < MOST) _front.value = newId() }
   fun send(text: String) { typed.trySend(text.replace("\r\n", "\r").replace('\n', '\r').toByteArray()) }
 
   suspend fun kill(t: String) { val l = line ?: throw TerminalProblem.NotReachable(null); after(t, l.kill(t)) }
@@ -169,6 +170,7 @@ internal class TerminalModel(private val way: Way) : ViewModel() {
   }
 
   companion object {
+    const val MOST = 8
     /** Pings: a phone that changed networks must notice that the old line is dead. */
     val http: OkHttpClient by lazy { OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).readTimeout(0, TimeUnit.SECONDS).build() }
   }

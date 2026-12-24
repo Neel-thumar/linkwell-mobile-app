@@ -38,6 +38,7 @@ import com.linkwell.app.ui.lock.rememberLockQuestion
 import com.linkwell.app.ui.theme.LinkWellTheme
 import com.linkwell.app.ui.theme.SystemBarIcons
 import com.linkwell.core.terminal.TerminalInfo
+import kotlinx.coroutines.launch
 import org.connectbot.terminal.ModifierManager
 import org.connectbot.terminal.Terminal
 
@@ -91,6 +92,7 @@ internal fun Terminals(model: TerminalModel, back: () -> Unit) {
   val mods = remember { StickyKeys() }
   val snackbar = remember { SnackbarHostState() }
   val runner = rememberRunner(snackbar)
+  val scope = rememberCoroutineScope()
   var menuFor by remember { mutableStateOf<TerminalInfo?>(null) }
   var renaming by remember { mutableStateOf<TerminalInfo?>(null) }
   var killing by remember { mutableStateOf<TerminalInfo?>(null) }
@@ -103,7 +105,9 @@ internal fun Terminals(model: TerminalModel, back: () -> Unit) {
       Row(verticalAlignment = Alignment.CenterVertically) {
         LwIconButton(LwIcons.ArrowBack, "Back", back, tint = TerminalInk)
         Text(name, color = TerminalInk, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        LwIconButton(LwIcons.Add, "New terminal", model::new, tint = TerminalInk, enabled = state == LineState.Ready)
+        LwIconButton(LwIcons.Add, "New terminal", {
+          if (all.size < TerminalModel.MOST) model.new() else scope.launch { snackbar.showSnackbar("${TerminalModel.MOST} terminals are open. End one first.") }
+        }, tint = TerminalInk, enabled = state == LineState.Ready)
       }
       Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
         all.forEachIndexed { i, t ->

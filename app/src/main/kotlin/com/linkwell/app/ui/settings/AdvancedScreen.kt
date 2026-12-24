@@ -20,7 +20,7 @@ fun AdvancedScreen(open: (NavKey) -> Unit, back: () -> Unit) {
 }
 
 @Composable
-internal fun AdvancedContent(server: String, onComputer: () -> Unit, onTerminal: (() -> Unit)? = null, back: () -> Unit) = LwScreen(title = "Advanced", back = back) {
+internal fun AdvancedContent(server: String, onComputer: () -> Unit, back: () -> Unit, onTerminal: (() -> Unit)? = null) = LwScreen(title = "Advanced", back = back) {
   SettingSection {
     SettingItem("Connect a computer", LwIcons.Computer, detail = "Give your own scripts commands from a chat", opens = true, onClick = onComputer)
     onTerminal?.let { SettingItem("Terminal", LwIcons.Terminal, detail = "The real terminal of your Linux computer", opens = true, onClick = it) }
