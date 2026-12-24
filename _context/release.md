@@ -37,6 +37,7 @@ Verified: 2026-12-25
 - Release default server is production (HTTPS only); debug default is the local hub.
 - Lint's release check is off (`lint { checkReleaseBuilds = false }`): it ran out of memory with the 1.5 GB Gradle heap. Run `./gradlew :app:lint` on its own when there is memory.
 - The owner's phone has BOTH apps: LinkWell (`com.linkwell.app`, production, real account) and LinkWell Dev (`.debug`, local hub). Agents test only on Dev; never install a release over the owner's app without asking.
+- Android's window can hang at "Updating…" on OPPO (seen 2026-12-25, 1.4.0 → 1.5.0 on the owner's phone; not our app: download and checks were done). Two verifiers must answer, Play Protect and `com.oplus.stdsp`; the phone killed `com.oplus.stdsp` for memory 5 s after the start, and the install session stayed committed at 0.9 without a result (that it waits for this answer is (unverified)). The old version and its chats stay. An adb install of LinkWell Dev hung the same way on 2026-12-24 and the next try worked. Look with `adb shell dumpsys package` ("Active install sessions", "Verifiers").
 
 ## Related
 - [dev and testing](./dev-and-testing.md), [root note](../_CONTEXT.md)
