@@ -103,7 +103,8 @@ Works today without any code of ours, and the hub is not involved. Not the produ
 - Hub: R-15 is live on production (2026-12-25); limits and close codes in HUB-UPDATES.
 - Second round on the phone passed: two tabs, switching, `top` in one while typing in the other, coming back, rename, end, the on-screen Ctrl. Rotation showed no room for the terminal beside the keyboard: title and tabs now hide there (NOT tried on the phone yet). 10 MB of output: seen flowing, the end was not checked.
 - Builds and tests run on GitHub (`.github/workflows/build.yml`, branch `terminal`): the laptop has too little memory next to other work. An APK from there has another debug signature: sign it again with this laptop's debug key before installing over LinkWell Dev.
-- Next: pair the owner's phone for real with 1.6.0, then publish it (R-16) and tell the hub session to switch the website on. Not tried yet: pairing with a real hub, mobile network, long absence and wake after sleep, delay through Render.
+- 2026-12-25 The owner paired their phone by QR with 1.6.0 on production and says it works. 1.6.0 released here, publishing and website asked for as R-16.
+- Next: direct path (step 2). Not reported on yet: landscape after the fix, mobile network, long absence and wake after sleep, delay through Render.
 - sshlib stays at 0.6.12: from 0.6.16 it needs a newer Kotlin than 2.3.
 
 ## Open questions for the owner
