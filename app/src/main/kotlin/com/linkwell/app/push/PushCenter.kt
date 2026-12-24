@@ -120,6 +120,8 @@ class PushCenter(
       if (container.unreadableSignIn.value == null) tokens?.run { end(); finishDrop() }
       return
     }
+    // For the account that was here before: drop its token now, the internet works.
+    if (tokens?.belongsTo(who(s)) != true) { tokens?.finishDrop(); return }
     when (event) {
       is PushEvent.Message -> {
         // Switched off in Android's settings while the app was closed: let the hub know that nothing arrives here.

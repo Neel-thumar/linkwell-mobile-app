@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -46,7 +47,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.linkwell.app.app
 import com.linkwell.app.calls.SOMEONE
@@ -191,16 +196,8 @@ fun CallOverlay(page: OwnCallPage? = null) {
   val bigRemote = video && inCall && egl != null && theirs != null && remoteCameraOn && s is CallState.Connected
   val bigLocal = video && inCall && egl != null && !bigRemote && s !is CallState.Connected && own != null && cameraOn
 
-  // The keyboard of the chat underneath would cover the buttons.
-  val keyboard = LocalSoftwareKeyboardController.current
-  val focus = LocalFocusManager.current
-  LaunchedEffect(Unit) { focus.clearFocus(); keyboard?.hide() }
-
   val offerMessage = s is CallState.Ended && nobodyThere(s.why, iCalled)
   fun close() { closed = s; unanswered = null }
-  // Back must not walk through the screens under the call. It ends nothing: End does.
-  BackHandler { if (offerMessage) close() }
-
   val peers by session.engine.peers.collectAsStateWithLifecycle()
   val face = if (page?.hideName == true) null else remember(peers, chatId) { chatId?.let { id -> peers.inChat(id).firstOrNull { it.avatarVersion != null } } }
   val view = CallView(
@@ -222,7 +219,7 @@ fun CallOverlay(page: OwnCallPage? = null) {
     },
     picture = bigRemote || bigLocal, offerMessage = offerMessage,
   )
-  CallContent(
+  CallWindow(own = page != null, awake = video && inCall, back = { if (offerMessage) close() }) { CallContent(
     view, CallEvents(
       answer = ::answer, decline = calls::decline, end = calls::hangUp, mute = { calls.setMuted(!muted) }, flip = calls::switchCamera, speaker = { controller.setSpeaker(!speaker) },
       camera = {
@@ -248,7 +245,30 @@ fun CallOverlay(page: OwnCallPage? = null) {
     },
     // My picture in the corner once theirs is big.
     mine = if (bigRemote && own != null && cameraOn) ({ VideoView(own, egl, mirror = front, overlay = true, Modifier.fillMaxSize().testTag("call-self-view")) }) else null,
-  )
+  ) }
+}
+
+/**
+ * A window of its own above the app: dialogs, sheets and menus are windows too and would cover a page drawn in the app's window,
+ * so that a phone rings and shows no way to answer. [own]: the activity shows nothing else, no window needed. [awake]: the screen stays on.
+ */
+@Composable
+private fun CallWindow(own: Boolean, awake: Boolean, back: () -> Unit, content: @Composable () -> Unit) {
+  // The keyboard of the chat underneath would cover the buttons.
+  val keyboard = LocalSoftwareKeyboardController.current
+  val focus = LocalFocusManager.current
+  LaunchedEffect(Unit) { focus.clearFocus(); keyboard?.hide() }
+  // Back must not walk through the screens under the call. It ends nothing: End does.
+  if (own) { BackHandler(onBack = back); content() }
+  else Dialog(back, DialogProperties(dismissOnClickOutside = false, usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    // The page is dark in both themes: light icons in the bars.
+    val view = LocalView.current
+    val window = (view.parent as? DialogWindowProvider)?.window
+    // Nobody touches the screen in a video call.
+    DisposableEffect(view, awake) { view.keepScreenOn = awake; onDispose { view.keepScreenOn = false } }
+    LaunchedEffect(window) { window?.let { w -> WindowCompat.getInsetsController(w, w.decorView).run { isAppearanceLightStatusBars = false; isAppearanceLightNavigationBars = false } } }
+    content()
+  }
 }
 
 internal enum class CallPhase { Ringing, On, Over }

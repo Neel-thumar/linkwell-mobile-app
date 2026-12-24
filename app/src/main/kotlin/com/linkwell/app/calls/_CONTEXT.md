@@ -17,6 +17,8 @@ Verified: 2026-12-24
 - Careful: "on screen" is [AppScreen](../AppScreen.kt), which ignores the call page. `shownCaller` hides the name while app lock or "Hide my chats" is on.
 ### [RingNotification.kt](./RingNotification.kt)
 - Does: incoming call with the app closed: CallStyle, full-screen intent, channel `ringing` (ringtone, insistent), ends at `expiresInSeconds`. `DeclineReceiver` works in a fresh process too. Answer opens the activity directly: Android forbids going through a receiver.
+### [RungCall.kt](./RungCall.kt)
+- Does: remembers the ringing call (ids only) over the end of the process. `CallController.pushedEnd` in a new process turns it into the missed notice and the line in the chat; answered or declined calls are cleared. Without it a call whose process Android ended left no trace.
 ### [CallActivity.kt](./CallActivity.kt)
 - Does: the only page allowed over the phone's lock screen: `CallOverlay(OwnCallPage)` and nothing else, own task, closes with the call. Picks a call up again from the ids in its intent when the process is new; "already ended" for 2.5 s when it is over.
 - Careful: the microphone service may start only while this page is visible, so Answer waits for `withResumed`. A missing permission is asked for after unlocking the phone.

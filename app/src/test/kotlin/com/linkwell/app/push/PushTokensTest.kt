@@ -117,4 +117,11 @@ class PushTokensTest {
     hub.enabled = false; settle()
     assertEquals(emptyList<String>(), log); assertFalse(memory.hasToken)
   }
+
+  @Test fun `a push for the account before is not for this one`() = runBlocking {
+    assertFalse(tokens.belongsTo("me")); settle()
+    assertTrue(tokens.belongsTo("me")); assertFalse(tokens.belongsTo("somebody else"))
+    google.offline = true; tokens.end(); tokens.finishDrop()
+    assertFalse("signed out, but Google does not know yet", tokens.belongsTo("me"))
+  }
 }

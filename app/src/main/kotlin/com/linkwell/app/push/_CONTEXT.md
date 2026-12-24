@@ -11,6 +11,7 @@ Verified: 2026-12-24
 ### [PushTokens.kt](./PushTokens.kt)
 - Does: `settle` (register, or remove when Android blocks notifications), `end` + `finishDrop` (sign-in over). Rule: a token never rings the phone for an account that left it. Tested by [PushTokensTest](../../../../../../test/kotlin/com/linkwell/app/push/PushTokensTest.kt).
 - Careful: `PushMemory` (prefs `push`) survives sign-out on purpose: a deletion that failed offline is done first next time.
+- `belongsTo`: `PushCenter.received` drops a push while an old token's deletion is pending or the token was registered by another sign-in, so nothing alerts for the account before.
 ### [PushSource.kt](./PushSource.kt)
 - Does: starts Firebase from BuildConfig values (from `.local/google-services.json`, see [build script](../../../../../../../build.gradle.kts)); `start` returns null without them = no push. `SavedPushMemory`.
 ### [PushCenter.kt](./PushCenter.kt)

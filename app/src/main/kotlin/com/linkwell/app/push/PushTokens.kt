@@ -60,6 +60,9 @@ class PushTokens(private val source: PushSource, private val memory: PushMemory)
     status.copy(registered = true)
   }
 
+  /** Is a push that arrives now meant for the sign-in [who]? The hub may not know yet that the one before it is over. */
+  fun belongsTo(who: String) = !memory.dropPending && memory.registeredFor == who
+
   /** The sign-in is over. Remembered at once; [finishDrop] does it. */
   fun end() { if (memory.hasToken) memory.dropPending = true }
 

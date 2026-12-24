@@ -33,15 +33,17 @@ The hub pushes `chat.message` by itself, but every chat this app creates is a JS
 
 ## Careful
 - Live: a peer's new photo or name, or a peer who joins another of my chats, sends no frame. The app sees it at the next full check (start, reconnect, pull to refresh) or when an unknown device comes online.
-- Firebase knows only `com.linkwell.app`. LinkWell Dev (`.debug`) may be refused a token (unverified); then the owner adds that package in the Firebase console.
+- Firebase lists only `com.linkwell.app`, but LinkWell Dev (`.debug`) gets a token and pushes all the same (tried 2026-12-24).
 - Never open or copy `service-account.json` in the hub's folder: the server's secret.
 - Force-stopped apps get no push; OPPO's battery rules can do the same to swiped-away apps (unverified).
+- OPPO hides every banner, calls included, while its game mode counts a game as open (Chess in the background was enough). Sound, notification list and the lock-screen page still work. Android's own reason: `adb shell dumpsys activity service com.android.systemui/.SystemUIService NotifInterruptLog`.
 - The owner's old rule "no background work until the hub has push" is met by this: nothing runs in the background, Google wakes the app.
 
 ## Status
 - 2026-12-24 Hub: WebSocket, push, push-calls and push-notify are on in production.
 - 2026-12-24 Part A (live) merged into `live-push`. Checked against the real hub code on the laptop ([LiveHubTest](../core/src/test/kotlin/com/linkwell/core/LiveHubTest.kt), `live connection ...`): missed messages, five quick ones in order without doubles, reaction, read tick, typing, ring and its end, goodbye, coming back, device switched off (4401). Not tried: the app's own loop on a phone, network changes, hub restart.
-- 2026-12-24 Part B (push) merged, JVM-tested, not yet on a phone: [app/push](../app/src/main/kotlin/com/linkwell/app/push/_CONTEXT.md), [app/calls](../app/src/main/kotlin/com/linkwell/app/calls/_CONTEXT.md). Texts and files send `notify: true`; edits, deletes, reactions, renames and computer commands leave it out (JSON chats then push nothing).
+- 2026-12-24 Part B (push) merged, JVM-tested: [app/push](../app/src/main/kotlin/com/linkwell/app/push/_CONTEXT.md), [app/calls](../app/src/main/kotlin/com/linkwell/app/calls/_CONTEXT.md). Texts and files send `notify: true`; edits, deletes, reactions, renames and computer commands leave it out (JSON chats then push nothing).
+- 2026-12-24 Tried on the owner's OPPO (Android 17, LinkWell Dev, local hub with push), all good: message with the process gone (1.4 to 5 s) and tap opening the chat; edit, reaction and delete silent; mute silent while calls still ring; call with the process gone, answered and declined from the notification; call with the screen off shows its page over the lock, and the lock stays after it; message while the hub was out of reach arrives on return. Audio of a pushed call needs two real phones: not tried. Also open: battery rules after a swipe-away, a real network change, microphone permission missing over the lock.
 
 ## Related
 - [sync](./sync.md), [core/live](../core/src/main/kotlin/com/linkwell/core/live/_CONTEXT.md), [app sync](../app/src/main/kotlin/com/linkwell/app/sync/_CONTEXT.md), [calls](./calls.md), [accounts and devices](./accounts-and-devices.md), [local chat features](./local-chat-features.md), hub spec: `/home/neel/commut/mobile-bridge/HUB-UPDATES.md` entry 2026-12-23 "WebSocket for everything while open"

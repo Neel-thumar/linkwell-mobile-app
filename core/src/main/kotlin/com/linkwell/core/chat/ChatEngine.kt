@@ -246,7 +246,8 @@ class ChatEngine(
 
   /** What presence frames said since the last [refreshPeers] was asked for. */
   private val peerFrames = ConcurrentHashMap<String, Pair<Boolean, String?>>()
-  private fun Peers.with(heard: Map<String, Pair<Boolean, String?>>) = copy(list = list.map { p -> heard[p.deviceId]?.let { (on, at) -> p.copy(online = on, lastSeenAt = at ?: p.lastSeenAt) } ?: p })
+  /** The hub's version only describes a state and comes back with it. After a frame ours describes nothing any more: null asks for a new list. */
+  private fun Peers.with(heard: Map<String, Pair<Boolean, String?>>) = if (heard.isEmpty()) this else copy(version = null, list = list.map { p -> heard[p.deviceId]?.let { (on, at) -> p.copy(online = on, lastSeenAt = at ?: p.lastSeenAt) } ?: p })
 
   internal suspend fun liveChats(): List<Chat> = store.chats().filter { !it.gone }
 

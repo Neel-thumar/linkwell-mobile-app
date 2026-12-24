@@ -263,6 +263,17 @@ class LiveSyncTest {
     assertEquals("carol", b.engine.peers.value.byDevice("dC")!!.name)
   }
 
+  @Test fun `who went away while the app was closed is not shown online`() = runTest {
+    // The hub's version stands for a state, so it is the same again once alice is back to offline.
+    hub.peers = listOf(PeerDto("dA", "alice", listOf("c1"), online = false))
+    val b = Phone(this); b.connect()
+    b.live.say("""{"version":1,"type":"presence","deviceId":"dA","online":true,"at":"2026-12-24T10:00:00Z"}"""); runCurrent()
+    assertTrue(b.engine.peers.value.byDevice("dA")!!.online)
+    b.live.end(LiveEnd.Lost); runCurrent()
+    b.connect()
+    assertFalse(b.engine.peers.value.byDevice("dA")!!.online)
+  }
+
   private fun call(event: String, id: String = "k", role: String = "callee") =
     """{"version":1,"type":"call","event":"$event","call":{"id":"$id","channelId":"c1","media":"video","status":"$event","role":"$role","peer":{"deviceId":"dA","name":"alice"}}}"""
 

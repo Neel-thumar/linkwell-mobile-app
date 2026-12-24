@@ -7,6 +7,7 @@ Verified: 2026-12-20
 
 ## Files
 ### [peer.py](./peer.py)
+- `send` and `sendfile` ask for a notification (`notify`) like the app, when the hub has `push-notify`.
 - Does: a second chat participant from the laptop: join from QR text, send/edit/delete/react/rename (group `name` op), `sendfile`/`getfiles` (file relay, same crypto as the app), `avatar` (profile photo; re-issues its token with device:write if needed), read (decrypts), list chats. Speaks protocol v1 with enc1.
 - Needs: Python `cryptography`; `.local/test-accounts.env` (HUB_URL, TEST_PASSWORD). Keeps its device token and chat keys in `.local/peer-<user>.json`.
 - Careful: keep it in step with [PayloadCodec](../core/src/main/kotlin/com/linkwell/core/protocol/PayloadCodec.kt) when the protocol changes; it doubles as an independent check of the wire format.
@@ -26,5 +27,6 @@ Verified: 2026-12-20
 - Also answers `stop` and `log` (parts of 20 lines), and keeps polling when the hub fails.
 - Careful: the hub lists messages newest first, so it sorts them; without that it ran a command twice. The pairing code lasts 10 minutes. Only the allow-listed phone device's messages are handled.
 ### [adb_ui.py](./adb_ui.py)
+- `tap` takes the first node that contains the text, `exact` the last one with exactly this text (buttons).
 - Does: reads the phone screen with uiautomator and taps by text (`dump`, `tap`, `xy`; importable). Used to drive the app on the owner's phone.
 - Careful: `tap("Delete")` hits the first node containing the text (dialog titles too): pick the exact node. Composer Send has a content-desc, not text.

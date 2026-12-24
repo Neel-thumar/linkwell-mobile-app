@@ -3,6 +3,7 @@
 
   tools/adb_ui.py dump            # all texts on screen (uiautomator)
   tools/adb_ui.py tap "Status"    # tap the first node whose text or content-desc contains this
+  tools/adb_ui.py exact "Turn on"  # tap the node with exactly this text
   tools/adb_ui.py xy 583 1516     # tap coordinates
 As a module: `import adb_ui; adb_ui.tap("Send"); adb_ui.texts()`. Needs `adb` on PATH and one device.
 Note: the first node containing the text wins ("Delete" also matches a dialog title): match exactly with `dump()` nodes when needed.
@@ -47,10 +48,21 @@ def tap(sub, wait=1.2):
     time.sleep(wait)
 
 
+def tap_exact(label, wait=1.2):
+    """Only a node whose whole text or content-desc is this; the last one, which is a dialog's button rather than its title."""
+    n = [n for n in dump() if label in (n.get("text"), n.get("content-desc"))]
+    if not n:
+        raise SystemExit("not found: " + label + " in " + str(texts()[:30]))
+    tap_xy(*center(n[-1]))
+    time.sleep(wait)
+
+
 if __name__ == "__main__":
     if sys.argv[1] == "dump":
         print("\n".join(texts()))
     elif sys.argv[1] == "tap":
         tap(sys.argv[2])
+    elif sys.argv[1] == "exact":
+        tap_exact(sys.argv[2])
     elif sys.argv[1] == "xy":
         tap_xy(sys.argv[2], sys.argv[3])

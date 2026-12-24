@@ -16,6 +16,8 @@ import com.linkwell.app.AppScreen
 import com.linkwell.app.push.PushEvent
 import com.linkwell.app.push.ringMs
 import com.linkwell.core.calls.CallState
+import com.linkwell.core.chat.CallLine
+import com.linkwell.core.chat.CallResult
 import com.linkwell.core.chat.Chat
 import com.linkwell.core.hub.CallPeerDto
 import com.linkwell.core.hub.HubException
@@ -125,11 +127,16 @@ class CallController(private val context: Context, private val container: AppCon
     if (by != Ringer.App) stopRinging()
     if (by != Ringer.Notification) RingNotification.cancel(context)
     if (state is CallState.Incoming) {
+      rung.note(state.call.id, state.call.channelId, state.call.video)
       if (by == Ringer.App) startRinging()
       else RingNotification.show(context, state.call, shownCaller(state.peerName, container.prefs.appLock.value, container.prefs.secureScreen.value))
     }
+    // Only what this process rang: a new one starts idle and must keep what the last one left.
+    else ringing.value?.let { rung.clear(it.first) }
     ringing.value = now
   }
+
+  private val rung = RungCall(context.getSharedPreferences("ringing", Context.MODE_PRIVATE))
 
   /**
    * A push reports a call. The hub connection may report the same one; the engine goes by its id. Returns when the phone rings
@@ -140,12 +147,14 @@ class CallController(private val context: Context, private val container: AppCon
     val longest = (s.caps.callPushedRingSeconds ?: s.caps.callRingSeconds) * 1000L
     var name = chatName(s, e.chatId)
     var left = ringMs(e.expiresAt, System.currentTimeMillis(), longest)
+    var unknown = false
     if (left == null || name == null) {
       // Over by this phone's clock, which may be wrong, or from a chat that is new here: only the hub knows.
       val call = withTimeoutOrNull(ASK_MS) {
-        try { s.hub.call(e.callId) } catch (_: HubException.NotFound) { return@withTimeoutOrNull null } catch (_: HubException) { null }
+        try { s.hub.call(e.callId) } catch (_: HubException.NotFound) { unknown = true; null } catch (_: HubException) { null }
       }
-      if (left == null && call?.status != "ringing") return
+      // Not a call of the person signed in here, or long over.
+      if (unknown || (left == null && call?.status != "ringing")) return
       name = name ?: call?.peer?.name
       left = left ?: longest
     }
@@ -155,14 +164,22 @@ class CallController(private val context: Context, private val container: AppCon
     }
   }
 
-  fun pushedEnd(callId: String) {
+  suspend fun pushedEnd(callId: String) {
     RingNotification.cancel(context, callId)
-    container.session.value?.calls?.onRingEnded(callId)
+    val s = withContext(Dispatchers.IO) { container.session.value } ?: return
+    val here = ringing.value?.first == callId
+    s.calls.onRingEnded(callId)
+    // Android ended the process that rang; its notification went on alone. Nobody else would tell of the missed call.
+    if (!here) rung.take(callId)?.let { (chatId, video) ->
+      runCatching { s.engine.addCallLine(chatId, CallLine(outgoing = false, video = video, result = CallResult.MISSED)) }
+      missed(chatId)
+    }
   }
 
   /** "Decline" on the notification. The process may be a new one that knows nothing of the call. */
   suspend fun declineFromNotification(callId: String) {
     RingNotification.cancel(context, callId)
+    rung.clear(callId)
     val s = withContext(Dispatchers.IO) { container.session.value } ?: return
     if ((s.calls.state.value as? CallState.Incoming)?.call?.id == callId) s.calls.decline()
     // Waited for here, also after decline(), which does it in the background: the process may be stopped right after this. Twice is harmless.

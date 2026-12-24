@@ -173,6 +173,9 @@ class Peer:
 
     def publish(self, chat_id, env, reply=None):
         body = {"payload": self.payload(chat_id, env)}
+        # As the app does: only real messages ask for a notification, and only on hubs that know the field.
+        if env["k"] in ("msg", "file") and "push-notify" in self.call("GET", "capabilities")["features"]:
+            body["notify"] = True
         if reply:
             body["replyTo"] = reply
         m = self.call("POST", f"channels/{chat_id}/messages", body, bearer=True)
