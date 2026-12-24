@@ -51,7 +51,7 @@ Verified: 2026-12-24
 3. `Identity.viaGoogle`: such an account has no password, so "sign in again" asks Google first (`proofFor`: PASSWORD, GOOGLE or EITHER; a phone added by code does not know, so EITHER). `signInAgainWithGoogle` never makes an account: an unknown Google account is a `DifferentAccountException`.
 - Why only LinkWell's own server (`DEFAULT_HUB_URL`): another server could name our client id, get a token made for our hub and sign in there as that person.
 - Google cannot be linked to an existing password account: whoever has one and uses Google gets a second, empty account. The username page says so.
-- Google Cloud (owner, project `linkwell-518715`, not the Firebase project): one OAuth client of type Android per build, package name + SHA-1 (values in the hub's HUB-UPDATES entry of 2026-12-24). Without it Google's dialog answers "cancelled" with a number (`[16] ...`), which `dialogProblem` tells apart from a person closing it; logcat tag `LinkWell` has the reason.
+- Google Cloud (owner, project `linkwell-518715`, not the Firebase project): one OAuth client of type Android per build, package name + SHA-1 (values in the hub's HUB-UPDATES entry of 2026-12-24); both exist since 2026-12-24. When one is missing, wrong or too new, Google's dialog answers "cancelled" with a number (`[16] ...`), which `dialogProblem` tells apart from a person closing it; logcat tag `LinkWell` has the reason.
 - Never log or store the ID token or the ticket.
 
 ## Related

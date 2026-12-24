@@ -30,6 +30,8 @@ Verified: 2026-12-23
 
 - 1.4.0 (versionCode 5, 2026-12-23): complete redesign and video calls (hub feature `video-calls`, live). Same release key, database schema unchanged (v5). The redesign was tested on a phone as a debug build; the signed release file itself was checked (key, version, server) but not installed.
 
+- 1.5.0 (versionCode 6): NOT released, prepared on 2026-12-24 from `google-sign-in`. Everything since 1.4.0: live connection, push for messages and calls, mute, Google sign-in, invites, phones signed out with their sign-in. New permissions: notifications, full-screen calls. Database schema unchanged (v5). Google sign-in in it depends on the OAuth client for `com.linkwell.app` with this key's SHA-1. Signed build checked 2026-12-24: package, version, key (SHA-1 E0:14:…:BF:E1, same as 1.4.0), production server; not installed anywhere yet.
+
 ## Careful
 - The release key must never change or be lost: Android refuses updates signed with another key. Back up `.local/linkwell-release.jks` and its properties file outside the laptop. Never commit them.
 - Release default server is production (HTTPS only); debug default is the local hub.

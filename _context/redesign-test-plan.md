@@ -90,5 +90,15 @@ Next session: 4.1 and 5.3 with the owner, then 2.x and 4.2 with two phones, 6.4.
 - Owner decides: camera inside the message field with mic turning into Send; no bottom bar; app unlocks if the phone offers no way to ask.
 - Merged and released as 1.4.0 on the owner's word, 2026-12-23 ([release](./release.md)).
 
+## Google sign-in on the phone
+Not run yet. LinkWell Dev, local hub, `adb reverse tcp:3000 tcp:3000`; the owner picks the Google account. Accounts made here are only in the local database.
+1. New person: username page, a taken username (`alice_test`), then the account is made.
+2. Sign out, Google again: straight in, same account.
+3. Close Google's dialog: no error shown.
+4. "Sign in again" with the right Google account; with another one it refuses and the chats stay.
+5. Turn the phone and switch apps on the username page.
+6. `[16] ...` in logcat (tag `LinkWell`): a new OAuth client can take time; then compare the installed APK's package name and SHA-1.
+7. Only after asking the owner: signed 1.5.0 as an update over 1.4.0, against production. Never uninstall the owner's app or sign out of their account without asking.
+
 ## Related
 - [root](../_CONTEXT.md), [acceptance checks](./redesign-behaviour.md#9-acceptance-checks), [screens](./redesign-screens.md), [core API](./redesign-core-api.md), [ui notes](../app/src/main/kotlin/com/linkwell/app/ui/_CONTEXT.md)
