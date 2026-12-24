@@ -14,6 +14,10 @@ Verified: 2026-12-23
 - Does: `IdentityRepository` (load/save `Identity`: server, deviceId, deviceName, token, username, appToken, linked, viaGoogle, password), `SecureChatKeys` (core `ChatKeys`, entries `chatkey:<chatId>` = newest key, `chatkeyold:<chatId>` = older keys joined by commas, so past messages stay readable after a key change).
 - `SecureChatKeys` keeps keys in memory (`forget` on sign-out), `version` counts key changes, `saveOlder` adds a key for reading only. `SecureInvites` (core `InviteStore`): the last chat code per chat. `SecureSignUpTokens` (core `SignUpTokens`, entries `signup:<invite id>`): open sign-up links.
 - Careful: saving an identity with an app token writes `password` as null, which deletes a stored password.
+### [Computers.kt](./Computers.kt)
+- Does: `Computers`: paired computers, encrypted in SecureStore (they hold the wake secret). `TerminalKey`: this phone's P-256 key in the Keystore. Both are erased at sign-out.
+- Used by: [terminal screens](../ui/terminal/_CONTEXT.md), `AppContainer.computers`.
+
 ### [HeldChatCode.kt](./HeldChatCode.kt)
 - Does: keeps `AppContainer.pendingChatCode` in the SecureStore (entry `heldcode`, with the scan time) for at most 7 days. `keep` saves every change; `load` at start. Used by [AppContainer](../AppContainer.kt); tested in [HeldThingsTest](../../../../../../test/kotlin/com/linkwell/app/data/HeldThingsTest.kt).
 - Careful: an entry that cannot be decrypted now is left alone. Never log the link.

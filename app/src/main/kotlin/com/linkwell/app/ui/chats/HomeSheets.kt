@@ -39,7 +39,7 @@ import kotlinx.coroutines.launch
 
 /** The ways to start something. Each one closes the sheet first. */
 /** [invite] null: this LinkWell does not let me invite people. */
-class NewChatActions(val showCode: () -> Unit, val scan: () -> Unit, val group: () -> Unit, val aiAgent: () -> Unit, val computer: () -> Unit, val invite: (() -> Unit)? = null)
+class NewChatActions(val showCode: () -> Unit, val scan: () -> Unit, val group: () -> Unit, val aiAgent: () -> Unit, val computer: () -> Unit, val invite: (() -> Unit)? = null, val terminal: (() -> Unit)? = null)
 
 @Composable
 internal fun NewChatSheet(actions: NewChatActions, onDismiss: () -> Unit) {
@@ -61,7 +61,8 @@ internal fun ColumnScope.NewChatRows(other: Boolean, onOther: (Boolean) -> Unit,
   } else {
     BackHandler { onOther(false) }
     SheetRow("AI agent", LwIcons.Agent, detail = "Chat with an AI app you use", onClick = after(actions.aiAgent))
-    SheetRow("Computer", LwIcons.Computer, detail = "Control your computer from this phone", onClick = after(actions.computer))
+    actions.terminal?.let { SheetRow("Terminal", LwIcons.Terminal, detail = "The real terminal of your Linux computer", onClick = after(it)) }
+    SheetRow("Computer", LwIcons.Computer, detail = "Give your own scripts commands from a chat", onClick = after(actions.computer))
     SheetRow("Back", LwIcons.ArrowBack) { onOther(false) }
   }
 }

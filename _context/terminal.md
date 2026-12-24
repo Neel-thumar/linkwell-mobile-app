@@ -1,7 +1,7 @@
 # Computer terminal on the phone (plan)
 > Context note. Follows the Context Notes Protocol: read `AGENTS.md` in the project root before editing this file or the code it describes.
 
-Summary: A real terminal of the user's own computer inside the app: real shell, colours, vim, htop, Ctrl+C, tabs. A small program on the computer runs the shell, the hub only passes encrypted bytes, the phone draws the screen. PLAN ONLY, nothing is built; the owner has not approved it yet.
+Summary: A real terminal of the user's own computer inside the app: real shell, colours, vim, htop, Ctrl+C, tabs. A small program on the computer runs the shell, the hub only passes encrypted bytes, the phone draws the screen. Step 0 (proof) in progress since 2026-12-25, approved by the owner; see Status. Linux only for now (owner, 2026-12-25); Windows and macOS later.
 Verified: 2026-12-25 (outside facts read at their source unless marked; nothing prototyped)
 
 ## How it will work
@@ -15,10 +15,21 @@ Verified: 2026-12-25 (outside facts read at their source unless marked; nothing 
 |---|---|---|---|
 | Phone screen | `org.connectbot:termlib` 0.4.0 (Apache-2.0, Compose, libvterm, minSdk 24, AAR 4.6 MB for 4 ABIs) | Native Compose, bytes in and bytes out, maintained, used by ConnectBot | Termux `terminal-view` (Apache-2.0, but `TerminalSession` is final and tied to a local process: needs a fork; the fallback). Termux app code is GPLv3: never copy it. xterm.js in a WebView: weaker keyboard and selection |
 | Protocol and encryption | SSH: `org.connectbot.sshlib:sshlib` 0.6.16 (Kotlin, custom transport, hardware signer hook) and Go `golang.org/x/crypto/ssh` | PTY, resize, exit code, tabs, flow control, SFTP and forward secrecy already specified and tested | Own protocol over `enc1`: no forward secrecy, everything to invent. Noise: only the crypto part |
-| Path | Hub relay first; WebRTC data channel (app has WebRTC, computer: `pion/webrtc`) later as a faster path | Relay always works. No TURN, so P2P alone fails on some networks | Sending it as chat messages: 1000 kept, database writes, 10 frames/s |
+| Path | Both: WebRTC data channel (app has WebRTC, computer: `pion/webrtc`) whenever it connects, hub relay otherwise. Relay is built first (step 1), direct path in step 2 | Relay always works. No TURN, so P2P alone fails on some networks | Sending it as chat messages: 1000 kept, database writes, 10 frames/s |
 | PTY | `creack/pty` on Linux and macOS (it has no Windows support), `aymanbagabas/go-pty` on Windows | | Python/Node: needs a runtime on the computer |
 
 `hubd` (cards and buttons, [protocol](./device-control-protocol.md)) stays as it is; this is a separate feature.
+
+## Waking the computer (so the hub may sleep)
+Idea to prove in step 0; it replaces a computer that waits on the hub all day.
+1. The computer holds one light connection to a small message service (`ntfy.sh`, free without an account, open source, can be self-hosted), not to the hub.
+2. Opening a terminal: the phone sends "wake" there and connects to the hub at the same time. The computer then connects to the hub, and leaves it again after 10 quiet minutes.
+3. The topic name is long and random, given at pairing. The message holds only a time and a signature; the computer ignores old or unsigned ones. The service learns that something was woken and both IP addresses, never content; a wake alone opens nothing (phone key still needed).
+- Cost: the first open after a quiet time still waits for the hub to start (up to a minute). The service is a third party without a promise to us: keep it behind one interface, with "stay connected to the hub" as the other setting.
+- Sleep: by itself after 10 quiet minutes without an open terminal, or at once with "Disconnect" in the app. Shells and running commands go on. `linkwell pause` (computer) also drops the wake connection: nothing can reach it until `linkwell resume`.
+- On the direct path both sides close their hub sockets once it is stable, so the hub can sleep during a long session; if it drops, both go back to the hub (computer woken again if needed).
+- This wakes `linkwell`, not a suspended or switched-off computer. Wake-on-LAN needs another device in the same network: not planned. Setting "keep awake while plugged in" (off by default).
+- No online dot while the computer waits this way: show "last used", and find out on open.
 
 ## Connecting a computer (one scan)
 1. The website shows the install command for the visitor's system. It installs `linkwell` and starts it.
@@ -41,6 +52,7 @@ Verified: 2026-12-25 (outside facts read at their source unless marked; nothing 
 ## Phone UI
 - Home: a computer is a row with a terminal icon and online dot. Entry: New › Connect something else › Computer. Two kinds there: "Terminal" and today's "Buttons from my script".
 - Screen: full-size terminal, tabs on top, key row above the keyboard: Esc, Tab, Ctrl, Alt, arrows, `/ - | ~`, more by swipe. Ctrl and Alt: tap = next key, double tap = stays on.
+- Several terminals per computer (owner, 2026-12-25), up to 8, like Windows Terminal: tabs on top, swipe or tap to switch, + opens one, a list shows each with its name, running program and folder, with Rename and Kill. Closing the page only leaves; Kill asks first when a program is running. Laptop side: SSH exec words `terminals`, `kill <id>`, `rename <id> <name>` (no other program can be run that way).
 - Two ways to type, one switch: **Keys** (each key goes straight to the shell, needed for vim, htop, passwords) and **Line** (a normal text box: edit, voice, history, saved commands, Send). Line switches to Keys by itself when a full-screen program starts.
 - Pinch = text size, long press = select and copy, paste of several lines asks first, links open on tap, a volume-key option for Ctrl.
 - Saved commands ("Snippets"): name plus text, run or only insert.
@@ -60,11 +72,12 @@ Verified: 2026-12-25 (outside facts read at their source unless marked; nothing 
 - Start by itself: `systemd --user` on Linux (`enable-linger` only if it must run before login), LaunchAgent on macOS, start at logon on Windows. No admin rights.
 - Sessions: up to 8, last 1 MB of output each, kept until the shell exits. A session ends when `linkwell` or the computer restarts.
 - Keeps the computer awake while a terminal is open. A computer that sleeps or is off cannot be reached: say so, do not promise more.
+- Sessions are kept by `linkwell` itself. tmux only as an option later: it survives restarts of `linkwell` and can be opened on the computer too, but it takes over scrolling and must be installed.
 - It opens a NEW shell. It cannot take over a terminal window that is already open on the computer. For that later: `linkwell attach`, or tmux.
 
 ## Costs and limits found
-- Render Free sleeps after 15 min without inbound traffic; a WebSocket message counts as traffic. A waiting computer therefore keeps it awake: about 744 of the 750 free hours in a 31-day month. A second free service in the same workspace would push it over, and then ALL free services stop until next month.
-- Render Hobby includes 5 GB outbound per month for everything; more is $0.15/GB, or without a card everything stops until next month. Relayed output counts once. Hence compression, limits and later the direct path.
+- Render Free sleeps after 15 min without inbound traffic; a WebSocket message counts as traffic. A computer waiting on the hub therefore keeps it awake (avoided by [waking](#waking-the-computer-so-the-hub-may-sleep)): about 744 of the 750 free hours in a 31-day month. A second free service in the same workspace would push it over, and then ALL free services stop until next month.
+- Render Hobby includes 5 GB outbound per month for everything; more is $0.15/GB, or without a card everything stops until next month. Relayed output counts once. Hence compression, limits and the direct path.
 - An idle relay socket must cause no Neon queries (same rule as `/live`).
 - Speed: a warm request laptop to hub took 77 to 89 ms on 2026-12-25. Typing crosses the hub both ways, so expect roughly 150 ms per key on good networks (estimate).
 - Windows: an unsigned download gets a strong SmartScreen warning. Azure signing is for organisations in USA, Canada, EU, UK and individuals in USA and Canada; an ordinary certificate costs $150 to 300 a year and still needs time. Virus scanners may distrust a new remote-shell program (unverified).
@@ -74,17 +87,27 @@ Verified: 2026-12-25 (outside facts read at their source unless marked; nothing 
 Each step ends with something that can be tried.
 0. **Proof** (throwaway): `linkwell` on this Debian laptop, minimal relay on the local hub, bare termlib screen on the phone. Must pass: vim, htop, a coloured `ls`, Ctrl+C on `yes`, rotate, 10 MB of output without freezing, Gboard input. Measure delay and bytes per minute. If termlib fails: fork Termux `terminal-view`.
 1. **Linux, for the owner**: pairing by QR, pinned keys, phone lock, reattach, tabs, service, tests in `core` and Go.
-2. **Good to use**: key row, Line mode, saved commands, themes, all error texts, large font, TalkBack.
-3. **Website and release**: page, scene, install script, docs, `llms.txt`, app release. A security review first.
-4. **Windows**, then **macOS**, each tried on a real machine before its button goes live.
-5. **Later**: direct path (WebRTC), "command finished" push, files by SFTP, `linkwell attach`, any SSH server.
+2. **Direct path** (owner expects peer to peer, 2026-12-25): start on the relay at once, try WebRTC beside it, move over when it connects, fall back when it drops; the SSH session must survive the move. Show "Direct" or "Through the hub". Test: same Wi-Fi, mobile data, a network change.
+3. **Good to use**: key row, Line mode, saved commands, themes, all error texts, large font, TalkBack.
+4. **Website and release**: page, scene, install script, docs, `llms.txt`, app release. A security review first.
+5. **Later**: Windows and macOS (each tried on a real machine first), "command finished" push, files by SFTP, `linkwell attach`, any SSH server.
 
 App code: `core/terminal/` (transport, session, pairing; JVM tests against a real Go server), `app/.../ui/terminal/` (screens), QR kind in [QrLinks.kt](../core/src/main/kotlin/com/linkwell/core/links/QrLinks.kt).
 
+## Looked at: Tailscale plus OpenSSH (2026-12-25)
+Works today without any code of ours, and the hub is not involved. Not the product, because every user would need a Tailscale account and app on both sides and root on the computer, and Android runs only one VPN at a time. Kept from it: the wake message, tmux as an option, and "any SSH server" (step 5): the phone side is a normal SSH client, so it could also open a computer reached over Tailscale.
+
+## Status
+- 2026-12-25 Tried on the owner's OPPO over USB with `tools/terminal_proof.sh` (no hub): connecting 3.0 s first, 1.4 s when coming back to the same shell; colours, Ctrl+C during a flood, `top`, `nano`. Its "monospace" is proportional, so the app uses the bundled mono font.
+- Built: app side on branch `terminal` ([screens](../app/src/main/kotlin/com/linkwell/app/ui/terminal/_CONTEXT.md), [core](../core/src/main/kotlin/com/linkwell/core/terminal/_CONTEXT.md)), hidden until the hub offers `terminal`. Computer side: https://github.com/Neel-thumar/linkwell-terminal, 0.1.0 public; its PROTOCOL.md is the contract.
+- Hub: R-15 in the bridge, being built by the hub session.
+- Builds and tests run on GitHub (`.github/workflows/build.yml`, branch `terminal`): the laptop has too little memory next to other work. An APK from there has another debug signature: sign it again with this laptop's debug key before installing over LinkWell Dev.
+- Next: when the hub is live, pair the phone for real, then version bump, merge, release and R-16. Not tried yet: pairing with a real hub, mobile network, long absence and wake after sleep, delay through Render.
+- sshlib stays at 0.6.12: from 0.6.16 it needs a newer Kotlin than 2.3.
+
 ## Open questions for the owner
-- Hub awake all the time because of a waiting computer: fine on Render Free, or only while "Remote access" is switched on?
+- Is a third-party wake service (ntfy.sh) fine?
 - For everyone who has an account, or first only for the owner's account?
-- Is there a Windows PC and a Mac to test on?
 
 ## Related
 - [live and push](./live-and-push.md), [calls](./calls.md), [QR links](./qr-links.md), [accounts and devices](./accounts-and-devices.md), [device control protocol](./device-control-protocol.md), [release](./release.md)

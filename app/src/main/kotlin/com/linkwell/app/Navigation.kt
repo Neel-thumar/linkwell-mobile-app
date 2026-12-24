@@ -152,6 +152,8 @@ private fun AppNavigation(id: String?, models: ViewModelStoreProvider) {
 @Composable
 private fun FromOutside(stack: NavBackStack<NavKey>, go: Navigator, signedIn: Boolean) {
   val container = LocalContext.current.app.container
+  val computerCode by container.pendingComputer.collectAsStateWithLifecycle()
+  LaunchedEffect(computerCode, signedIn) { if (computerCode != null && signedIn) go.bringUp(ComputersKey) }
   val agentLink by container.pendingAgentLink.collectAsStateWithLifecycle()
   val chatCode by container.pendingChatCode.collectAsStateWithLifecycle()
   // The link stays in the container (memory) until its question is answered; a held chat code survives signing in.
@@ -257,6 +259,8 @@ private fun EntryProviderScope<NavKey>.youEntries(go: Navigator) {
   entry<UpdateKey> { k -> UpdateScreen(back = go.leave(k)) }
   // Signing out empties the session, which switches to the signed-out stack by itself.
   entry<SignOutKey> { k -> SignOutScreen(open = go::open, back = go.leave(k)) }
+  entry<ComputersKey> { k -> com.linkwell.app.ui.terminal.ComputersScreen(openTerminal = { go.open(TerminalKey(it)) }, back = go.leave(k)) }
+  entry<TerminalKey> { k -> com.linkwell.app.ui.terminal.TerminalScreen(k.computerId, back = go.leave(k)) }
   entry<ComputerSetupKey> { k -> ComputerSetupScreen(k.chatId, back = go.leave(k), openChat = go::chat) }
 }
 

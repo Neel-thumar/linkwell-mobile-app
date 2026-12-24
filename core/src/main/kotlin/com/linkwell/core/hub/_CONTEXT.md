@@ -24,6 +24,7 @@ Verified: 2026-12-24
 - Does: typed failures (Unauthorized, Forbidden, NotFound, Conflict 409, Gone 410, BadRequest, RateLimited, Server, Network). UI maps them in `ui/common/Ui.kt friendlyError`.
 ### [HubCapabilities.kt](./HubCapabilities.kt)
 - Does: every hub limit, poll interval and feature in one place. Defaults = oldest supported hub; `from(CapabilitiesResponse)` overlays the hub's limits and `features`. Flags: `appSessions`, `changesFeed` (changes + changes-wait + wait > 0), `deviceSignOut`, `sessionDevice`, `userInvites` (comes and goes with the admin's setting), `readEvents`, `presence`, `avatars`, `blobs`, `calls` (+ `stunServers`, `callRingSeconds`, `callSetupSeconds`, `callSignalMaxBytes`), `videoCalls` (`video-calls` and `calls`); limits incl. `avatarMaxBytes`, `blobMaxBytes`, `blobTtlDays`; `fromHub`.
+- Terminal relay: `terminal`.
 - Push: `push`, `pushCalls`, `pushNotify` (publish takes `notify`), `callPushedRingSeconds`; `callSetupMs` never cuts the ringing short.
 - Careful: new hub features must be gated on a flag here; production gets them only after the owner releases. See [sync topic](../../../../../../../../_context/sync.md#future-switches-where-to-change).
 

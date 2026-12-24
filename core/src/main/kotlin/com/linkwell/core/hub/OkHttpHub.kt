@@ -310,6 +310,10 @@ class OkHttpHub(
     callUnit(request("devices/me/channels/$channelId/mute", "PUT", until?.let { obj { put("until", it) } }).bearer())
   override suspend fun unmute(channelId: String) = callUnit(request("devices/me/channels/$channelId/mute", "DELETE", null).bearer())
 
+  // ---- terminal ----
+  /** Leaves [payload] (sealed, the hub cannot read it) for the computer that waits at [linkId]. Once only; 404 = the code ran out. */
+  suspend fun answerTerminalLink(linkId: String, payload: String) = callUnit(request("terminal/links/$linkId", "PUT", obj { put("payload", payload) }).bearer())
+
   /** The live connection (hub `liveWebSocket`), with the same token and connection set-up. */
   fun live(): com.linkwell.core.live.LiveConnector = com.linkwell.core.live.OkHttpLive(http, api.resolve("live")!!, deviceToken)
 

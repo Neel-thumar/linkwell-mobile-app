@@ -18,8 +18,8 @@ android {
     applicationId = "com.linkwell.app"
     minSdk = 26
     targetSdk = 37
-    versionCode = 6
-    versionName = "1.5.0"
+    versionCode = 7
+    versionName = "1.6.0"
     // Server the app suggests on the sign-in screen. Debug builds point at the
     // local hub (adb reverse tcp:3000 tcp:3000 makes it reachable on any device).
     buildConfigField("String", "DEFAULT_HUB_URL", "\"https://communication-hub.onrender.com\"")
@@ -92,6 +92,8 @@ dependencies {
   implementation(libs.androidx.compose.material3)
   implementation(libs.androidx.compose.material.icons)
   debugImplementation(libs.androidx.compose.ui.tooling)
+  // Terminal proof (src/debug only for now): draws the terminal. Adds about 1 MB per CPU type.
+  implementation(libs.termlib)
 
   implementation(libs.androidx.navigation3.ui)
   implementation(libs.androidx.navigation3.runtime)
