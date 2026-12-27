@@ -97,6 +97,14 @@ App code: `core/terminal/` (transport, session, pairing; JVM tests against a rea
 ## Looked at: Tailscale plus OpenSSH (2026-12-25)
 Works today without any code of ours, and the hub is not involved. Not the product, because every user would need a Tailscale account and app on both sides and root on the computer, and Android runs only one VPN at a time. Kept from it: the wake message, tmux as an option, and "any SSH server" (step 5): the phone side is a normal SSH client, so it could also open a computer reached over Tailscale.
 
+## Shared with the computer's windows (built 2026-12-27, not released)
+The owner asked for one terminal on phone and computer. Branch `shared` in linkwell-terminal (`linkwell new/attach/list`, many screens per shell, sizes: its PROTOCOL.md) and `shared-terminal` here ("Computer size" / "Phone size" key, zoom and pan).
+- A window opened the normal way cannot be joined: it must start with `linkwell new` or be a phone's terminal (`linkwell attach`).
+- A `new` shell ends with its window unless a phone shows it (`--keep`). Restarting linkwell ends all shells, the computer's windows included.
+- Every new window through linkwell by itself: left out until this has proved stable.
+- Tried: Go tests with real shells and windows, the core test against the real program, the debug APK builds. NOT tried: the screen on any device (zoom, pan, size key), a real desktop terminal.
+- Old app with new computer: no size choice, typing gives the terminal the phone's size. New app with old computer: as before.
+
 ## Status
 - 2026-12-25 Tried on the owner's OPPO over USB with `tools/terminal_proof.sh` (no hub): connecting 3.0 s first, 1.4 s when coming back to the same shell; colours, Ctrl+C during a flood, `top`, `nano`. Its "monospace" is proportional, so the app uses the bundled mono font.
 - Built: app side on branch `terminal` ([screens](../app/src/main/kotlin/com/linkwell/app/ui/terminal/_CONTEXT.md), [core](../core/src/main/kotlin/com/linkwell/core/terminal/_CONTEXT.md)), hidden until the hub offers `terminal`. Computer side: https://github.com/Neel-thumar/linkwell-terminal, 0.1.0 public; its PROTOCOL.md is the contract.

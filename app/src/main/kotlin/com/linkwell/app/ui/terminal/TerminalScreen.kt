@@ -137,14 +137,22 @@ internal fun Terminals(model: TerminalModel, back: () -> Unit) {
       Box(Modifier.weight(1f).fillMaxWidth()) {
         model.screen?.let { em ->
           key(em) {
-            Terminal(
-              em, Modifier.fillMaxSize(), typeface = font ?: android.graphics.Typeface.MONOSPACE, initialFontSize = 12.sp,
-              backgroundColor = TerminalPaper, foregroundColor = TerminalInk, keyboardEnabled = state == LineState.Ready, modifierManager = mods,
-            )
+            val face = font ?: android.graphics.Typeface.MONOSPACE
+            val whole = model.computerSize.takeIf { model.following }
+            ZoomedScreen(whole, face) { modifier, biggest ->
+              Terminal(
+                em, modifier, typeface = face, initialFontSize = 12.sp,
+                minFontSize = if (whole != null) SMALLEST_SP.sp else 6.sp, maxFontSize = biggest,
+                backgroundColor = TerminalPaper, foregroundColor = TerminalInk, keyboardEnabled = state == LineState.Ready, modifierManager = mods,
+                forcedSize = whole?.let { it.rows to it.cols },
+              )
+            }
           }
         }
       }
-      KeyRow(model, mods, paste)
+      // Two sizes to choose from: the computer has a window on it, or started it.
+      val twoSizes = model.sized && (model.following || all.any { it.id == front && (it.computer || it.open) })
+      KeyRow(model, mods, paste, twoSizes)
     }
     LwSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).imePadding())
   }
@@ -173,9 +181,11 @@ private fun Line(text: String) = Text(text, color = Amber, fontSize = 14.sp, mod
 
 /** The keys a phone keyboard does not have. Numbers as libvterm has them. */
 @Composable
-private fun KeyRow(model: TerminalModel, mods: StickyKeys, paste: () -> Unit) {
+private fun KeyRow(model: TerminalModel, mods: StickyKeys, paste: () -> Unit, twoSizes: Boolean) {
   fun press(key: Int) { model.screen?.dispatchKey(mods.mask(), key); mods.clearTransients() }
   Row(Modifier.fillMaxWidth().background(KeyPaper).horizontalScroll(rememberScrollState())) {
+    // Says what is shown now; a tap changes to the other.
+    if (twoSizes) Key(if (model.following) "Computer size" else "Phone size", model.following) { model.otherSize() }
     Key("Esc") { press(4) }
     Key("Tab") { press(2) }
     Key("Ctrl", mods.ctrl) { mods.ctrl = !mods.ctrl }

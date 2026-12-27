@@ -12,6 +12,7 @@ import com.linkwell.core.terminal.TerminalInfo
 import com.linkwell.core.terminal.TerminalLine
 import com.linkwell.core.terminal.TerminalProblem
 import com.linkwell.core.terminal.TerminalShell
+import com.linkwell.core.terminal.TerminalSize
 import com.linkwell.core.terminal.wake
 import java.util.UUID
 import java.util.concurrent.TimeUnit
@@ -69,6 +70,27 @@ internal class TerminalModel(private val way: Way) : ViewModel() {
   private var typed = Channel<ByteArray>(Channel.UNLIMITED)
   private var size = 80 to 24
 
+  /** The terminal's size as the computer says it; null until then, or from a computer that does not. */
+  var computerSize by mutableStateOf<TerminalSize?>(null)
+    private set
+  /** Shown at the computer's size, not the phone's. */
+  var following by mutableStateOf(false)
+    private set
+  /** The computer says sizes, so this phone can follow them. */
+  var sized by mutableStateOf(false)
+    private set
+  private val chosen = mutableMapOf<String, Boolean>()
+
+  /** Between the computer's size and the phone's. */
+  fun otherSize() {
+    val t = _front.value ?: return
+    val s = shell ?: return
+    following = !following
+    chosen[t] = following
+    // Back to the phone's size: the screen takes the phone's size by itself and says so through onResize.
+    if (following) viewModelScope.launch { runCatching { s.follow() } }
+  }
+
   /** Runs while the screen is visible and unlocked. */
   suspend fun stay() {
     val called = withContext(Dispatchers.IO) { way.name() }
@@ -117,20 +139,35 @@ internal class TerminalModel(private val way: Way) : ViewModel() {
     // What was typed into another terminal, or while there was no line, must not arrive in this one.
     val keys = Channel<ByteArray>(Channel.UNLIMITED)
     typed = keys
-    val s = l.open(t, size.first, size.second)
+    val info = terminals.value.firstOrNull { it.id == t }
+    val wantsFollow = info != null && info.cols > 0 && (chosen[t] ?: info.computer)
+    following = false
+    sized = false
+    computerSize = null
+    val s = l.open(t, size.first, size.second, wantsFollow)
     try {
       shell = s
+      following = wantsFollow && s.sized
+      if (s.sized && info != null) computerSize = TerminalSize(info.cols, info.rows).takeIf { info.cols > 0 }
+      sized = s.sized
+      val start = computerSize.takeIf { following }
       val em = TerminalEmulatorFactory.create(
+        initialRows = start?.rows ?: size.second,
+        initialCols = start?.cols ?: size.first,
         defaultForeground = TerminalInk, defaultBackground = TerminalPaper,
         onKeyboardInput = { keys.trySend(it) },
-        onResize = { d -> size = d.columns to d.rows; viewModelScope.launch { runCatching { shell?.resize(d.columns, d.rows) } } },
+        // While following, the screen has the computer's size: that is not this phone's, so it is not sent back.
+        onResize = { d -> if (!following) { size = d.columns to d.rows; viewModelScope.launch { runCatching { shell?.resize(d.columns, d.rows) } } } },
       )
       screen = em
       state.value = LineState.Ready
       terminals.value = l.list()
       val writer = launch { for (b in keys) s.write(b) }
+      // The screen takes a new size at once, before the program's output for that size arrives.
+      val sizes = if (s.sized) launch { s.sizes.collect { computerSize = it; if (following) em.resize(it.rows, it.cols) } } else null
       for (b in s.output) em.writeInput(b)
       writer.cancel()
+      sizes?.cancel()
       // Null: the line broke, and the watch in [connected] notices it.
       if (s.exitCode() != null) after(t, l.list())
       else throw TerminalProblem.NotReachable(null)
@@ -170,7 +207,7 @@ internal class TerminalModel(private val way: Way) : ViewModel() {
   }
 
   companion object {
-    const val MOST = 8
+    const val MOST = 16
     /** Pings: a phone that changed networks must notice that the old line is dead. */
     val http: OkHttpClient by lazy { OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).readTimeout(0, TimeUnit.SECONDS).build() }
   }

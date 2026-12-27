@@ -9,7 +9,10 @@ import java.security.interfaces.ECPublicKey
 import java.security.spec.ECGenParameterSpec
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
@@ -100,6 +103,35 @@ class TerminalLineTest {
     assertEquals(listOf("one"), line.kill("two").map { it.id })
     for (rest in two.output) Unit
     one.write("echo c-${"$"}((2+2))\n".toByteArray()); one.until("c-4")
+    line.close()
+  }
+
+  @Test fun `a window of the computer and the phone share a shell`() = test {
+    // `script` gives the computer's command a terminal of its own, 120 wide.
+    val window = ProcessBuilder("script", "-qfc", "stty cols 120 rows 33; exec '${System.getenv("LINKWELL_TERMINAL_BIN")}/linkwell' new --keep", "/dev/null")
+      .apply { environment().putAll(mapOf("LINKWELL_HOME" to home.path, "SHELL" to "/bin/sh", "TERM" to "xterm")); environment().remove("LINKWELL_SESSION") }
+      .redirectOutput(File(home, "window.log")).start()
+    running += window
+    val line = TerminalLine.connect(http, computer, key)
+    var all = line.list()
+    while (all.isEmpty()) { delay(100); all = line.list() }
+    val t = all.single()
+    assertTrue("$t", t.computer && t.open && t.cols == 120 && t.rows == 33)
+    coroutineScope {
+      val sh = line.open(t.id, 40, 70, follow = true)
+      assertTrue(sh.sized)
+      val sizes = Channel<TerminalSize>(Channel.UNLIMITED)
+      val reading = launch { sh.sizes.collect { sizes.send(it) } }
+      assertEquals(TerminalSize(120, 33), sizes.receive())
+      sh.write("stty size\n".toByteArray()); sh.until("33 120") // typing while following changes nothing
+      sh.resize(40, 70)
+      assertEquals(TerminalSize(40, 70), sizes.receive())
+      sh.follow()
+      assertEquals(TerminalSize(120, 33), sizes.receive())
+      window.outputStream.run { write("echo typed-on-${"$"}((1+1))-computer\n".toByteArray()); flush() }
+      sh.until("typed-on-2-computer")
+      reading.cancel()
+    }
     line.close()
   }
 

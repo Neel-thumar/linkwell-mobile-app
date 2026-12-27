@@ -7,7 +7,7 @@ Verified: 2026-12-25
 
 ## Files
 ### [TerminalLine.kt](./TerminalLine.kt)
-- Does: one SSH connection: `connect` (host key pinned, phone key only), `open` a shell or return to it, `list`/`kill`/`rename`. `TerminalProblem` says why it failed; `OtherComputer` must never get a "go on" button.
+- Does: one SSH connection: `connect` (host key pinned, phone key only), `open` a shell or return to it (`follow`: keep the computer's size; `sizes` come on stderr), `list`/`kill`/`rename`. `TerminalProblem` says why it failed; `OtherComputer` must never get a "go on" button.
 - Careful: `sessionWindowSize` 256 KB bounds what still comes after Ctrl+C.
 ### [RelayTransport.kt](./RelayTransport.kt)
 - Does: the byte stream through the hub (WebSocket, binary frames). Everything in it is SSH.
