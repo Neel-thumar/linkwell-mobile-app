@@ -28,6 +28,8 @@ interface ChatStore {
   suspend fun clearChat(chatId: String, keepAfter: Long)
   /** The last row of [chatId] in chat order that has a cursor, hidden ones included; null when the chat is empty. */
   suspend fun newestMessage(chatId: String): ChatMessage?
+  /** The visible message of [chatId] from [senderDeviceId] whose raw text begins with [start] (an agent's card), or null. */
+  suspend fun messageByRawStart(chatId: String, senderDeviceId: String, start: String): ChatMessage?
   suspend fun lockedMessages(chatId: String): List<ChatMessage>
   /** Sender name of the newest readable message from another device in [chatId], or null. */
   suspend fun otherSenderName(chatId: String): String?

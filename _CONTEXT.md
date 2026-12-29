@@ -59,6 +59,7 @@ Hub bridge (local, outside this repo): read `/home/neel/commut/mobile-bridge/HUB
 - Build, sign and publish an APK; in-app updates: [releases](./_context/release.md)
 - Real terminal of the user's own Linux computer (hub feature `terminal`, program in github.com/Neel-thumar/linkwell-terminal): [terminal](./_context/terminal.md)
 - Voice and video calls (peer to peer, hub only passes set-up): [calls](./_context/calls.md)
+- Cards made of blocks from a program or agent (buttons, status, forms): [agent cards](./_context/agent-cards.md)
 - Tester feedback: key change, leave/delete/remove, device-control protocol, hand-over to parent project: [friend feedback plan](./_context/friend-feedback-plan.md), wire format for script control: [device control protocol](./_context/device-control-protocol.md)
 
 ## Project rules
@@ -102,6 +103,7 @@ Hub bridge (local, outside this repo): read `/home/neel/commut/mobile-bridge/HUB
 - 2026-12-18 On the emulator under memory pressure the Pixel Launcher and System UI show "isn't responding" dialogs. Disabling the launcher on the test AVD helped (`adb shell pm disable-user --user 0 com.google.android.apps.nexuslauncher`); launch the app with `adb shell am start -n com.linkwell.app.debug/com.linkwell.app.MainActivity`.
 
 ## Now
+- 2026-12-29 Branch `agent-cards` (from `main`): cards from a program on another computer, built and JVM-tested, not tried on a phone, not released. [What it is](./_context/agent-cards.md). The other side is built by another agent on the owner's Windows PC, which uses the hub's normal API (`/pair`, WebSocket, encrypted json chat); no hub change needed. Next: try on a phone together with that program, then release. The branch `shared-terminal` is separate and also waits.
 - 2026-12-25 v1.6.0 released here (tag v1.6.0): the real terminal of the user's computer; the owner paired by QR on production. Public as `android-v1.6.0`, website page `/terminal` live (R-16 done, both checked). Next: direct path (peer to peer). [Terminal status](./_context/terminal.md#status).
 - 2026-12-25 v1.5.0 released here on the owner's word (tag v1.5.0): live connection, push for messages and calls, mute, [Google sign-in](./_context/accounts-and-devices.md#google-sign-in-google-app-login), invites, phones signed out with their sign-in. `live-push` and `google-sign-in` are merged into `main`. Publishing by the hub requested as R-14 in the bridge. NOT tried, the owner chose to release without it: Google sign-in in the signed release app (other package name and OAuth client than Dev), "sign in again" with a different Google account, sign out then Google again ([results](./_context/redesign-test-plan.md#google-sign-in-on-the-phone)). If Google fails only in the release app, look at the OAuth client for `com.linkwell.app` first.
 - 2026-12-24 WebSocket while open, push while closed: [live and push](./_context/live-and-push.md); what is left to try stands under Status there.

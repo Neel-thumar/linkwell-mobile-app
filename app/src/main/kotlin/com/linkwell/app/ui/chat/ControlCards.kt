@@ -42,6 +42,8 @@ import com.linkwell.app.ui.theme.*
 import com.linkwell.core.chat.ChatMessage
 import com.linkwell.core.chat.SendState
 import com.linkwell.core.control.Arg
+import com.linkwell.core.control.Block
+import com.linkwell.core.control.CardAction
 import com.linkwell.core.control.Control
 import com.linkwell.core.control.ControlCodec
 import kotlinx.coroutines.delay
@@ -68,11 +70,16 @@ fun ControlRow(
   onSubmit: (Control.Form, JsonObject) -> Unit,
   /** What the computer asks about is dangerous. */
   dangerous: Boolean = false,
+  /** What this phone did on an agent's card, and what it can do there. */
+  acts: List<Control.Act> = emptyList(),
+  onAction: (Control.Card, CardAction) -> Unit = { _, _ -> },
+  onCardForm: (Control.Card, Block.Form, JsonObject) -> Unit = { _, _, _ -> },
+  onReply: () -> Unit = {},
   onRetry: () -> Unit,
 ) {
   val c = LinkWellTheme.colors
   when (control) {
-    is Control.Cmd, is Control.Tap, is Control.FormSubmit -> SentChip(m.body.orEmpty(), failed = m.state == SendState.FAILED, onRetry)
+    is Control.Cmd, is Control.Tap, is Control.FormSubmit, is Control.Act -> SentChip(m.body.orEmpty(), failed = m.state == SendState.FAILED, onRetry)
     is Control.Hello -> Unit
     else -> Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
       Column(
@@ -84,6 +91,8 @@ fun ControlRow(
           is Control.Menu -> MenuCard(control, onCmd)
           is Control.Form -> FormCard(control, control.id in answered, onSubmit)
           is Control.Job -> JobCard(control, onCmd)
+          is Control.Card -> AgentCard(control, m.senderName, acts, onAction, { f, v -> onCardForm(control, f, v) }, onReply)
+          else -> Unit // sent by this phone: drawn above
         }
       }
     }

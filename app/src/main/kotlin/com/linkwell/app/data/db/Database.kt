@@ -292,6 +292,9 @@ interface ChatDao {
   @Query("DELETE FROM reactions WHERE chatId = :chatId") suspend fun deleteReactions(chatId: String)
   @Query("DELETE FROM starred WHERE chatId = :chatId") suspend fun deleteStarred(chatId: String)
   @Query("DELETE FROM pending_ops WHERE chatId = :chatId") suspend fun deletePendingOpsOf(chatId: String)
+  /** An agent's card by its id (see CardCodec.rawStart). `substr`, because LIKE has wildcards an id may contain. */
+  @Query("SELECT * FROM messages WHERE chatId = :chatId AND content = 'CONTROL' AND senderDeviceId = :sender AND hidden = 0 AND substr(raw, 1, length(:start)) = :start LIMIT 1")
+  suspend fun byRawStart(chatId: String, sender: String, start: String): MessageEntity?
   /** The newest `hello` (a script's command list) of a chat, as stored raw JSON; null in ordinary chats. */
   @Query("SELECT raw FROM messages WHERE chatId = :chatId AND content = 'CONTROL' AND raw LIKE '{\"k\":\"hello\"%' ORDER BY COALESCE(cursor, 0) DESC LIMIT 1")
   fun latestHello(chatId: String): Flow<String?>

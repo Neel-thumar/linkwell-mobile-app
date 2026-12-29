@@ -72,7 +72,7 @@ import kotlinx.serialization.json.JsonObject
 
 /** The conversation as the list draws it, newest first. Made off the main thread. */
 @Immutable
-class Rows(val items: List<ChatItem>, val page: ChatPage, val answered: Set<String>) {
+class Rows(val items: List<ChatItem>, val page: ChatPage, val answered: Set<String>, val acts: Map<String, List<Control.Act>> = emptyMap()) {
   /** Place of each row by key; of every message in a line of locked ones too, so jumps and the reading place find it. */
   val index: Map<String, Int> = HashMap<String, Int>(items.size * 2).also { m ->
     items.forEachIndexed { i, it -> m[it.key] = i; if (it is ChatItem.Locked) it.ids.forEach { id -> m[id] = i } }
@@ -91,7 +91,7 @@ class Rows(val items: List<ChatItem>, val page: ChatPage, val answered: Set<Stri
 internal fun rowsOf(page: ChatPage, unread: UnreadStart?, today: LocalDate): Rows {
   val shown = collapseJobCards(page.messages)
   val anchor = unreadAnchor(page.messages, shown, unread?.localId)
-  return Rows(buildChatItems(shown, today = today, unreadFrom = anchor, unreadCount = unread?.count ?: 0).asReversed(), page, answeredCards(page.messages))
+  return Rows(buildChatItems(shown, today = today, unreadFrom = anchor, unreadCount = unread?.count ?: 0).asReversed(), page, answeredCards(page.messages), actsOf(page.messages))
 }
 
 /** Reactions of one message; equal ones do not redraw the row. */

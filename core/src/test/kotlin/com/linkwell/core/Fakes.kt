@@ -75,6 +75,8 @@ class FakeStore : ChatStore {
   override suspend fun message(serverId: String) = messages.values.firstOrNull { it.serverId == serverId }
   override suspend fun messageByLocalId(localId: String) = messages[localId]
   override suspend fun upsertMessage(message: ChatMessage) { messages[message.localId] = message }
+  override suspend fun messageByRawStart(chatId: String, senderDeviceId: String, start: String) =
+    messages.values.firstOrNull { it.chatId == chatId && it.senderDeviceId == senderDeviceId && !it.hidden && it.content == Content.CONTROL && it.raw?.startsWith(start) == true }
   override suspend fun lockedMessages(chatId: String) = messages.values.filter { it.chatId == chatId && it.content == Content.LOCKED && !it.hidden }
   override suspend fun otherSenderName(chatId: String) =
     messages.values.lastOrNull { it.chatId == chatId && !it.mine && it.content == Content.TEXT }?.senderName

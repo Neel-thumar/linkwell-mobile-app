@@ -109,6 +109,7 @@ import com.linkwell.core.chat.Peer
 import com.linkwell.core.chat.SendState
 import com.linkwell.core.chat.format
 import com.linkwell.core.control.Control
+import com.linkwell.core.control.CardCodec
 import com.linkwell.core.control.ControlCodec
 import java.io.File
 import java.util.UUID
@@ -324,12 +325,21 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
       if (cap?.gated == true || (h == null && cmd != null)) { model.waitForLock(action); askLock("Confirm “${cap?.label ?: cmd}”", "This runs on your computer") } else action()
     }
   }
+  /** Buttons and forms of an agent's card; a red button asks for the phone's own lock, also for the second time. */
+  fun sendAct(label: String, danger: Boolean, d: JsonObject) {
+    val go = { model.sendControl("act", d) }
+    if (danger) { model.waitForLock(go); askLock("Confirm “$label”", "This runs on your computer") } else go()
+  }
   fun runCommand(cmd: String, args: JsonObject?, onSent: () -> Unit = {}) = guarded(cmd) {
     onSent()
     model.sendControl("cmd", ControlCodec.cmdData(newId("c"), cmd, args, System.currentTimeMillis()))
   }
   fun retry(m: ChatMessage) {
-    if (m.content == Content.CONTROL) guarded((ControlCodec.parseRaw(m.raw, mine = true) as? Control.Cmd)?.cmd) { model.sendControlAgain(m) } else model.retry(m)
+    val act = if (m.content == Content.CONTROL) ControlCodec.parseRaw(m.raw, mine = true) as? Control.Act else null
+    if (act != null) {
+      val again = { model.sendControlAgain(m) }
+      if (act.danger) { model.waitForLock(again); askLock("Confirm “${act.label}”", "This runs on your computer") } else again()
+    } else if (m.content == Content.CONTROL) guarded((ControlCodec.parseRaw(m.raw, mine = true) as? Control.Cmd)?.cmd) { model.sendControlAgain(m) } else model.retry(m)
   }
   fun send() {
     if (!draft.text.trimStart().startsWith("/")) { model.send(); return }
@@ -373,12 +383,16 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
   val fileNow by rememberUpdatedState(::openFile)
   val commandNow by rememberUpdatedState { cmd: String, args: JsonObject? -> runCommand(cmd, args) }
   val replyNow by rememberUpdatedState(::reply)
+  val actNow by rememberUpdatedState { label: String, danger: Boolean, d: JsonObject -> sendAct(label, danger, d) }
   val events = remember(model) {
     MessageEvents(
       tap = { tapNow(it) }, actions = { actionsFor = it }, file = { m, a -> fileNow(m, a) }, uploads = model.uploads, cancelUpload = model::cancelUpload, reply = { replyNow(it) },
       quote = { q -> q.localId?.let { model.goTo(it) } }, react = model::react, command = { cmd, args -> commandNow(cmd, args) },
       confirm = { card, value -> model.sendControl("tap", ControlCodec.tapData(newId("t"), card.id, value, card.cmdHash)) },
       form = { form, values -> model.sendControl("form", ControlCodec.formData(newId("f"), form.id, values)) },
+      // The time is that of the tap: an answer to the lock question that takes long makes it old, and the computer refuses it.
+      action = { card, a -> actNow(a.label, a.danger, CardCodec.actionData(newId("a"), card, a, System.currentTimeMillis())) },
+      cardForm = { card, f, values -> actNow(f.submit, false, CardCodec.formData(newId("a"), card, f, values, System.currentTimeMillis())) },
     )
   }
   val dangerous = remember(rows, hello) { dangerousCommands(rows?.page?.messages.orEmpty(), hello) }

@@ -38,5 +38,6 @@ Status strip (online from hub presence, last seen), menu buttons from `hello`, c
 - Old apps show unknown kinds as nothing; the plain-text `fallbackText` is not used here (encrypted).
 
 ## Related
+- [agent cards](./agent-cards.md): kinds `card` and `act`
 - [friend feedback plan](./friend-feedback-plan.md), [message protocol](./message-protocol.md), [files](./files.md)
 - Script side bridge: `/home/neel/agent room/mobile-bridge/` (REQUESTS.md, SCRIPT-UPDATES.md)

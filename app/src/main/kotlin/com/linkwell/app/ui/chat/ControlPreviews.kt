@@ -16,8 +16,11 @@ import com.linkwell.core.chat.ChatMessage
 import com.linkwell.core.chat.Content
 import com.linkwell.core.chat.SendState
 import com.linkwell.core.control.Arg
+import com.linkwell.core.control.Block
 import com.linkwell.core.control.Button
 import com.linkwell.core.control.Cap
+import com.linkwell.core.control.CardAction
+import com.linkwell.core.control.CardConfirm
 import com.linkwell.core.control.Control
 import java.time.Instant
 
@@ -60,6 +63,23 @@ private fun Both(content: @Composable () -> Unit) = Row {
   Card(Control.Menu("m3", "Music", listOf(Button("Play", "play", null), Button("Pause", "pause", null), Button("Next song", "next", null))))
   Card(Control.Form("m4", null, "Say something", "echo", listOf(arg("text", "Text", required = true), arg("voice", "Voice", "choice", choices = listOf("Calm", "Loud")), arg("twice", "Say it twice", "bool"))))
 }
+@Composable private fun Agents() {
+  val stop = CardAction("a1", "Stop", "danger", null, CardConfirm("Stop session?", "Build worker", "Stop", "Cancel"), null, true, false)
+  val look = stop.copy(id = "a2", label = "Show log", style = "default", singleUse = false)
+  val ask = Control.Card("k1", 1, "Manager", "Build worker", "Needs you", listOf(
+    Block.Status("warning", "Needs you"), Block.Fields(listOf("Session" to "build worker", "Step" to "3 of 5")), Block.Progress(60.0, "Copying"), Block.Actions(listOf(stop, look)),
+  ), null)
+  Card(ask)
+  ControlRow(message(null), ask, emptySet(), { _, _ -> }, { _, _ -> }, { _, _ -> }, acts = listOf(Control.Act("x", "k1", 1, "a1", "Stop", true, System.currentTimeMillis()))) {}
+  Card(Control.Card("k2", 1, "", "", "", listOf(
+    Block.Text("**Done** with `tests`", true), Block.Items(listOf(Block.Item("Tests", "214 passed", "success", null), Block.Item("Lint", "2 problems", "error", look))),
+    Block.Table(listOf("File", "Lines"), listOf(listOf("main.kt", "120"), listOf("a_rather_long_file_name.kt", "8"))), Block.Code("exit 0"),
+    Block.Form("f", "Start", null, listOf(
+      Block.Input("n", "text", "Name", true, null, emptyList()), Block.Input("d", "date", "Day", false, null, emptyList()),
+      Block.Input("m", "multiselect", "Parts", false, null, listOf(Block.Option("a", "App"), Block.Option("b", "Server"))), Block.Input("t", "toggle", "Quiet", false, null, emptyList()),
+    )),
+  ), null))
+}
 @Composable private fun Bar() {
   CommandBar(hello, "", { _, _ -> }, {}, {})
   CommandBar(hello, "/s", { _, _ -> }, {}, {})
@@ -72,5 +92,7 @@ private const val LONG = "spec:width=720dp,height=2200dp,dpi=160"
 @Preview(device = LONG, fontScale = 2f) @Composable fun AnswersBig() = Both { Answers() }
 @Preview(device = PAGE) @Composable fun QuestionsBoth() = Both { Questions() }
 @Preview(device = LONG, fontScale = 2f) @Composable fun QuestionsBig() = Both { Questions() }
+@Preview(device = LONG) @Composable fun AgentsBoth() = Both { Agents() }
+@Preview(device = "spec:width=720dp,height=3200dp,dpi=160", fontScale = 2f) @Composable fun AgentsBig() = Both { Agents() }
 @Preview(device = PAGE) @Composable fun BarBoth() = Both { Bar() }
 @Preview(device = LONG, fontScale = 2f) @Composable fun BarBig() = Both { Bar() }

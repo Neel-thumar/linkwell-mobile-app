@@ -34,6 +34,7 @@ class RoomChatStore(private val dao: ChatDao, private val db: AppDatabase) : Cha
   override suspend fun message(serverId: String) = dao.message(serverId)?.toModel()
   override suspend fun messageByLocalId(localId: String) = dao.messageByLocalId(localId)?.toModel()
   override suspend fun upsertMessage(message: ChatMessage) = dao.upsertMessage(message.toEntity())
+  override suspend fun messageByRawStart(chatId: String, senderDeviceId: String, start: String) = dao.byRawStart(chatId, senderDeviceId, start)?.toModel()
   override suspend fun lockedMessages(chatId: String) = dao.locked(chatId).map { it.toModel() }
   override suspend fun otherSenderName(chatId: String) = dao.otherSenderName(chatId)
   override suspend fun attachment(messageLocalId: String) = dao.attachment(messageLocalId)?.toModel()

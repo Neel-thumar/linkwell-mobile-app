@@ -64,6 +64,8 @@ import com.linkwell.core.chat.Attachment
 import com.linkwell.core.chat.ChatMessage
 import com.linkwell.core.chat.Content
 import com.linkwell.core.chat.SendState
+import com.linkwell.core.control.Block
+import com.linkwell.core.control.CardAction
 import com.linkwell.core.control.Control
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -87,6 +89,8 @@ class MessageEvents(
   val command: (String, JsonObject?) -> Unit = { _, _ -> },
   val confirm: (Control.Confirm, String) -> Unit = { _, _ -> },
   val form: (Control.Form, JsonObject) -> Unit = { _, _ -> },
+  val action: (Control.Card, CardAction) -> Unit = { _, _ -> },
+  val cardForm: (Control.Card, Block.Form, JsonObject) -> Unit = { _, _, _ -> },
 )
 
 internal fun statusOf(m: ChatMessage, read: Boolean): MessageStatus? = when {

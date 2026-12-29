@@ -14,5 +14,9 @@ Verified: 2026-12-23
 - `collapseJobs`: one card per RUN: an update after done/failed/stopped starts a new card, because scripts reuse job numbers. The "running" reply is hidden once a card follows it.
 - Used by: [MessageApplier](../chat/MessageApplier.kt), [ChatEngine.sendControl](../chat/ChatEngine.kt).
 - Tests: [ControlTest](../../../../../../test/kotlin/com/linkwell/core/ControlTest.kt) parses every line of the script's own fixtures (`core/src/test/resources/control-v1.jsonl`, a copy of `/home/neel/agent room/fixtures/control-v1.jsonl`; refresh it when the script changes).
+### [Cards.kt](./Cards.kt)
+- Does: agent cards: `Block` types, `CardAction`, `CardCodec` (`card`, `act`, `actionData`, `formData`, `value`/`initial` for form inputs, `ordered`/`rawStart` to find a stored card). Spec: [agent cards](../../../../../../../../_context/agent-cards.md).
+- Used by: [Control.kt](./Control.kt), [MessageApplier](../chat/MessageApplier.kt), app [AgentCards](../../../../../../../../app/src/main/kotlin/com/linkwell/app/ui/chat/AgentCards.kt).
+- Tests: [CardsTest](../../../../../../test/kotlin/com/linkwell/core/CardsTest.kt).
 
 Drawn by: [ui notes](../../../../../../../../app/src/main/kotlin/com/linkwell/app/ui/_CONTEXT.md) (ControlCards, ControlBar).

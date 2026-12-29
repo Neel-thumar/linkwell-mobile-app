@@ -30,7 +30,10 @@ object ControlKind {
   const val JOB = "job"
   const val CMD = "cmd"
   const val TAP = "tap"
-  val all = setOf(HELLO, REPLY, CONFIRM, MENU, FORM, JOB, CMD, TAP)
+  /** An agent's card of generic blocks, and what this phone did on one ([CardCodec]). */
+  const val CARD = "card"
+  const val ACT = "act"
+  val all = setOf(HELLO, REPLY, CONFIRM, MENU, FORM, JOB, CMD, TAP, CARD, ACT)
   fun isControl(kind: String) = kind in all
 }
 
@@ -54,6 +57,10 @@ sealed interface Control {
   data class Cmd(val id: String, val cmd: String, val args: JsonObject?) : Control
   data class Tap(val id: String, val ref: String, val value: String) : Control
   data class FormSubmit(val id: String, val ref: String, val values: JsonObject) : Control
+  /** The newest [rev] of an id is the card. */
+  data class Card(val id: String, val rev: Int, val from: String, val thread: String, val text: String, val blocks: List<Block>, val expiresAt: java.time.Instant?) : Control
+  /** A button ([what] = its id) or a form ([what] = form id) used on the card [ref] while it was at [rev]. */
+  data class Act(val id: String, val ref: String, val rev: Int, val what: String, val label: String, val danger: Boolean, val ts: Long = 0) : Control
 }
 
 object ControlCodec {
@@ -101,6 +108,8 @@ object ControlCodec {
     )
     ControlKind.CMD -> Control.Cmd(d.str("id").orEmpty(), d.str("cmd") ?: return null, d["args"] as? JsonObject)
     ControlKind.TAP -> Control.Tap(d.str("id").orEmpty(), d.str("ref") ?: return null, d.str("value").orEmpty())
+    ControlKind.CARD -> CardCodec.card(d)
+    ControlKind.ACT -> CardCodec.act(d)
     else -> null
   }
 
@@ -125,6 +134,8 @@ object ControlCodec {
     is Control.Cmd -> "▶ " + (listOf(c.cmd) + (c.args?.values?.map { (it as? JsonPrimitive)?.content ?: it.toString() }.orEmpty())).joinToString(" ")
     is Control.Tap -> if (c.value == "yes") "✓ Confirmed" else "✗ Cancelled"
     is Control.FormSubmit -> "Form sent"
+    is Control.Card -> c.text
+    is Control.Act -> "▶ " + c.label.ifBlank { c.what }
   }
 
   // ---- what the phone sends ----
@@ -143,11 +154,11 @@ object ControlCodec {
 
   /**
    * [d] of a sent message as a new one: the script answers a repeated `id` with its first reply and refuses
-   * a `cmd` whose `ts` is older than five minutes.
+   * a `cmd` or `act` whose `ts` is older than five minutes.
    */
   fun again(kind: String, d: JsonObject, nowMs: Long): JsonObject = JsonObject(
     d + ("id" to JsonPrimitive(kind.take(1) + UUID.randomUUID().toString().take(8))) +
-      (if (kind == ControlKind.CMD) mapOf("ts" to JsonPrimitive(nowMs)) else emptyMap()),
+      (if (kind == ControlKind.CMD || kind == ControlKind.ACT) mapOf("ts" to JsonPrimitive(nowMs)) else emptyMap()),
   )
 
   /**

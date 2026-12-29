@@ -1,5 +1,7 @@
 package com.linkwell.core.chat
 
+import com.linkwell.core.control.CardCodec
+import com.linkwell.core.control.Control
 import com.linkwell.core.control.ControlCodec
 import com.linkwell.core.control.ControlKind
 import com.linkwell.core.crypto.Enc1Key
@@ -112,10 +114,20 @@ class MessageApplier(private val store: ChatStore, private val media: MediaStore
   private suspend fun applyControl(e: Envelope, dto: MessageDto, base: ChatMessage) {
     val d = e.data ?: return
     val control = ControlCodec.parse(e.kind, d, base.mine) ?: return
+    if (control is Control.Card) return applyCard(control, ControlCodec.raw(e.kind, CardCodec.ordered(d)), base)
     insert(base.copy(
       content = Content.CONTROL, body = ControlCodec.summary(control).take(2000),
       raw = ControlCodec.raw(e.kind, d), hidden = e.kind == ControlKind.HELLO,
     ))
+  }
+
+  /** A card with a known id replaces that one where it stands (like an edit), unless it is older. Only its own sender can. */
+  private suspend fun applyCard(card: Control.Card, raw: String, base: ChatMessage) {
+    val body = ControlCodec.summary(card).take(2000)
+    val shown = store.messageByRawStart(base.chatId, base.senderDeviceId, CardCodec.rawStart(card.id))
+    if (shown == null) return insert(base.copy(content = Content.CONTROL, body = body, raw = raw, hidden = false))
+    val rev = (ControlCodec.parseRaw(shown.raw) as? Control.Card)?.rev ?: 0
+    if (card.rev > rev) store.upsertMessage(shown.copy(body = body, raw = raw))
   }
 
   private suspend fun insert(message: ChatMessage) {

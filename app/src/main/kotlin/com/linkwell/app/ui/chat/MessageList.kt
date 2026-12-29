@@ -139,7 +139,8 @@ private fun Message(item: ChatItem.Msg, rows: Rows, look: ListLook, events: Mess
   when (m.content) {
     Content.SYSTEM -> ChatNote(m.body.orEmpty(), modifier, icon = remember(m.raw) { m.call }?.let { if (it.video) LwIcons.Videocam else LwIcons.Call })
     Content.CONTROL -> item.control?.let { control ->
-      Box(modifier) { ControlRow(m, control, rows.answered, events.command, events.confirm, events.form, dangerous = (control as? Control.Confirm)?.re in look.dangerous) { events.tap(m) } }
+      Box(modifier) { ControlRow(m, control, rows.answered, events.command, events.confirm, events.form, dangerous = (control as? Control.Confirm)?.re in look.dangerous,
+        acts = (control as? Control.Card)?.let { rows.acts[it.id] }.orEmpty(), onAction = events.action, onCardForm = events.cardForm, onReply = { events.reply(m) }) { events.tap(m) } }
     }
     else -> {
       val read = m.mine && m.cursor.let { it != null && it <= look.readUpTo }
