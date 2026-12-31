@@ -10,7 +10,7 @@ Verified: 2026-12-31
 3. Release signing reads git-ignored `.local/release-signing.properties` + `.local/linkwell-release.jks`. Without them the release APK is unsigned (cannot be installed).
 4. Copy APKs to `releases/v<version>/` (APKs git-ignored; README, NOTES.md and SHA256SUMS committed), then `git tag v<version>` and `gh release create v<version> … --notes-file releases/v<version>/NOTES.md`.
 5. Write `releases/v<version>/NOTES.md` for users ("What's new", light markdown: `##`, `-`, `**bold**`): it is shown inside the app's update screen.
-6. Ask the hub project (bridge REQUESTS.md) to run `scripts/publish-apk.sh <apk> --notes "$(cat NOTES.md)"`: that public release is what users and the in-app check see.
+6. Ask the hub project (bridge REQUESTS.md) to run `scripts/publish-apk.sh <apk> --notes "$(cat NOTES.md)"`: that public release is what users and the in-app check see. With the owner's word the app agent may do it (1.7.0): `--dry-run` first, then run it in `/home/neel/commut`, `pnpm web:test` and `web:build`, commit only `mobileApp.ts`, push `main` (Render deploys by itself), add a done line to the bridge.
 
 ## Where users get it
 - The hub's website home page ("Mobile app" section) offers the APK. The parent project publishes it as a GitHub release asset of its public repo (`Neel-thumar/communication-hub`, tag `android-v<version>`, file `linkwell-<version>.apk`) with `scripts/publish-apk.sh`, and lists version, size and SHA-256 in `commut/apps/admin-web/src/site/mobileApp.ts`.
@@ -34,7 +34,7 @@ Verified: 2026-12-31
 
 - 1.6.0 (versionCode 7, 2026-12-25): terminal of the user's computer (hub feature `terminal`, live). Same release key, database schema unchanged. APK 77 MB (terminal library for four processor types).
 
-- 1.7.0 (versionCode 8, 2026-12-31): voice mode and agent cards. Same release key, database schema unchanged. Needs `tools/fetch_voice_engine.sh` once before building. Voice was tested on the owner's phone as a debug build; cards were not tried with a real program.
+- 1.7.0 (versionCode 8, 2026-12-31): voice mode and agent cards. Same release key, database schema unchanged. APK 124 MB (voice engine for two processor types). Needs `tools/fetch_voice_engine.sh` once before building. Voice was tested on the owner's phone as a debug build; cards were not tried with a real program.
 
 ## Careful
 - `assembleRelease` with `--no-daemon -Pkotlin.compiler.execution.strategy=in-process` needs `"-Dorg.gradle.jvmargs=-Xmx1536m -XX:MaxMetaspaceSize=1g"`: with 512 MB metaspace it hangs without failing, and the old APK stays in the output folder. Always check the version of the APK.
