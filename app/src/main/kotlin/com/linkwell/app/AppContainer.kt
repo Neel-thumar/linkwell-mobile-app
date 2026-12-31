@@ -16,6 +16,7 @@ import com.linkwell.app.data.db.RoomChatStore
 import com.linkwell.app.data.db.UnreadStart
 import com.linkwell.app.ui.auth.GoogleWay
 import com.linkwell.app.ui.auth.forgetGoogle
+import com.linkwell.core.chat.onlyComputers
 import com.linkwell.core.account.AccountFlows
 import com.linkwell.core.account.ChatCode
 import com.linkwell.core.account.ChatRole
@@ -48,6 +49,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -75,6 +77,8 @@ class Session(
   autoFetch: (com.linkwell.core.chat.Attachment) -> Boolean,
   onAccountSignedOut: () -> Unit,
   peerLinks: com.linkwell.core.calls.PeerLinkFactory,
+  /** The device in a chat is a computer; a null device asks about the chat. */
+  val isComputer: suspend (chatId: String, device: com.linkwell.core.hub.CallPeerDto?) -> Boolean,
   invites: InviteStore,
   leftovers: LeftoverStore,
   signUpTokens: SignUpTokens,
@@ -93,6 +97,7 @@ class Session(
   val calls = com.linkwell.core.calls.CallEngine(
     hub, peerLinks, { this.caps.stunServers }, { this.caps.callSetupMs },
     scope, onFinished = { chatId, line -> scope.launch { runCatching { engine.addCallLine(chatId, line) } } },
+    isComputer = isComputer,
   )
 
   /** Ends this session's own background work (sign-out). */
@@ -170,6 +175,9 @@ class AppContainer(context: Context) {
   val pendingVoice = MutableStateFlow(false)
   /** Reads answers aloud; made on first use. */
   val voiceOut by lazy { com.linkwell.app.voice.VoiceOut(appContext, prefs) }
+  /** Languages voice mode can listen to without Android's speech recognition. */
+  val earFiles by lazy { com.linkwell.app.voice.EarFiles(java.io.File(appContext.filesDir, "hearing")) }
+  val ownEar by lazy { com.linkwell.app.voice.OwnEar(earFiles) }
   /** Chat to open from outside (launcher shortcut, direct share). */
   val pendingOpenChat = MutableStateFlow<String?>(null)
 
@@ -233,8 +241,14 @@ class AppContainer(context: Context) {
   private fun lastKnown(server: String): HubCapabilities = hubs.capabilities(server) ?: HubCapabilities.CURRENT
 
   private fun buildSession(id: Identity, caps: HubCapabilities) =
-    Session(id, caps, store, keys, media, ::autoFetch, onAccountSignedOut = { signedOutByHub.value = true }, peerLinks = peerLinks,
+    Session(id, caps, store, keys, media, ::autoFetch, onAccountSignedOut = { signedOutByHub.value = true }, peerLinks = peerLinks, isComputer = ::isComputer,
       invites = invites, leftovers = leftovers, signUpTokens = signUpTokens, onNewChat = newChats::add, online = { network.online.value })
+
+  /** It introduced itself with a `hello`, or this app connected it ("<name> script", [AccountFlows.createScriptChat]). */
+  private suspend fun isComputer(chatId: String, device: com.linkwell.core.hub.CallPeerDto?): Boolean = withContext(Dispatchers.IO) {
+    if (device != null) device.name.endsWith(" script") || db.chats().saidHello(chatId, device.deviceId)
+    else db.chats().latestHello(chatId).first() != null || onlyComputers(current().engine.peers.value.inChat(chatId))
+  }
 
   /** Received photos and voice notes download at once (when allowed); other files wait for a tap. */
   private fun autoFetch(a: com.linkwell.core.chat.Attachment): Boolean =

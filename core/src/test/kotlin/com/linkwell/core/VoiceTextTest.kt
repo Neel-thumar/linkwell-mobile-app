@@ -8,6 +8,7 @@ import com.linkwell.core.crypto.Enc1Key
 import com.linkwell.core.hub.ChannelDto
 import com.linkwell.core.hub.HubCapabilities
 import com.linkwell.core.hub.HubJson
+import com.linkwell.core.voice.Heard
 import com.linkwell.core.voice.VoiceText
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.jsonObject
@@ -77,5 +78,17 @@ class VoiceTextTest {
   @Test fun `meta is empty for ordinary messages`() {
     assertNull(VoiceText.meta(null, null)); assertNull(VoiceText.meta("fax", "  "))
     assertEquals(setOf("via"), HubJson.parseToJsonElement(VoiceText.meta("voice", null)!!).jsonObject.keys)
+  }
+
+  @Test fun `Hindi and Gujarati answers are recognised and cut into sentences`() {
+    assertEquals("hi", VoiceText.language("सर्वर चल रहा है। Docker भी ठीक है।")); assertEquals("gu", VoiceText.language("સર્વર ચાલુ છે."))
+    assertEquals(null, VoiceText.language("The word नमस्ते means hello.")); assertEquals(null, VoiceText.language("123"))
+    assertEquals(listOf("सर्वर अभी चल रहा है।", "सब कुछ बिल्कुल ठीक है।"), VoiceText.sentences("सर्वर अभी चल रहा है। सब कुछ बिल्कुल ठीक है।"))
+    assertEquals("सब ठीक है।", VoiceText.plain("**सब ठीक है।**"))
+  }
+
+  @Test fun `heard words become text`() {
+    assertEquals(Heard.Piece("Hello, world.", 1.2f), Heard.piece("""[{"text":"Hello,","start":0.10,"end":0.5},{"text":"wor","start":0.6,"end":0.9},{"text":"ld.","start":0.9,"end":1.20,"join":true}]"""))
+    assertEquals(Heard.Piece("", 0f), Heard.piece("[]")); assertEquals(Heard.Piece("", 0f), Heard.piece("broken"))
   }
 }

@@ -298,6 +298,9 @@ interface ChatDao {
   /** The newest `hello` (a script's command list) of a chat, as stored raw JSON; null in ordinary chats. */
   @Query("SELECT raw FROM messages WHERE chatId = :chatId AND content = 'CONTROL' AND raw LIKE '{\"k\":\"hello\"%' ORDER BY COALESCE(cursor, 0) DESC LIMIT 1")
   fun latestHello(chatId: String): Flow<String?>
+  /** This device introduced itself as a computer in the chat. */
+  @Query("SELECT EXISTS(SELECT 1 FROM messages WHERE chatId = :chatId AND senderDeviceId = :deviceId AND content = 'CONTROL' AND raw LIKE '{\"k\":\"hello\"%')")
+  suspend fun saidHello(chatId: String, deviceId: String): Boolean
   /** Everything stored for one chat, oldest first (for export). */
   @Query("SELECT * FROM messages WHERE chatId = :chatId AND hidden = 0 ORDER BY COALESCE(cursor, 9223372036854775807), createdAt")
   suspend fun allMessages(chatId: String): List<MessageEntity>

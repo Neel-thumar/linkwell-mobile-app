@@ -16,6 +16,8 @@ Verified: 2026-12-20
 - How: `java -cp <zxing core jar from ~/.gradle/caches> tools/QrDecode.java shot.png`.
 ### [fetch_voice_engine.sh](./fetch_voice_engine.sh)
 - Does: downloads sherpa-onnx (Apache-2.0) into `app/libs/`, checks SHA-256. Needed once before building the app, also in CI. See [voice mode](../_context/voice-mode.md).
+### [build_tinyasr.sh](./build_tinyasr.sh)
+- Does: builds TinyASR at a fixed commit and its bridge into `app/libs/jni`, with a small fix for lost first words (the script stops if the place changed). Needs cargo and `NDK`. Optional: without it the app has no own listening. See [TinyASR](../_context/tinyasr.md).
 ### [terminal_proof.sh](./terminal_proof.sh)
 - Does: `start` and `stop`: the terminal screen of LinkWell Dev against this laptop over USB, with `devrelay` from `~/linkwell-terminal/bin` instead of a hub. Stop it when done: it gives the phone a shell.
 ### [fetch_icons.py](./fetch_icons.py)
@@ -23,6 +25,9 @@ Verified: 2026-12-20
 - Careful: most SVGs use viewBox `0 -960 960 960`, but some (push_pin) have no viewBox and a 24-unit grid; the script reads it. A wrong grid renders an empty icon, not an error.
 ### [QrEncode.java](./QrEncode.java)
 - Does: writes text as a QR PNG to show on the laptop screen for a real phone to scan (`java -cp <zxing jar> tools/QrEncode.java "<text>" out.png`). `peer.py create direct` prints a join QR text for it.
+### [computer_call.py](./computer_call.py)
+- Does: a computer in a real call (aiortc: sound, screen or test picture, `ctl` channel). `answer` waits for calls, `ring <chatId> [--video]` calls the phone. Also the example for the owner's PC agent, see [calls for agents](../_context/calls-for-agents.md).
+- Careful: the token comes from `LINKWELL_TOKEN` or `--token-file`, never the command line. Needs `pip install aiortc mss` (in no project environment).
 ### [call_peer.py](./call_peer.py)
 - Does: stand-in for the other phone in a voice call, signalling only (no audio): `ring <chatId> [--video]` calls the phone, `answer [s]` waits for the phone's call, accepts and prints its offer/ICE. Uses a `peer.py` user's device token. See [calls](../_context/calls.md), [dev and testing](../_context/dev-and-testing.md).
 ### [control_peer.py](./control_peer.py)

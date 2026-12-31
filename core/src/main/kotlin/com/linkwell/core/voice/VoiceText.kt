@@ -71,8 +71,18 @@ object VoiceText {
     .replace(LINE_START, "").replace(MARKS, "").replace(PICTURES, "")
     .lines().map { it.trim() }.filter { it.isNotEmpty() }
     // The end of a line is a pause, also without a full stop.
-    .joinToString(" ") { if (it.last() in ".!?:;,…") it else "$it." }
+    .joinToString(" ") { if (it.last() in ".!?:;,…।") it else "$it." }
     .replace(Regex("\\s+"), " ").trim()
+
+  /** "hi" or "gu" when most letters of [text] are of that script, else null: the offline voices speak English only. */
+  fun language(text: String): String? {
+    val letters = text.count { it.isLetter() }
+    return when {
+      text.count { it in '\u0900'..'\u097f' && it.isLetter() } * 2 > letters -> "hi"
+      text.count { it in '\u0a80'..'\u0aff' && it.isLetter() } * 2 > letters -> "gu"
+      else -> null
+    }
+  }
 
   /** The first sentences of [text], and a word that there is more. */
   private fun shortened(text: String): String {
@@ -87,7 +97,8 @@ object VoiceText {
     return "$start $REST"
   }
 
-  private val ENDS = Regex("(?<=[.!?…])\\s+(?=[\\p{Lu}\\p{N}\"'“(])")
+  // Hindi and Gujarati have no capital letters and may end a sentence with a danda.
+  private val ENDS = Regex("(?<=[.!?…।])\\s+(?=[\\p{Lu}\\p{Lo}\\p{N}\"'“(])")
   private const val LONGEST = 220
   /** Shorter pieces join their neighbour: "Yes." alone sounds chopped. */
   private const val SHORTEST = 12

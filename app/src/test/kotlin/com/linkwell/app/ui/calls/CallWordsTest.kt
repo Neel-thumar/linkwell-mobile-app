@@ -36,4 +36,12 @@ class CallWordsTest {
     assertTrue("open" in endText(CallEnd.OFFLINE, "Priya", iCalled = true))
     assertFalse("open" in endText(CallEnd.OFFLINE, "Priya", iCalled = true, wakes = true))
   }
+
+  @Test fun `a computer is not a person with a phone`() {
+    assertTrue("program" in endText(CallEnd.OFFLINE, "PC", iCalled = true, wakes = true, computer = true))
+    assertTrue("server" in endText(CallEnd.UNAVAILABLE, "PC", iCalled = true, computer = true))
+    assertEquals("No answer", endText(CallEnd.MISSED, "PC", iCalled = true, computer = true))
+    assertTrue(nobodyThere(CallEnd.UNAVAILABLE, iCalled = true, computer = true))
+    assertFalse(nobodyThere(CallEnd.UNAVAILABLE, iCalled = true))
+  }
 }

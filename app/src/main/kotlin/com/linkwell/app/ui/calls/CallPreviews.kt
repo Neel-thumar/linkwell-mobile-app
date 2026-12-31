@@ -2,6 +2,7 @@ package com.linkwell.app.ui.calls
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -36,3 +37,13 @@ private val nobody = CallView(CallPhase.Over, WHO, endText(CallEnd.OFFLINE, WHO,
 // On its own page over the lock screen, with the app lock on.
 @Preview(widthDp = 360, heightDp = 760) @Composable internal fun CallRingingHidden() = Show(CallView(CallPhase.Ringing, com.linkwell.app.calls.SOMEONE, "Voice call"))
 @Preview(widthDp = 360, heightDp = 760, fontScale = 2f) @Composable internal fun CallTooLateBig() = CallOver()
+// A computer: its whole screen, and no camera of mine.
+private const val PC = "Office PC"
+private val pc = talking.copy(name = PC, video = true, camera = false, muted = false, speaker = true)
+@Composable private fun ShowPc(v: CallView) = CallContent(v, CallEvents(), { Avatar(v.name, Sizes.avatarHero) },
+  big = { if (v.picture) Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) { Box(Modifier.aspectRatio(16f / 9f).background(Brush.linearGradient(listOf(Color(0xFF274060), Color(0xFF6F9FC4))))) } }, gestures = Modifier)
+@Preview(widthDp = 360, heightDp = 760) @Composable internal fun CallComputerScreen() = ShowPc(pc.copy(picture = true))
+@Preview(widthDp = 760, heightDp = 360) @Composable internal fun CallComputerScreenWide() = ShowPc(pc.copy(picture = true))
+@Preview(widthDp = 360, heightDp = 760) @Composable internal fun CallComputerNotSharing() = ShowPc(pc.copy(note = "$PC isn't showing its screen"))
+@Preview(widthDp = 360, heightDp = 760) @Composable internal fun CallComputerNotReady() = Show(CallView(CallPhase.Over, PC, endText(CallEnd.OFFLINE, PC, true, computer = true), offerMessage = true))
+@Preview(widthDp = 360, heightDp = 760, fontScale = 2f) @Composable internal fun CallComputerNoServerBig() = Show(CallView(CallPhase.Over, PC, endText(CallEnd.UNAVAILABLE, PC, true, computer = true), offerMessage = true))

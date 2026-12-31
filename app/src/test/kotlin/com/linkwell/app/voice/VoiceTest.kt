@@ -89,4 +89,20 @@ class VoiceTest {
   @Test fun `loudness stays between 0 and 1`() {
     assertEquals(0f, loudness(FloatArray(10), 0, 10)); assertEquals(1f, loudness(FloatArray(10) { 1f }, 0, 10)); assertEquals(0f, loudness(FloatArray(0), 0, 0))
   }
+
+  @Test fun `languages share their files, and removing one keeps what another needs`() {
+    val dir = Files.createTempDirectory("ear").toFile()
+    try {
+      EarPack.entries.filter { it != EarPack.Gujarati }.forEach { File(dir, it.file).writeText("x") }
+      val f = EarFiles(dir)
+      assertTrue(f.ready(Hearing.English)); assertTrue(f.ready(Hearing.Phone)); assertFalse(f.ready(Hearing.All)); assertEquals(EarPack.Gujarati.bytes, f.missing(Hearing.All))
+      f.remove(Hearing.English)
+      assertEquals(PackState.Missing, f.state.value[Hearing.English]); assertTrue(f.ready(Hearing.Hindi))
+      f.remove(Hearing.Hindi)
+      assertEquals(emptyList<String>(), dir.list()!!.toList()); assertEquals(PackState.Ready, f.state.value[Hearing.Phone])
+      assertEquals(Hearing.Phone, Hearing.of("gone")); assertTrue(EarPack.entries.all { it.sha256.length == 64 })
+    } finally {
+      dir.deleteRecursively()
+    }
+  }
 }

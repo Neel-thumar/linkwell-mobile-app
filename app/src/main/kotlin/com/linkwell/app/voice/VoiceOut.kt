@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import com.linkwell.app.data.AppPrefs
+import com.linkwell.core.voice.VoiceText
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,6 +19,8 @@ class VoiceOut(private val context: Context, private val prefs: AppPrefs) {
   private val audio = context.getSystemService(AudioManager::class.java)
   private val turn = Mutex()
   private var current: Pair<Voice, Speaker>? = null
+  /** Beside [current]: a Hindi answer in between must not cost loading the offline voice again. */
+  private var phone: PhoneSpeaker? = null
   private val _level = MutableStateFlow(0f)
   /** Loudness 0..1 of what is being said. Changes 25 times a second: read it only while drawing. */
   val level: StateFlow<Float> = _level.asStateFlow()
@@ -30,8 +33,9 @@ class VoiceOut(private val context: Context, private val prefs: AppPrefs) {
   /** Call with [turn]. A model takes 100 to 300 MB of memory, so only one is loaded. */
   private fun speaker(wanted: Voice): Speaker {
     val v = usable(wanted)
+    if (v.pack == null) return phone ?: PhoneSpeaker(context).also { phone = it }
     current?.let { (have, s) -> if (have == v) return s; s.close() }
-    val s = if (v.pack == null) PhoneSpeaker(context) else OfflineSpeaker(v, files.folder(v.pack))
+    val s = OfflineSpeaker(v, files.folder(v.pack))
     current = v to s
     return s
   }
@@ -46,7 +50,7 @@ class VoiceOut(private val context: Context, private val prefs: AppPrefs) {
     try {
       var heard = false
       fun sound() { if (!heard) { heard = true; onSound() } }
-      val ok = quietly { speaker(voice).speak(text, prefs.voiceSpeed.value, ::sound) { _level.value = it } }
+      val ok = quietly { speaker(if (VoiceText.language(text) == null) voice else Voice.Phone).speak(text, prefs.voiceSpeed.value, ::sound) { _level.value = it } }
       // Not twice: when it broke in the middle, the words are on the screen.
       ok || heard || quietly { speaker(Voice.Phone).speak(text, prefs.voiceSpeed.value, ::sound) { _level.value = it } }
     } finally {
@@ -66,7 +70,7 @@ class VoiceOut(private val context: Context, private val prefs: AppPrefs) {
   }
 
   /** Gives the memory back when voice mode is left. Waits for the sound to stop. */
-  suspend fun rest() = turn.withLock { current?.second?.close(); current = null }
+  suspend fun rest() = turn.withLock { current?.second?.close(); current = null; phone?.close(); phone = null }
 
   suspend fun remove(pack: VoicePack) = turn.withLock {
     if (current?.first?.pack == pack) { current?.second?.close(); current = null }

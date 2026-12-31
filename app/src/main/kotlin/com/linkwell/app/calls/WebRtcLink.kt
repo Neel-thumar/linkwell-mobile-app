@@ -56,16 +56,16 @@ class WebRtcLinkFactory(context: Context) : PeerLinkFactory {
   private val _current = MutableStateFlow<WebRtcLink?>(null)
   val current: StateFlow<WebRtcLink?> = _current.asStateFlow()
 
-  override fun create(stunServers: List<String>, video: Boolean, events: PeerEvents): PeerLink {
+  override fun create(stunServers: List<String>, video: Boolean, camera: Boolean, events: PeerEvents): PeerLink {
     // Mobile data (metered): a smaller picture uses much less data; peer to peer, so it is the user's data.
     val metered = app.getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered != false
-    return WebRtcLink(app, factory, if (video) egl else null, stunServers, events, lowRes = metered) { done -> _current.compareAndSet(done, null) }
+    return WebRtcLink(app, factory, if (video) egl else null, camera, stunServers, events, lowRes = metered) { done -> _current.compareAndSet(done, null) }
       .also { _current.value = it }
   }
 }
 
 /**
- * WebRTC connection for one call: audio always, camera video when [egl] is given. A data
+ * WebRTC connection for one call: audio always, video when [egl] is given (my camera only with [camera]). A data
  * channel "ctl" carries the hang-up ("bye") and camera on/off ("cam:1"/"cam:0"), so nothing
  * stays open on the hub. STUN only, no TURN: strict networks fail and the call says so.
  * Set-up strings: SDP as is; an ICE candidate as a small JSON object (only our app reads it).
@@ -74,6 +74,8 @@ class WebRtcLink(
   private val context: Context,
   private val factory: PeerConnectionFactory,
   private val egl: EglBase?,
+  /** False: only watch. No camera track at all, so the offer or answer says that video goes one way. */
+  camera: Boolean,
   stunServers: List<String>,
   private val events: PeerEvents,
   private val lowRes: Boolean,
@@ -88,7 +90,7 @@ class WebRtcLink(
   private var reportedFailed = false
   private var channel: DataChannel? = null
   @Volatile private var closed = false
-  @Volatile private var cameraWanted = true
+  @Volatile private var cameraWanted = camera
   private var capturing = false
 
   val video: Boolean get() = egl != null
@@ -149,7 +151,8 @@ class WebRtcLink(
 
   init {
     pc.addTrack(track, listOf("lw-stream"))
-    if (egl != null) startVideo(egl)
+    // Without a track of mine, `OfferToReceiveVideo` puts a receive-only video line into my offer; an answer gets one from theirs.
+    if (egl != null && camera) startVideo(egl)
   }
 
   /** Camera track is in the first offer even if the camera is later turned off, so on/off never needs a new offer. */

@@ -100,6 +100,7 @@ import com.linkwell.app.ui.theme.LinkWellTheme
 import com.linkwell.app.ui.theme.Sizes
 import com.linkwell.core.account.NeedsAccountException
 import com.linkwell.core.calls.CallState
+import com.linkwell.core.chat.onlyComputers
 import com.linkwell.core.chat.AttState
 import com.linkwell.core.chat.Attachment
 import com.linkwell.core.chat.Chat
@@ -228,6 +229,8 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
   val protocol = c?.format?.supportsProtocol == true
   val waiting = c != null && session.engine.waitingForOther(c)
   val here = remember(peers, chatId) { peers.inChat(chatId) }
+  /** Also before the computer has introduced itself. */
+  val computerOnly = computer || onlyComputers(here)
   // Before the hub has said who is here: the photo known from last time.
   val known by produceState(KnownFaces.peek(chatId), chatId) { value = withContext(Dispatchers.IO) { KnownFaces.get(context).of(chatId) } }
   val head = c?.let { chatHead(it, prefs?.customName, hasKey, waiting, computer, here, model.members, noLink(connection), typingText(writing, here, group && !(computer && here.size <= 1), session.identity.username)) }
@@ -303,13 +306,13 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
     if (!context.has(Manifest.permission.RECORD_AUDIO)) { needs("LinkWell needs the microphone for calls."); return@rememberLauncherForActivityResult }
     placeCall(video)
     // Video without the camera: the call still goes, they see my name instead.
-    if (video && answer[Manifest.permission.CAMERA] == false) session.calls.setCameraOn(false)
+    if (video && !computerOnly && answer[Manifest.permission.CAMERA] == false) session.calls.setCameraOn(false)
   }
   fun call(video: Boolean, anyway: Boolean = false) {
     when {
       connection == Connection.NO_INTERNET || connection == Connection.CANT_CONNECT -> noCall = NoCall.ThisPhoneOffline
       !anyway && caps.presence && !caps.pushCalls && here.isNotEmpty() && here.none { it.online } -> { askingForCall = video; noCall = NoCall.TheyAreAway }
-      with(CallPermissions) { context.missing(video) }.isNotEmpty() -> askingForCall = video
+      with(CallPermissions) { context.missing(video && !computerOnly) }.isNotEmpty() -> askingForCall = video
       else -> { askingForCall = null; placeCall(video) }
     }
   }
@@ -413,7 +416,8 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
     top = {
       if (model.searching) FindBar(model.query, model::search, model.hitWords, { model.step(1) }, { model.step(-1) }, model::closeSearch)
       else ChatHeader(head, ::leaveScreen, { open(ChatInfoKey(chatId)) }) {
-        if (caps.calls && c?.direct == true && closed == null && !waiting && !computer) {
+        // The hub calls between two people. A computer of my own account needs a hub that allows it (R-18); the call page says so until then.
+        if (caps.calls && c != null && closed == null && !waiting && (c.direct || computerOnly || model.members?.size == 2)) {
           if (caps.videoCalls) LwIconButton(LwIcons.Videocam, "Video call", { call(video = true) }, Modifier.testTag("video-call"))
           LwIconButton(LwIcons.Call, "Voice call", { call(video = false) }, Modifier.testTag("call"))
         }
@@ -526,11 +530,11 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
       if (why == NoCall.TheyAreAway) LwButton("Call anyway", { val video = askingForCall == true; noCall = null; call(video, anyway = true) }, Modifier.fillMaxWidth(), ButtonKind.Secondary)
       LwButton("Cancel", ::close, Modifier.fillMaxWidth(), ButtonKind.Text)
     }) {
-      DialogText(if (why == NoCall.TheyAreAway) "$title doesn't have LinkWell open. Calls only work when you both do." else "Calls need the internet. You can write a message now. Keep LinkWell open to send it.")
+      DialogText(if (why == NoCall.TheyAreAway) if (computerOnly) "The program that answers calls has to be running there." else "$title doesn't have LinkWell open. Calls only work when you both do." else "Calls need the internet. You can write a message now. Keep LinkWell open to send it.")
     }
   }
   if (askingForCall != null && noCall == null) {
-    val video = askingForCall == true
+    val video = askingForCall == true && !computerOnly
     val mic = !context.has(Manifest.permission.RECORD_AUDIO)
     LwDialog("Before you call", { askingForCall = null }, buttons = {
       LwButton("Continue", { askForCall.launch(with(CallPermissions) { context.missing(video) }) }, Modifier.fillMaxWidth())

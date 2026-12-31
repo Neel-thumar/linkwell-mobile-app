@@ -3,6 +3,7 @@ package com.linkwell.core.calls
 import com.linkwell.core.chat.CallLine
 import com.linkwell.core.chat.CallResult
 import com.linkwell.core.hub.CallApi
+import com.linkwell.core.hub.CallPeerDto
 import com.linkwell.core.hub.CallSignalDto
 import com.linkwell.core.hub.HubException
 import com.linkwell.core.hub.IncomingCallDto
@@ -89,8 +90,8 @@ interface PeerEvents {
 }
 
 fun interface PeerLinkFactory {
-  /** [video]: add a camera track (and receive video); audio-only otherwise. */
-  fun create(stunServers: List<String>, video: Boolean, events: PeerEvents): PeerLink
+  /** [video]: receive video; audio-only otherwise. [camera]: send mine too; false towards a computer, then the camera is never opened. */
+  fun create(stunServers: List<String>, video: Boolean, camera: Boolean, events: PeerEvents): PeerLink
 }
 
 /**
@@ -110,6 +111,8 @@ class CallEngine(
   private val endedShownMs: Long = 2_500,
   /** Once per call that rang here or that I started: how it went, for the line in the chat. */
   private val onFinished: (chatId: String, line: CallLine) -> Unit = { _, _ -> },
+  /** The other device is a computer: it shows its screen and gets my voice only, never my camera. Asked before each connection. */
+  private val isComputer: suspend (chatId: String, peer: CallPeerDto) -> Boolean = { _, _ -> false },
 ) {
   private val _state = MutableStateFlow<CallState>(CallState.Idle)
   val state: StateFlow<CallState> = _state.asStateFlow()
@@ -123,6 +126,10 @@ class CallEngine(
   private val _remoteCameraOn = MutableStateFlow(true)
   /** Video calls: the other side's camera is sending. */
   val remoteCameraOn: StateFlow<Boolean> = _remoteCameraOn.asStateFlow()
+
+  private val _computer = MutableStateFlow<Boolean?>(null)
+  /** The device of this call is a computer; null until the hub has said which device it is. */
+  val computer: StateFlow<Boolean?> = _computer.asStateFlow()
 
   private sealed interface Ev {
     data class LocalIce(val c: String) : Ev
@@ -185,9 +192,7 @@ class CallEngine(
         }
         a.callId = view.id
         remember(view.id)
-        val link = links.create(stunServers(), video, a)
-        a.link = link
-        applyMedia(link)
+        val link = connect(a, view.peer)
         api.sendCallSignal(view.id, "offer", link.createOffer())
         session(a)
       } catch (e: CancellationException) {
@@ -225,6 +230,7 @@ class CallEngine(
     if (s !is CallState.Idle && s !is CallState.Ended) return
     remember(call.id)
     seenOnHub = !pushed
+    _computer.value = null
     _state.value = CallState.Incoming(call, name ?: call.from.name)
     watchJob?.cancel()
     // The changes answer is not the only way to learn the ring stopped: ask the call itself now and then.
@@ -276,7 +282,7 @@ class CallEngine(
         } catch (e: HubException.NotFound) {
           return@launch finish(a, CallEnd.MISSED)
         }
-        a.link = links.create(stunServers(), a.video, a).also { applyMedia(it) }
+        connect(a, s.call.from)
         session(a)
       } catch (e: CancellationException) {
         throw e
@@ -318,6 +324,12 @@ class CallEngine(
 
   fun switchCamera() { active?.link?.switchCamera() }
 
+  private suspend fun connect(a: Active, peer: CallPeerDto): PeerLink {
+    val computer = isComputer(a.chatId, peer)
+    if (active === a) { _computer.value = computer; if (computer) _cameraOn.value = false }
+    return links.create(stunServers(), a.video, camera = a.video && !computer, a).also { a.link = it; applyMedia(it) }
+  }
+
   /** A link made after the user already muted or turned the camera off (or had no camera permission) starts that way. */
   private fun applyMedia(link: PeerLink) {
     if (_muted.value) link.setMuted(true)
@@ -328,6 +340,7 @@ class CallEngine(
     _muted.value = false
     _cameraOn.value = true
     _remoteCameraOn.value = true
+    _computer.value = null
   }
 
   // ---- the call's one loop ----

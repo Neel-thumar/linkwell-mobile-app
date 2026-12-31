@@ -1,5 +1,6 @@
 package com.linkwell.app.ui.chats
 
+import androidx.compose.foundation.layout.Spacer
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -56,6 +57,9 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.NavKey
+import com.linkwell.app.ui.theme.VoiceLook
+import com.linkwell.app.ui.voice.VoiceButton
+import com.linkwell.app.VoiceKey
 import com.linkwell.app.AddPhoneKey
 import com.linkwell.app.AgentRoomsKey
 import com.linkwell.app.ArchivedKey
@@ -128,6 +132,8 @@ fun ChatListScreen(open: (NavKey) -> Unit, archived: Boolean = false, back: () -
   val model = viewModel(key = "home-${session.identity.deviceId}") { HomeModel(context.applicationContext) }
   val state by model.state.collectAsStateWithLifecycle()
   val faces = model.faces.collectAsStateWithLifecycle()
+  val voiceButton by container.prefs.voiceButton.collectAsStateWithLifecycle()
+  val look by container.prefs.voiceLook.collectAsStateWithLifecycle()
   val snackbar = remember { SnackbarHostState() }
   val scope = rememberCoroutineScope()
   val runner = rememberRunner(snackbar)
@@ -158,7 +164,7 @@ fun ChatListScreen(open: (NavKey) -> Unit, archived: Boolean = false, back: () -
       state, faces, { homeLine(connection.value.line, freshness.value) }, query, hits, rememberHomeNote(state, model, open), checking, snackbar,
       HomeEvents(
         you = { open(YouKey) }, query = { query = it }, tryNow = sync::refreshNow, tap = tap, press = { pressed = it.id },
-        hit = { open(messageKey(it.chatId, it.localId)) }, newChat = { starting = true }, showCode = showCode, scan = scan, group = { withAccount { open(NewGroupKey) } },
+        hit = { open(messageKey(it.chatId, it.localId)) }, newChat = { starting = true }, voice = if (voiceButton && !archived) ({ open(VoiceKey()) }) else null, look = look, showCode = showCode, scan = scan, group = { withAccount { open(NewGroupKey) } },
         aiChats = { open(AgentRoomsKey) }, archive = { open(ArchivedKey) },
         check = {
           scope.launch {
@@ -269,7 +275,7 @@ private fun rememberFreshness(lastChecked: StateFlow<Long?>): State<ConnectionSt
 
 internal class HomeEvents(
   val you: () -> Unit = {}, val query: (String) -> Unit = {}, val tryNow: () -> Unit = {}, val tap: (ChatLine) -> Unit = {}, val press: (ChatLine) -> Unit = {},
-  val hit: (HitLine) -> Unit = {}, val newChat: () -> Unit = {}, val showCode: () -> Unit = {}, val scan: () -> Unit = {}, val group: () -> Unit = {}, val aiChats: () -> Unit = {},
+  val hit: (HitLine) -> Unit = {}, val newChat: () -> Unit = {}, /** Null: hidden in the voice settings. */ val voice: (() -> Unit)? = null, val look: VoiceLook = VoiceLook.Galaxy, val showCode: () -> Unit = {}, val scan: () -> Unit = {}, val group: () -> Unit = {}, val aiChats: () -> Unit = {},
   val archive: () -> Unit = {}, val check: () -> Unit = {},
 )
 
@@ -286,7 +292,13 @@ internal fun HomeContent(
   LwScreen(
     scroll = false, snackbar = snackbar, top = { HomeTopBar("Chats", on.you, myPhoto = myPhoto) },
     // While searching it would only cover what was found.
-    floating = if (state.all == null || none || query.isNotBlank()) null else { { FloatingAction("New chat", LwIcons.Compose, on.newChat, Modifier.testTag("addNew"), wide) } },
+    floating = if (state.all == null || none || query.isNotBlank()) null else { {
+      Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        on.voice?.let { VoiceButton(on.look, it) }
+        Spacer(Modifier.weight(1f))
+        FloatingAction("New chat", LwIcons.Compose, on.newChat, Modifier.testTag("addNew"), wide)
+      }
+    } },
   ) {
     if (!none) SearchField(query, on.query, "Search", Modifier.padding(horizontal = Space.gutter, vertical = Space.s))
     ConnectionSlot(connection, on.tryNow)

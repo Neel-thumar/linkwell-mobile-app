@@ -25,6 +25,7 @@ Verified: 2026-12-20
 - [update](./src/main/kotlin/com/linkwell/app/update/_CONTEXT.md): in-app updates.
 - [src/test](./src/test/kotlin/com/linkwell/app/ui/chat/ChatItemsTest.kt): JVM unit tests (`./gradlew :app:testDebugUnitTest`).
 
+- Own listening: `src/main/cpp/tinyasr_jni.c` and `libs/jni/<abi>/libtinyasr_jni.so` (git-ignored), from [build_tinyasr.sh](../tools/build_tinyasr.sh). See [TinyASR](../_context/tinyasr.md).
 - Voice engine: `libs/sherpa-onnx-1.13.8.aar`, git-ignored, from `tools/fetch_voice_engine.sh`; about 25 MB per CPU type, 64-bit only (`jniLibs` excludes). The alias `.VoiceLauncher` is the second icon, off by default.
 
 ## Decisions

@@ -9,7 +9,9 @@ import com.linkwell.app.data.db.toModel
 import com.linkwell.app.ui.common.AppScope
 import com.linkwell.app.voice.Ear
 import com.linkwell.app.voice.EarProblem
+import com.linkwell.app.voice.Hearing
 import com.linkwell.app.voice.Times
+import com.linkwell.app.voice.TinyAsr
 import com.linkwell.app.voice.Turns
 import com.linkwell.core.chat.ChatMessage
 import kotlinx.coroutines.CancellationException
@@ -46,6 +48,8 @@ class VoiceModel(private val app: LinkWellApp, private val session: Session, pri
   private val out = container.voiceOut
   private val dao = container.db.chats()
   private val ear = Ear(app)
+  /** TinyASR listens instead of Android. */
+  private val own get() = prefs.hearing.value.let { it != Hearing.Phone && TinyAsr.there && container.earFiles.ready(it) }
   private val turns = Turns()
   private val waiting = ArrayDeque<String>()
   private var here: Job? = null
@@ -74,6 +78,7 @@ class VoiceModel(private val app: LinkWellApp, private val session: Session, pri
     here?.cancel()
     here = viewModelScope.launch {
       withContext(Dispatchers.IO) { container.enterChat(chatId) }
+      if (own) container.ownEar.warmUp(prefs.hearing.value)
       launch(Dispatchers.Default) { out.warmUp() }
       if (!asked) {
         // What was written before voice mode opened is not read out, also when it is only fetched now.
@@ -100,13 +105,14 @@ class VoiceModel(private val app: LinkWellApp, private val session: Session, pri
   /** The page left the screen: silent at once. An answer that is still missing is read when the person returns. */
   fun leave() {
     here?.cancel(); again?.cancel()
-    ear.cancel(); hush()
+    cancelEar(); hush()
     if (phase == VoicePhase.Listening || phase == VoicePhase.Speaking) _view.update { it.copy(held = false, phase = VoicePhase.Idle) }
     container.leaveChat(chatId)
   }
 
   override fun onCleared() {
-    patience?.cancel(); ear.cancel()
+    patience?.cancel(); cancelEar()
+    container.ownEar.rest()
     AppScope.launch { out.rest() }
   }
 
@@ -114,14 +120,14 @@ class VoiceModel(private val app: LinkWellApp, private val session: Session, pri
 
   /** The big circle. */
   fun tap() = when (phase) {
-    VoicePhase.Listening -> ear.stop()
+    VoicePhase.Listening -> stopEar()
     VoicePhase.Sending -> Unit
     else -> listen()
   }
 
   /** Stops listening or speaking, and does not go on by itself. */
   fun stop() {
-    again?.cancel(); ear.cancel(); hush()
+    again?.cancel(); cancelEar(); hush()
     _hearing.value = 0f
     _view.update { it.copy(held = false, phase = if (asked && phase == VoicePhase.Listening) VoicePhase.Thinking else VoicePhase.Idle, note = null) }
   }
@@ -135,7 +141,7 @@ class VoiceModel(private val app: LinkWellApp, private val session: Session, pri
     if (!_view.value.held) return
     released = true
     _view.update { it.copy(held = false, times = Times(silence = now())) }
-    ear.stop()
+    stopEar()
   }
 
   fun listen() {
@@ -145,10 +151,13 @@ class VoiceModel(private val app: LinkWellApp, private val session: Session, pri
     hear()
   }
 
+  private fun stopEar() { ear.stop(); container.ownEar.stop() }
+  private fun cancelEar() { ear.cancel(); container.ownEar.cancel() }
+
   private fun joined(text: String) = "$earlier $text".trim()
 
   private fun hear() {
-    ear.start(prefs.hearOnPhone.value, object : Ear.Events {
+    val events = object : Ear.Events {
       override val goOn get() = _view.value.held
       override fun onWords(soFar: String) = _view.update { it.copy(heard = joined(soFar)) }
       override fun onLevel(level: Float) { _hearing.value = level }
@@ -168,7 +177,8 @@ class VoiceModel(private val app: LinkWellApp, private val session: Session, pri
         // An answer came while the microphone was open.
         speakNext()
       }
-    })
+    }
+    if (own) container.ownEar.start(prefs.hearing.value, events) else ear.start(prefs.hearOnPhone.value, events)
   }
 
   private fun send(text: String) {
@@ -205,7 +215,7 @@ class VoiceModel(private val app: LinkWellApp, private val session: Session, pri
     _view.update { it.copy(slow = false, times = if (it.times.answer == 0L && it.times.understood > 0) it.times.copy(answer = now()) else it.times) }
     news.forEach { (_, words) -> waiting.addLast(words) }
     // Hands-free listens already, but nobody has said anything: the answer goes first.
-    if (phase == VoicePhase.Listening && _view.value.heard.isEmpty() && prefs.handsFree.value) { ear.cancel(); _hearing.value = 0f; _view.update { it.copy(phase = VoicePhase.Idle) } }
+    if (phase == VoicePhase.Listening && _view.value.heard.isEmpty() && prefs.handsFree.value) { cancelEar(); _hearing.value = 0f; _view.update { it.copy(phase = VoicePhase.Idle) } }
     speakNext()
   }
 

@@ -85,6 +85,9 @@ data class Peers(val version: String? = null, val list: List<Peer> = emptyList()
   fun byDevice(deviceId: String): Peer? = devices[deviceId]
 }
 
+/** Everyone else here is a computer connected with this app: such devices are called "<name> script" (AccountFlows.scriptName). */
+fun onlyComputers(here: List<Peer>) = here.isNotEmpty() && here.all { it.name.endsWith(" script") }
+
 /** Who is in a chat besides me, seen while its code is on screen. [newest] is set only when someone just joined. */
 data class JoinWatch(val joined: List<String>, val newest: String? = null)
 

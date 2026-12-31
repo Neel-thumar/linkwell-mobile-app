@@ -1,12 +1,9 @@
 package com.linkwell.app.voice
 
-import com.linkwell.core.hub.OkHttpHub
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
-import java.security.MessageDigest
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,8 +16,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
-import okhttp3.OkHttpClient
-import okhttp3.Request
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
 
@@ -41,9 +36,6 @@ sealed interface PackState {
 class VoiceFiles(private val root: File) {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val jobs = HashMap<VoicePack, Job>()
-  private val http: OkHttpClient by lazy {
-    OkHttpHub.defaultClient().newBuilder().callTimeout(0, TimeUnit.SECONDS).connectTimeout(20, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
-  }
   private val _state = MutableStateFlow(VoicePack.entries.associateWith { if (folder(it).isDirectory) PackState.Ready else PackState.Missing })
   val state: StateFlow<Map<VoicePack, PackState>> = _state.asStateFlow()
 
@@ -60,8 +52,12 @@ class VoiceFiles(private val root: File) {
       try {
         root.mkdirs()
         // The archive and the unpacked files are here together for a moment.
-        if (root.usableSpace < pack.bytes * 3) throw Problem("There isn't enough free space on this phone for this voice.")
-        fetch(pack, archive) { job().ensureActive() }
+        if (root.usableSpace < pack.bytes * 3) throw FetchProblem("There isn't enough free space on this phone for this voice.")
+        var shown = 0f
+        Fetch.file(pack.url, pack.sha256, archive, { job().ensureActive() }) { n ->
+          val p = (n.toFloat() / pack.bytes).coerceIn(0f, 1f)
+          if (p - shown >= 0.01f) { shown = p; set(pack, PackState.Downloading(p)) }
+        }
         set(pack, PackState.Unpacking)
         open.deleteRecursively()
         archive.inputStream().use { unpack(it, open) { job().ensureActive() } }
@@ -72,7 +68,7 @@ class VoiceFiles(private val root: File) {
         set(pack, PackState.Missing)
         throw e
       } catch (e: Exception) {
-        set(pack, PackState.Failed((e as? Problem)?.message ?: "The voice didn't download. Check your internet and try again."))
+        set(pack, PackState.Failed((e as? FetchProblem)?.message ?: "The voice didn't download. Check your internet and try again."))
       } finally {
         archive.delete(); open.deleteRecursively()
       }
@@ -85,28 +81,6 @@ class VoiceFiles(private val root: File) {
 
   /** Make sure nothing speaks with it any more. */
   fun remove(pack: VoicePack) { folder(pack).deleteRecursively(); set(pack, PackState.Missing) }
-
-  private class Problem(message: String) : Exception(message)
-
-  private fun fetch(pack: VoicePack, to: File, check: () -> Unit) {
-    val digest = MessageDigest.getInstance("SHA-256")
-    http.newCall(Request.Builder().url(pack.url).header("User-Agent", "LinkWell-Android").build()).execute().use { r ->
-      if (!r.isSuccessful) throw Problem("This voice can't be downloaded right now. Please try again later.")
-      r.body.byteStream().use { input ->
-        to.outputStream().use { out ->
-          val buf = ByteArray(64 * 1024); var done = 0L; var shown = 0f
-          while (true) {
-            check()
-            val n = input.read(buf); if (n < 0) break
-            out.write(buf, 0, n); digest.update(buf, 0, n); done += n
-            val p = (done.toFloat() / pack.bytes).coerceIn(0f, 1f)
-            if (p - shown >= 0.01f) { shown = p; set(pack, PackState.Downloading(p)) }
-          }
-        }
-      }
-    }
-    if (digest.digest().joinToString("") { "%02x".format(it) } != pack.sha256) throw Problem("The download was damaged. Try again.")
-  }
 
   companion object {
     /** Unpacks a .tar.bz2 without its top folder. Nothing can land outside [to]. */

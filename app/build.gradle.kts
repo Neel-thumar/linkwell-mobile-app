@@ -18,8 +18,8 @@ android {
     applicationId = "com.linkwell.app"
     minSdk = 26
     targetSdk = 37
-    versionCode = 8
-    versionName = "1.7.0"
+    versionCode = 9
+    versionName = "1.8.0"
     // Server the app suggests on the sign-in screen. Debug builds point at the
     // local hub (adb reverse tcp:3000 tcp:3000 makes it reachable on any device).
     buildConfigField("String", "DEFAULT_HUB_URL", "\"https://communication-hub.onrender.com\"")
@@ -71,6 +71,9 @@ android {
     jniLibs { excludes += listOf("lib/armeabi-v7a/libsherpa-onnx-jni.so", "lib/x86/libsherpa-onnx-jni.so", "lib/x86/libonnxruntime.so") }
   }
 }
+
+// TinyASR (voice mode understands English, Hindi and Gujarati by itself), built by tools/build_tinyasr.sh. Without it the choice is not shown.
+android.sourceSets.getByName("main").jniLibs.directories.add("libs/jni")
 
 val voiceEngine = file("libs/sherpa-onnx-1.13.8.aar")
 check(voiceEngine.exists()) { "The voice engine is missing: run tools/fetch_voice_engine.sh once." }

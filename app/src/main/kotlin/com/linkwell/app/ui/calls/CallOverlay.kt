@@ -28,7 +28,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -136,7 +138,7 @@ fun CallOverlay(page: OwnCallPage? = null) {
     when (val now = state) {
       is CallState.Outgoing -> { iCalled = true; unanswered = null }
       is CallState.Incoming -> { iCalled = false; unanswered = null }
-      is CallState.Ended -> if (nobodyThere(now.why, iCalled)) unanswered = now
+      is CallState.Ended -> if (nobodyThere(now.why, iCalled, calls.computer.value ?: session.isComputer(now.chatId, null))) unanswered = now
       is CallState.Connecting, is CallState.Connected -> unanswered = null
       CallState.Idle -> Unit
     }
@@ -153,6 +155,22 @@ fun CallOverlay(page: OwnCallPage? = null) {
     CallState.Idle -> false
   }
 
+  val chatId = when (s) {
+    is CallState.Incoming -> s.call.channelId
+    is CallState.Outgoing -> s.chatId
+    is CallState.Connecting -> s.chatId
+    is CallState.Connected -> s.chatId
+    is CallState.Ended -> s.chatId
+    CallState.Idle -> null
+  }
+  val from = (s as? CallState.Incoming)?.call?.from
+  val peers by session.engine.peers.collectAsStateWithLifecycle()
+  /** It shows its screen, not a face, and gets no camera of mine. The device of the call decides; before it is known, the chat. */
+  val called by calls.computer.collectAsStateWithLifecycle()
+  val looksLike by produceState(false, chatId, from, peers) { value = chatId != null && session.isComputer(chatId, from) }
+  val computer = called ?: looksLike
+  val scope = rememberCoroutineScope()
+
   val askToAnswer = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
     if (result[Manifest.permission.RECORD_AUDIO] == false || !context.granted(Manifest.permission.RECORD_AUDIO)) {
       Toast.makeText(context, "Calls need the microphone. You can allow it in your phone's settings.", Toast.LENGTH_LONG).show()
@@ -163,13 +181,16 @@ fun CallOverlay(page: OwnCallPage? = null) {
       if (video && !context.granted(Manifest.permission.CAMERA)) calls.setCameraOn(false)
     }
   }
-  fun answer() {
-    val missing = with(CallPermissions) { context.missing(video) }
+  fun answer() { scope.launch {
+    // Asked here again: Answer on the notification comes before the page has found out.
+    val camera = video && !(chatId != null && session.isComputer(chatId, from))
+    val missing = with(CallPermissions) { context.missing(camera) }
+    if (calls.state.value !is CallState.Incoming) return@launch
     if (missing.isEmpty()) calls.accept()
     else if (page == null) askToAnswer.launch(missing)
     // Not unlocked: the call goes on ringing, and Answer can be tapped again.
     else page.unlock { open -> if (open && calls.state.value is CallState.Incoming) askToAnswer.launch(missing) }
-  }
+  } }
   if (page?.answerNow == true) LaunchedEffect(s) { if (s is CallState.Incoming) answer(); page.answerTaken() }
 
   val name = if (page?.hideName == true) SOMEONE else when (s) {
@@ -180,44 +201,36 @@ fun CallOverlay(page: OwnCallPage? = null) {
     is CallState.Ended -> s.peerName
     CallState.Idle -> ""
   }
-  val chatId = when (s) {
-    is CallState.Incoming -> s.call.channelId
-    is CallState.Outgoing -> s.chatId
-    is CallState.Connecting -> s.chatId
-    is CallState.Connected -> s.chatId
-    is CallState.Ended -> s.chatId
-    CallState.Idle -> null
-  }
   val inCall = s is CallState.Outgoing || s is CallState.Connecting || s is CallState.Connected
   val egl = link?.eglContext
   // Their picture once it arrives (and their camera is on); before that my own, so I can see how I look.
   val theirs = remoteVideo
   val own = localVideo
+  val zoom = remember(chatId, video) { ScreenZoom() }
   val bigRemote = video && inCall && egl != null && theirs != null && remoteCameraOn && s is CallState.Connected
   val bigLocal = video && inCall && egl != null && !bigRemote && s !is CallState.Connected && own != null && cameraOn
 
-  val offerMessage = s is CallState.Ended && nobodyThere(s.why, iCalled)
+  val offerMessage = s is CallState.Ended && nobodyThere(s.why, iCalled, computer)
   fun close() { closed = s; unanswered = null }
-  val peers by session.engine.peers.collectAsStateWithLifecycle()
   val face = if (page?.hideName == true) null else remember(peers, chatId) { chatId?.let { id -> peers.inChat(id).firstOrNull { it.avatarVersion != null } } }
   val view = CallView(
     phase = when (s) { is CallState.Incoming -> CallPhase.Ringing; is CallState.Ended -> CallPhase.Over; else -> CallPhase.On },
-    name = name, video = video, muted = muted, cameraOn = cameraOn, speaker = speaker,
+    name = name, video = video, camera = video && !computer, muted = muted, cameraOn = cameraOn, speaker = speaker,
     status = when (s) {
       is CallState.Incoming -> if (video) "Video call" else "Voice call"
       is CallState.Outgoing -> "Calling…"
       is CallState.Connecting -> "Connecting…"
       is CallState.Connected -> null
-      is CallState.Ended -> endText(s.why, name, iCalled, wakes = session.caps.pushCalls)
+      is CallState.Ended -> endText(s.why, name, iCalled, wakes = session.caps.pushCalls, computer = computer)
       CallState.Idle -> null
     },
     sinceMs = (s as? CallState.Connected)?.sinceMs,
     note = when {
-      s is CallState.Incoming -> with(CallPermissions) { askText(name, context.missing(video).toList()) }
-      s is CallState.Connected && video && !remoteCameraOn -> "$name turned their camera off"
+      s is CallState.Incoming -> with(CallPermissions) { askText(name, context.missing(video && !computer).toList()) }
+      s is CallState.Connected && video && !remoteCameraOn -> if (computer) "$name isn't showing its screen" else "$name turned their camera off"
       else -> null
     },
-    picture = bigRemote || bigLocal, offerMessage = offerMessage,
+    picture = bigRemote || bigLocal, offerMessage = offerMessage, bare = bigRemote && computer && zoom.bare,
   )
   CallWindow(own = page != null, awake = video && inCall, back = { if (offerMessage) close() }) { CallContent(
     view, CallEvents(
@@ -232,7 +245,7 @@ fun CallOverlay(page: OwnCallPage? = null) {
         // The call usually started in that chat: it is still underneath.
         if (chatId != null) AppScope.launch {
           // The other person never learns of the call by itself.
-          runCatching { suggestDraft(container, session, chatId, TRIED_TO_CALL) }
+          if (!computer) runCatching { suggestDraft(container, session, chatId, TRIED_TO_CALL) }
           if (container.openChatId.value != chatId) container.pendingOpenChat.value = chatId
         }
       },
@@ -240,11 +253,13 @@ fun CallOverlay(page: OwnCallPage? = null) {
     ),
     avatar = { PeerAvatar(face?.deviceId, face?.avatarVersion, name.ifBlank { "?" }, Sizes.avatarHero) },
     big = {
-      if (bigRemote) VideoView(theirs, egl, mirror = false, overlay = false, Modifier.fillMaxSize().testTag("call-remote-video"))
+      if (bigRemote && computer) ScreenView(theirs, egl, zoom, Modifier.fillMaxSize().testTag("call-screen"))
+      else if (bigRemote) VideoView(theirs, egl, mirror = false, overlay = false, Modifier.fillMaxSize().testTag("call-remote-video"))
       else if (bigLocal) VideoView(own, egl, mirror = front, overlay = false, Modifier.fillMaxSize().testTag("call-local-video"))
     },
     // My picture in the corner once theirs is big.
-    mine = if (bigRemote && own != null && cameraOn) ({ VideoView(own, egl, mirror = front, overlay = true, Modifier.fillMaxSize().testTag("call-self-view")) }) else null,
+    mine = if (bigRemote && own != null && cameraOn && !computer) ({ VideoView(own, egl, mirror = front, overlay = true, Modifier.fillMaxSize().testTag("call-self-view")) }) else null,
+    gestures = if (bigRemote && computer) zoom.gestures else null,
   ) }
 }
 
@@ -277,6 +292,10 @@ internal enum class CallPhase { Ringing, On, Over }
 internal data class CallView(
   val phase: CallPhase, val name: String, val status: String?, val sinceMs: Long? = null, val note: String? = null, val video: Boolean = false, val picture: Boolean = false,
   val muted: Boolean = false, val cameraOn: Boolean = true, val speaker: Boolean = false, val offerMessage: Boolean = false,
+  /** Video: my camera can be sent. Not to a computer, which only shows its screen. */
+  val camera: Boolean = video,
+  /** Only the picture: names and buttons are hidden until the next tap. */
+  val bare: Boolean = false,
 )
 
 internal class CallEvents(
@@ -284,21 +303,22 @@ internal class CallEvents(
   val speaker: () -> Unit = {}, val message: () -> Unit = {}, val close: () -> Unit = {},
 )
 
-/** The call screen without any call logic; [big] and [mine] are the video pictures. The same in light and dark mode. */
+/** The call screen without any call logic; [big] and [mine] are the video pictures, [gestures] what fingers do to the big one. The same in light and dark mode. */
 @Composable
-internal fun CallContent(v: CallView, on: CallEvents, avatar: @Composable () -> Unit, big: @Composable () -> Unit = {}, mine: (@Composable () -> Unit)? = null) = LinkWellTheme(darkTheme = true) {
+internal fun CallContent(v: CallView, on: CallEvents, avatar: @Composable () -> Unit, big: @Composable () -> Unit = {}, mine: (@Composable () -> Unit)? = null, gestures: Modifier? = null) = LinkWellTheme(darkTheme = true) {
   Box(
     Modifier.fillMaxSize().testTag("call-overlay").semantics { paneTitle = "Call with ${v.name}" }.background(CallColors.background)
       // The overlay covers the app: swallow touches that miss a button.
-      .clickable(enabled = true, indication = null, interactionSource = remember { MutableInteractionSource() }) {},
+      .then(gestures ?: Modifier.clickable(enabled = true, indication = null, interactionSource = remember { MutableInteractionSource() }) {}),
   ) {
     big()
+    if (v.bare) return@Box
     // Dim the video behind the text and buttons.
     if (v.picture) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to CallColors.scrim, 0.3f to Color.Transparent, 0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.75f))))
 
     Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = Space.m, vertical = Space.l), horizontalAlignment = Alignment.CenterHorizontally) {
       // Scrolls when large text needs more than the screen; the buttons below always stay.
-      Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = if (v.picture) 0.dp else 56.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+      Column(Modifier.weight(1f).fillMaxWidth().then(if (gestures == null) Modifier.verticalScroll(rememberScrollState()) else Modifier).padding(top = if (v.picture) 0.dp else 56.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         val status = v.status ?: v.sinceMs?.let { runningTime(it) }.orEmpty()
         // A running time must not be read out every second.
         val live = if (v.status != null) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier
@@ -316,7 +336,7 @@ internal fun CallContent(v: CallView, on: CallEvents, avatar: @Composable () -> 
         CallPhase.On -> Column(Modifier.padding(bottom = Space.l), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.xl)) {
           CallControls {
             CallButton(if (v.muted) LwIcons.MicOff else LwIcons.Mic, "Mute", on.mute, Modifier.weight(1f).testTag("call-mute"), on = v.muted)
-            if (v.video) {
+            if (v.camera) {
               CallButton(if (v.cameraOn) LwIcons.Videocam else LwIcons.VideocamOff, "Camera", on.camera, Modifier.weight(1f).testTag("call-camera"), on = v.cameraOn)
               CallButton(LwIcons.FlipCamera, "Flip", on.flip, Modifier.weight(1f).testTag("call-flip"))
             }
@@ -374,7 +394,7 @@ private fun runningTime(sinceMs: Long): String {
 internal const val TRIED_TO_CALL = "I tried to call you"
 
 /** Calls that reached nobody, so writing is the next best thing. */
-internal fun nobodyThere(why: CallEnd, iCalled: Boolean) = iCalled && (why == CallEnd.OFFLINE || why == CallEnd.MISSED)
+internal fun nobodyThere(why: CallEnd, iCalled: Boolean, computer: Boolean = false) = iCalled && (why == CallEnd.OFFLINE || why == CallEnd.MISSED || (computer && why == CallEnd.UNAVAILABLE))
 
 /** Said before the phone's own permission question. Null when nothing will be asked. */
 internal fun askText(name: String, missing: List<String>): String? {
@@ -389,7 +409,9 @@ internal fun askText(name: String, missing: List<String>): String? {
 }
 
 /** [wakes]: a call also rings a closed app, so "not open" is not the reason. */
-internal fun endText(why: CallEnd, name: String, iCalled: Boolean, wakes: Boolean = false) = when (why) {
+internal fun endText(why: CallEnd, name: String, iCalled: Boolean, wakes: Boolean = false, computer: Boolean = false) = if (computer && why == CallEnd.OFFLINE) "$name isn't ready for calls. The program that answers them has to be running there."
+else if (computer && why == CallEnd.UNAVAILABLE) "Calls to $name don't work yet. LinkWell's server can't connect them so far."
+else when (why) {
   CallEnd.DECLINED -> "$name can't talk now"
   CallEnd.MISSED -> if (iCalled) "No answer" else "The call had already ended"
   CallEnd.HUNG_UP, CallEnd.NONE -> "Call ended"

@@ -46,7 +46,7 @@ Typeface: Atkinson Hyperlegible Next and Mono (OFL, licence in `res/raw/atkinson
 
 ## Rules
 - Menus (owner's taste, 2026-12-20): ⋮ is a dropdown under its button; long-press is a plain list; no tile grids. The composer floats over the wallpaper.
-- Every colour from `LwColors`, every icon from `LwIcons` ([fetch_icons.py](../tools/fetch_icons.py), Material Symbols Rounded). No inline hex, no material-icons-extended.
+- Every colour from `LwColors` (the voice page only: `VoiceLook`), every icon from `LwIcons` ([fetch_icons.py](../tools/fetch_icons.py), Material Symbols Rounded). No inline hex, no material-icons-extended.
 - Colour never carries meaning alone: read is a double tick, danger has words, online is also a word.
 - Text wraps before it is cut; only names and previews may end in "…". At 150% text and more (`isLargeText`) times move under the text.
 - A button is not disabled because a field is empty: it marks the field (`error`). Send in a composer is the exception.
@@ -64,6 +64,7 @@ Typeface: Atkinson Hyperlegible Next and Mono (OFL, licence in `res/raw/atkinson
 - Text outside a Surface has no colour and renders black in dark mode.
 
 ## Decisions
+- 2026-12-31 The voice page wears its own five looks (replaces 2026-12-31 `CallColors` there), because the owner wants it to feel special and unlike the rest of LinkWell.
 - 2026-12-23 Secondary buttons have their own colour `control` (replaces 2026-12-23 filled with `sunken`), because on the chat background and on dark incoming bubbles `sunken` could not be seen.
 - 2026-12-23 Marigold and leaf, colour belongs to people, flat paper (replaces 2026-12-18 Iris violet gradient, glow and gradient avatars), because the gradient covered interface and people alike and looked like many other apps.
 - 2026-12-23 Atkinson Hyperlegible Next (replaces 2026-12-18 Inter), for readability and distinct key characters.

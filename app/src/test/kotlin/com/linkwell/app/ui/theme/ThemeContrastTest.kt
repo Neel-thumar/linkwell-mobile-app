@@ -45,7 +45,10 @@ class ThemeContrastTest {
     Triple("call control", CallColors.on to CallColors.control, 4.5f), Triple("call answer", CallColors.on to CallColors.answer, 4.5f),
     Triple("call end", CallColors.on to CallColors.end, 4.5f), Triple("logo mine", Brand.Marigold to Brand.Leaf, 4.5f),
     Triple("logo theirs", Brand.Petal to Brand.Leaf, 4.5f),
-  )
+  ) + VoiceLook.entries.flatMap { l ->
+    listOf(l.top, l.bottom).flatMap { g -> listOf(Triple("${l.id} text", l.on to g, 4.5f), Triple("${l.id} soft", l.onSoft to g, 4.5f)) } + listOf(
+      Triple("${l.id} control", l.on to l.control, 4.5f), Triple("${l.id} control on", l.onControlOn to l.controlOn, 4.5f), Triple("${l.id} sign", l.onCore to l.core, 3f))
+  }
 
   @Test fun everyPairIsReadable() {
     val all = pairs(LightColors).map { Triple("light " + it.first, it.second, it.third) } +

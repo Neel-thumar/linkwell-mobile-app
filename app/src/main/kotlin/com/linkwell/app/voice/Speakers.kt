@@ -146,7 +146,8 @@ class PhoneSpeaker(context: Context) : Speaker {
     val done = CompletableDeferred<Unit>()
     val lastId = "p${parts.lastIndex}"
     tts.setAudioAttributes(speech); tts.setSpeechRate(speed)
-    if (tts.voice?.locale?.language != "en") tts.language = Locale.US
+    val wanted = VoiceText.language(text) ?: "en"
+    if (tts.voice?.locale?.language != wanted && tts.setLanguage(if (wanted == "en") Locale.US else Locale.forLanguageTag("$wanted-IN")) < TextToSpeech.LANG_AVAILABLE) error("no voice for $wanted")
     var talking = false
     tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
       override fun onStart(id: String) { if (!talking) { talking = true; onSound() } }

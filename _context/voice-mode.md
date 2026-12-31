@@ -11,6 +11,12 @@ Verified: 2026-12-31 (code, JVM tests and the owner's phone; status below)
 4. What is read: `say`, else the tidied start of the text ([VoiceText](../core/src/main/kotlin/com/linkwell/core/voice/VoiceText.kt)); which messages: [Turns](../app/src/main/kotlin/com/linkwell/app/voice/Turns.kt).
 5. [OfflineSpeaker](../app/src/main/kotlin/com/linkwell/app/voice/Speakers.kt) makes sentence by sentence with sherpa-onnx; the next one is made while one plays. Missing or broken voice: Android's own text-to-speech.
 
+## Looks
+- Five looks, `VoiceLook` ([VoiceLook.kt](../app/src/main/kotlin/com/linkwell/app/ui/theme/VoiceLook.kt): colours) and one `Scene` each ([VoiceScenes.kt](../app/src/main/kotlin/com/linkwell/app/ui/voice/VoiceScenes.kt): moving picture): Galaxy (default), Aurora, Ocean, Lava, Ink. `Pulse` gives time, voice and state, read only while drawing. Reduced motion: stands still.
+- Chosen in the voice settings, not on the page (owner, 2026-12-31). The rest of LinkWell keeps its colours.
+- About 62 frames per second on the owner's phone in all five; Ink costs most (16 hairs, 120 steps).
+- Chats page: [VoiceButton](../app/src/main/kotlin/com/linkwell/app/ui/voice/VoiceButton.kt) across from New chat (switch `voiceButton`). It and the icon open `AppPrefs.voiceHome` ("Chat to open"), else the last chat.
+
 ## Wire format
 Envelope fields of kind `msg`: `via: "voice"` (phone) and `say` (computer); `say` also in a card's `d`. Old apps ignore both. Stored in `messages.raw` of a TEXT row as `{"via","say"}`, so no database change. An edit drops `say`. For the other side: [instructions](./voice-for-agents.md).
 
@@ -48,7 +54,8 @@ Tried on the owner's phone 2026-12-31 with the laptop as speaker and a stand-in 
 - Not tried: TalkBack, the real PC agent, a real person speaking, a call over the mobile network.
 - Remove deletes a whole pack: the question says so for Supertonic (three voices).
 - eSpeak NG inside the engine is GPL 3.0. The app names it on the App version page; its source is public, but the repo has no licence file yet: the owner decides.
+- Branch `tinyasr`: listening in English, Hindi and Gujarati without Android's recognition, see [TinyASR](./tinyasr.md).
 - Not built: wake word, listening with the screen off, other languages, voices for the terminal or AI rooms.
 
 ## Related
-- [message protocol](./message-protocol.md), [agent cards](./agent-cards.md), [device control](./device-control-protocol.md), [core/voice](../core/src/main/kotlin/com/linkwell/core/voice/_CONTEXT.md), [app/voice](../app/src/main/kotlin/com/linkwell/app/voice/_CONTEXT.md), [ui](../app/src/main/kotlin/com/linkwell/app/ui/_CONTEXT.md)
+- [TinyASR](./tinyasr.md), [message protocol](./message-protocol.md), [agent cards](./agent-cards.md), [device control](./device-control-protocol.md), [core/voice](../core/src/main/kotlin/com/linkwell/core/voice/_CONTEXT.md), [app/voice](../app/src/main/kotlin/com/linkwell/app/voice/_CONTEXT.md), [ui](../app/src/main/kotlin/com/linkwell/app/ui/_CONTEXT.md)

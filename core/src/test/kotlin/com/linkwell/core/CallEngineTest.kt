@@ -67,6 +67,7 @@ private class FakeLink : PeerLink {
   var mutedNow = false
   var video = false
   var camera = true
+  var mayFilm: Boolean? = null
   var flips = 0
   override suspend fun createOffer() = "OFFER"
   override suspend fun acceptOffer(offer: String) = "ANSWER($offer)"
@@ -82,7 +83,7 @@ private class FakeLink : PeerLink {
 @OptIn(ExperimentalCoroutinesApi::class)
 class CallEngineTest {
   private fun TestScope.engine(api: FakeCallApi, link: FakeLink) =
-    CallEngine(api, { _, video, events -> link.also { it.events = events; it.video = video } }, { listOf("stun:x") }, { 90_000 }, backgroundScope, { testScheduler.currentTime })
+    CallEngine(api, { _, video, camera, events -> link.also { it.events = events; it.video = video; it.mayFilm = camera } }, { listOf("stun:x") }, { 90_000 }, backgroundScope, { testScheduler.currentTime })
 
   private val incoming = IncomingCallDto("c1", "ch1", CallPeerDto("d2", "Bob"), 30)
 
@@ -254,7 +255,7 @@ class CallEngineTest {
   // ---- the line each call leaves in the chat ----
 
   private fun TestScope.logged(api: FakeCallApi, link: FakeLink, lines: MutableList<CallLine>) = CallEngine(
-    api, { _, video, events -> link.also { it.events = events; it.video = video } }, { emptyList() }, { 90_000 }, backgroundScope,
+    api, { _, video, camera, events -> link.also { it.events = events; it.video = video; it.mayFilm = camera } }, { emptyList() }, { 90_000 }, backgroundScope,
     { testScheduler.currentTime }, onFinished = { chat, line -> assertEquals("ch1", chat); lines += line },
   )
 
@@ -351,7 +352,7 @@ class CallEngineTest {
 
   @Test fun `answering a pushed call that ended meanwhile says so`() = runTest {
     val api = object : CallApi by FakeCallApi() { override suspend fun acceptCall(callId: String): CallDto = throw HubException.Conflict("ended") }
-    val e = CallEngine(api, { _, _, _ -> FakeLink() }, { emptyList() }, { 90_000 }, backgroundScope, { testScheduler.currentTime })
+    val e = CallEngine(api, { _, _, _, _ -> FakeLink() }, { emptyList() }, { 90_000 }, backgroundScope, { testScheduler.currentTime })
     e.onIncoming(incoming, pushed = true); e.accept(); runCurrent()
     assertEquals(CallState.Ended("ch1", "Bob", CallEnd.MISSED), e.state.value)
   }
@@ -363,5 +364,32 @@ class CallEngineTest {
     assertEquals(CallState.Outgoing("ch1", "Bob"), e.state.value)
     api.status = "ended"; api.reason = "missed"; advanceTimeBy(1_000); runCurrent()
     assertEquals(CallState.Ended("ch1", "Bob", CallEnd.MISSED), e.state.value)
+  }
+
+  private fun TestScope.withComputer(api: FakeCallApi, link: FakeLink, asked: MutableList<Pair<String, String>>) = CallEngine(
+    api, { _, video, camera, events -> link.also { it.events = events; it.video = video; it.mayFilm = camera } }, { emptyList() }, { 90_000 }, backgroundScope,
+    { testScheduler.currentTime }, isComputer = { chat, peer -> asked += chat to peer.deviceId; peer.deviceId == "d2" },
+  )
+
+  @Test fun `a video call with a computer never uses my camera, whoever calls`() = runTest {
+    for (iCall in listOf(true, false)) {
+      val api = FakeCallApi(); val link = FakeLink(); val asked = mutableListOf<Pair<String, String>>(); val e = withComputer(api, link, asked)
+      if (iCall) e.start("ch1", "PC", video = true) else { e.onIncoming(incoming.copy(media = "video")); assertEquals(null, e.computer.value); e.accept() }
+      runCurrent()
+      assertEquals(listOf("ch1" to "d2"), asked)
+      assertTrue(link.video)
+      assertEquals(false, link.mayFilm)
+      assertFalse(e.cameraOn.value)
+      assertEquals(true, e.computer.value)
+      e.hangUp(); runCurrent()
+    }
+  }
+
+  @Test fun `a person in the same chat still gets my camera`() = runTest {
+    val link = FakeLink(); val e = withComputer(FakeCallApi(), link, mutableListOf())
+    e.onIncoming(incoming.copy(media = "video", from = CallPeerDto("d9", "Priya"))); e.accept(); runCurrent()
+    assertEquals(true, link.mayFilm)
+    assertTrue(e.cameraOn.value)
+    assertEquals(false, e.computer.value)
   }
 }

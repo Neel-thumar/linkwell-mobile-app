@@ -2,6 +2,8 @@ package com.linkwell.app.data
 
 import android.content.Context
 import com.linkwell.app.BuildConfig
+import com.linkwell.app.ui.theme.VoiceLook
+import com.linkwell.app.voice.Hearing
 import com.linkwell.app.voice.Voice
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -78,6 +80,26 @@ class AppPrefs(context: Context) {
   val voice: StateFlow<Voice> = _voice.asStateFlow()
   fun setVoice(v: Voice) { sp.edit().putString(VOICE, v.id).apply(); _voice.value = v }
 
+  /** Who listens, and to which language. */
+  private val _hearing = MutableStateFlow(Hearing.of(sp.getString(HEARING, null)))
+  val hearing: StateFlow<Hearing> = _hearing.asStateFlow()
+  fun setHearing(v: Hearing) { sp.edit().putString(HEARING, v.id).apply(); _hearing.value = v }
+
+  /** How the voice page looks. */
+  private val _voiceLook = MutableStateFlow(VoiceLook.of(sp.getString(VOICE_LOOK, null)))
+  val voiceLook: StateFlow<VoiceLook> = _voiceLook.asStateFlow()
+  fun setVoiceLook(v: VoiceLook) { sp.edit().putString(VOICE_LOOK, v.id).apply(); _voiceLook.value = v }
+
+  /** The chat the voice button and the voice icon open. Null: the one talked to last ([voiceChat]). */
+  private val _voiceHome = MutableStateFlow(sp.getString(VOICE_HOME, null))
+  val voiceHome: StateFlow<String?> = _voiceHome.asStateFlow()
+  fun setVoiceHome(v: String?) { sp.edit().putString(VOICE_HOME, v).apply(); _voiceHome.value = v }
+
+  /** The voice button on the Chats page. */
+  private val _voiceButton = MutableStateFlow(sp.getBoolean(VOICE_BUTTON, true))
+  val voiceButton: StateFlow<Boolean> = _voiceButton.asStateFlow()
+  fun setVoiceButton(v: Boolean) { sp.edit().putBoolean(VOICE_BUTTON, v).apply(); _voiceButton.value = v }
+
   /** 1.0 = the voice's own speed. */
   private val _voiceSpeed = MutableStateFlow(sp.getFloat(VOICE_SPEED, 1f))
   val voiceSpeed: StateFlow<Float> = _voiceSpeed.asStateFlow()
@@ -113,6 +135,10 @@ class AppPrefs(context: Context) {
     const val TEXT_SCALE = "text_scale"
     const val VOICE_CHAT = "voice_chat"
     const val VOICE = "voice"
+    const val HEARING = "voice_hearing"
+    const val VOICE_HOME = "voice_home"
+    const val VOICE_BUTTON = "voice_button"
+    const val VOICE_LOOK = "voice_look"
     const val VOICE_SPEED = "voice_speed"
     const val HANDS_FREE = "voice_hands_free"
     const val HEAR_ON_PHONE = "voice_hear_on_phone"

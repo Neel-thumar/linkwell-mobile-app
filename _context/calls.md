@@ -16,7 +16,10 @@ Verified: 2026-12-24
 7. App closed (hub feature `push-calls`): push → [PushCenter](../app/src/main/kotlin/com/linkwell/app/push/PushCenter.kt) → `CallController.pushed` → `CallEngine.onIncoming(pushed)` → [RingNotification](../app/src/main/kotlin/com/linkwell/app/calls/RingNotification.kt) rings → [CallActivity](../app/src/main/kotlin/com/linkwell/app/calls/CallActivity.kt) answers. The same call id from push and connection is one call. Ends by `call.ended`, by asking `GET /calls/:id` every 2 s, or at its time.
 8. The caller sees "Calling…" until the hub ends the ringing (45 s when a phone was woken). "They aren't here now" is not asked on such hubs.
 
+9. With a computer (2026-12-31): voice both ways; in a video call the computer sends its screen and the phone sends **no camera picture** (no track, no permission question, no Camera or Flip button). `CallEngine.isComputer` is asked with the hub's device before each connection → `PeerLinkFactory.create(camera = false)`; `CallEngine.computer` tells the page. A device is a computer when it sent a `hello` in the chat or is named "… script" (`AppContainer.isComputer`). The page draws the screen whole and zoomable with [ScreenView](../app/src/main/kotlin/com/linkwell/app/ui/calls/ScreenView.kt). What the PC has to do: [calls for agents](./calls-for-agents.md).
+
 ## Why it is this way
+- 2026-12-31 No phone camera towards a computer (owner's wish). The device decides, not the chat: a person in the same chat still gets a normal video call.
 - The hub is not needed after set-up (the socket is only open while the app is on screen), so hang-up uses the data channel.
 - No TURN (owner's choice): strict NATs fail with "Couldn't connect".
 - Hubs without `push-calls`: a phone that is not polling cannot be called (hub answers 409 `offline`).
@@ -27,8 +30,10 @@ Verified: 2026-12-24
 - 2026-12-22 video tried the same way on the owner's phone: video ring screen + answer (camera permission prompt), phone-placed video call (offer 4,024 bytes with `m=video`, far under the 32 KiB limit), clean end, camera released. NOT tried: real video between two devices, camera off/flip, self view, background pause.
 - Turning an audio call into video mid-call is not built (would need a new offer over the data channel; the hub is gone after `connected`).
 - `uiautomator dump` can hang while a video surface is on screen, and OPPO may hold `adb install` on a "Continue installation" screen: check with a dump.
-- The laptop has no WebRTC library (no aiortc), so a stand-in peer cannot carry audio.
+- 2026-12-31 real calls between the owner's phone and `computer_call.py` on the laptop (two accounts, local hub): voice and video, each side calling, decline, each side hanging up, whole screen, zoom, landscape. The phone asked only for the microphone and the camera was never opened; speech recognition on the PC understood the phone's sound word for word. NOT tried: hearing the PC's voice at the phone (the laptop has no microphone to check it), a real screen instead of the test picture, Windows, other networks, a locked phone, `cam:0` from the PC.
+- The hub refuses calls in a chat with one member (409), so a computer of the own account cannot be called until R-18 in the hub's `REQUESTS.md` is done. The buttons are shown anyway and the page says why.
+- Real sound and picture without a second phone: [computer_call.py](../tools/computer_call.py) (needs `pip install aiortc mss`).
 - Each finished call leaves a line in the chat on this phone only ([CallLine](../core/src/main/kotlin/com/linkwell/core/chat/CallLine.kt)).
 
 ## Related
-- [live and push](./live-and-push.md), [app/calls](../app/src/main/kotlin/com/linkwell/app/calls/_CONTEXT.md), [redesign core API](./redesign-core-api.md), Hub spec: `/home/neel/commut/mobile-bridge/HUB-UPDATES.md` entry "Peer-to-peer voice calls". [sync](./sync.md), [core/calls](../core/src/main/kotlin/com/linkwell/core/calls/_CONTEXT.md)
+- [calls for agents](./calls-for-agents.md), [live and push](./live-and-push.md), [app/calls](../app/src/main/kotlin/com/linkwell/app/calls/_CONTEXT.md), [redesign core API](./redesign-core-api.md), Hub spec: `/home/neel/commut/mobile-bridge/HUB-UPDATES.md` entry "Peer-to-peer voice calls". [sync](./sync.md), [core/calls](../core/src/main/kotlin/com/linkwell/core/calls/_CONTEXT.md)
