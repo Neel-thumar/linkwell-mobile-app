@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">LinkWell</string>
+    <string name="voice_app_name">LinkWell Voice</string>
 </resources>

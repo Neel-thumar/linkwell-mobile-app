@@ -166,6 +166,10 @@ class AppContainer(context: Context) {
 
   /** Text shared into LinkWell from another app, waiting for the user to pick a chat. */
   val pendingShare = MutableStateFlow<String?>(null)
+  /** The "LinkWell Voice" icon was tapped: navigation opens voice mode. */
+  val pendingVoice = MutableStateFlow(false)
+  /** Reads answers aloud; made on first use. */
+  val voiceOut by lazy { com.linkwell.app.voice.VoiceOut(appContext, prefs) }
   /** Chat to open from outside (launcher shortcut, direct share). */
   val pendingOpenChat = MutableStateFlow<String?>(null)
 

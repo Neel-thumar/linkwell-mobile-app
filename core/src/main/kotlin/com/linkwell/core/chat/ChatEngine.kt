@@ -42,6 +42,7 @@ import com.linkwell.core.protocol.Decoded
 import com.linkwell.core.protocol.ChannelFormat
 import com.linkwell.core.protocol.Envelope
 import com.linkwell.core.protocol.PayloadCodec
+import com.linkwell.core.voice.VoiceText
 import java.io.InterruptedIOException
 import java.time.Duration
 import java.time.Instant
@@ -622,13 +623,15 @@ class ChatEngine(
   /**
    * Sends a text message. Shows at once. Returns it SENT, or `queued` when it surely never left
    * (it is sent later, in order); throws and marks it FAILED when unclear or rejected ([retry]).
+   * [spoken]: from voice mode; the other side is told (`via`).
    */
-  suspend fun send(chatId: String, text: String, replyTo: String? = null): ChatMessage {
+  suspend fun send(chatId: String, text: String, replyTo: String? = null, spoken: Boolean = false): ChatMessage {
     val chat = requireNotNull(store.chat(chatId)) { "Unknown chat" }
     val local = ChatMessage(
       localId = newLocalId(), serverId = null, chatId = chatId, cursor = null,
       senderDeviceId = me().deviceId, senderName = me().displayName, mine = true,
       body = text, replyTo = replyTo, createdAt = iso(Instant.now()), state = SendState.SENDING,
+      raw = if (spoken) VoiceText.meta(VoiceText.VOICE, null) else null,
     )
     return detached(local.localId) {
       val row = local.copy(queued = !canTry() || chatId in _queuedChats.value)
@@ -731,7 +734,7 @@ class ChatEngine(
         val (kind, d) = requireNotNull(ControlCodec.rawParts(m.raw)) { "Bad control message" }
         Envelope(kind = kind, from = from, data = d)
       }
-      else -> Envelope(kind = Envelope.Kind.MESSAGE, body = m.body, from = from)
+      else -> Envelope(kind = Envelope.Kind.MESSAGE, body = m.body, from = from, via = VoiceText.via(m))
     }
     return try {
       publishOnce(chat, m, envelope)

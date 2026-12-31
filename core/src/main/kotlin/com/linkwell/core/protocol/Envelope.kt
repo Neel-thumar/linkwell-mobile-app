@@ -31,6 +31,10 @@ data class Envelope(
   @SerialName("text") val fallbackText: String? = null,
   /** Device control payload (kinds `cmd`, `reply`, `menu`, ...): see core/control and _context/device-control-protocol.md. */
   @SerialName("d") val data: kotlinx.serialization.json.JsonObject? = null,
+  /** `voice`: these words were spoken (kind `msg`), so the answer will be read aloud. See _context/voice-mode.md. */
+  @SerialName("via") val via: String? = null,
+  /** One or two short sentences to read aloud instead of `b` (kind `msg`). */
+  @SerialName("say") val say: String? = null,
 ) {
   object Kind {
     const val MESSAGE = "msg"

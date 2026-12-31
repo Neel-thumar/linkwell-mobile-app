@@ -1,6 +1,8 @@
 package com.linkwell.app.data
 
 import android.content.Context
+import com.linkwell.app.BuildConfig
+import com.linkwell.app.voice.Voice
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -65,6 +67,37 @@ class AppPrefs(context: Context) {
   val myAvatarVersion: StateFlow<String?> = _myAvatar.asStateFlow()
   fun setMyAvatarVersion(v: String?) { sp.edit().putString(MY_AVATAR, v).apply(); _myAvatar.value = v }
 
+  // ---- voice mode ----
+
+  /** The chat voice mode talks to. May be gone, or of another account. */
+  private val _voiceChat = MutableStateFlow(sp.getString(VOICE_CHAT, null))
+  val voiceChat: StateFlow<String?> = _voiceChat.asStateFlow()
+  fun setVoiceChat(v: String?) { sp.edit().putString(VOICE_CHAT, v).apply(); _voiceChat.value = v }
+
+  private val _voice = MutableStateFlow(Voice.of(sp.getString(VOICE, null)))
+  val voice: StateFlow<Voice> = _voice.asStateFlow()
+  fun setVoice(v: Voice) { sp.edit().putString(VOICE, v.id).apply(); _voice.value = v }
+
+  /** 1.0 = the voice's own speed. */
+  private val _voiceSpeed = MutableStateFlow(sp.getFloat(VOICE_SPEED, 1f))
+  val voiceSpeed: StateFlow<Float> = _voiceSpeed.asStateFlow()
+  fun setVoiceSpeed(v: Float) { sp.edit().putFloat(VOICE_SPEED, v).apply(); _voiceSpeed.value = v }
+
+  /** Listen again by itself after each answer. */
+  private val _handsFree = MutableStateFlow(sp.getBoolean(HANDS_FREE, false))
+  val handsFree: StateFlow<Boolean> = _handsFree.asStateFlow()
+  fun setHandsFree(v: Boolean) { sp.edit().putBoolean(HANDS_FREE, v).apply(); _handsFree.value = v }
+
+  /** Understand speech on this phone only (Android 12, not on every phone: then this has no effect). */
+  private val _hearOnPhone = MutableStateFlow(sp.getBoolean(HEAR_ON_PHONE, true))
+  val hearOnPhone: StateFlow<Boolean> = _hearOnPhone.asStateFlow()
+  fun setHearOnPhone(v: Boolean) { sp.edit().putBoolean(HEAR_ON_PHONE, v).apply(); _hearOnPhone.value = v }
+
+  /** Show how long each step of an answer took. */
+  private val _voiceTimes = MutableStateFlow(sp.getBoolean(VOICE_TIMES, BuildConfig.DEBUG))
+  val voiceTimes: StateFlow<Boolean> = _voiceTimes.asStateFlow()
+  fun setVoiceTimes(v: Boolean) { sp.edit().putBoolean(VOICE_TIMES, v).apply(); _voiceTimes.value = v }
+
   private inline fun <reified E : Enum<E>> enumOr(name: String?, default: E): E =
     name?.let { n -> enumValues<E>().firstOrNull { it.name == n } } ?: default
 
@@ -78,5 +111,11 @@ class AppPrefs(context: Context) {
     const val AUTO_DOWNLOAD = "auto_download"
     const val WALLPAPER = "default_wallpaper"
     const val TEXT_SCALE = "text_scale"
+    const val VOICE_CHAT = "voice_chat"
+    const val VOICE = "voice"
+    const val VOICE_SPEED = "voice_speed"
+    const val HANDS_FREE = "voice_hands_free"
+    const val HEAR_ON_PHONE = "voice_hear_on_phone"
+    const val VOICE_TIMES = "voice_times"
   }
 }

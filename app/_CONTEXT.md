@@ -19,10 +19,13 @@ Verified: 2026-12-20
 - [data](./src/main/kotlin/com/linkwell/app/data/_CONTEXT.md) and [data/db](./src/main/kotlin/com/linkwell/app/data/db/_CONTEXT.md): secrets and Room.
 - [sync](./src/main/kotlin/com/linkwell/app/sync/_CONTEXT.md): foreground polling.
 - [calls](./src/main/kotlin/com/linkwell/app/calls/_CONTEXT.md): WebRTC audio, ringing, call service (UI: `ui/calls/CallOverlay.kt`).
+- [voice](./src/main/kotlin/com/linkwell/app/voice/_CONTEXT.md): speech recognition and offline voices for voice mode.
 - [push](./src/main/kotlin/com/linkwell/app/push/_CONTEXT.md): Firebase push, notifications, mutes.
 - [ui](./src/main/kotlin/com/linkwell/app/ui/_CONTEXT.md): all screens and the design system.
 - [update](./src/main/kotlin/com/linkwell/app/update/_CONTEXT.md): in-app updates.
 - [src/test](./src/test/kotlin/com/linkwell/app/ui/chat/ChatItemsTest.kt): JVM unit tests (`./gradlew :app:testDebugUnitTest`).
+
+- Voice engine: `libs/sherpa-onnx-1.13.8.aar`, git-ignored, from `tools/fetch_voice_engine.sh`; about 25 MB per CPU type, 64-bit only (`jniLibs` excludes). The alias `.VoiceLauncher` is the second icon, off by default.
 
 ## Decisions
 - 2026-12-17 Manual DI (`AppContainer`) instead of Hilt: less build time and memory, easy for agents to follow.

@@ -40,6 +40,9 @@ Verified: 2026-12-19
 
 - Laptop memory (7 GB): run one Gradle build at a time and `./gradlew --stop` after it. With the daemons, the hub and a browser running, memory and swap filled up, the hub answered 500 and the app rightly said "Not sent". `--stop` also kills a build started elsewhere.
 - One Gradle daemon used from several worktrees grows until the laptop swaps and a build hangs (2026-12-24: 40 minutes without an end). End each build with `./gradlew --stop` inside the shared lock, and count a time limit only from when the lock is held.
+- Never switch the owner's phone's screen off while testing without them: it locks and only their code opens it (2026-12-31).
+- Phone signed out and only the owner can sign in: build the app once with another `applicationIdSuffix` (restore the file), `-Pandroid.injected.build.abi=arm64-v8a`, install with `adb install -t`. LinkWell Dev keeps its data. OPPO asks "Continue installation" on the screen.
+- Voice mode without a person: play a WAV on the laptop (`pw-play`) while `adb shell input swipe x y x y <ms>` holds the circle.
 - The hub shows a phone as online for 45 s after its last sign of life, also after a clean goodbye.
 - App lock on LinkWell Dev without the owner: closing the prompt, rotation, sharing and calls can be tried; opening needs their finger. The switch is `app_lock` in `shared_prefs/app_prefs.xml` (`run-as`, app stopped).
 - Emulator as a second phone next to the owner's: `-read-only -no-snapshot -no-window` leaves its saved state alone. It takes nearly 4 GB: no build at the same time, and stop it as soon as the laptop swaps (it restarted itself). Switch off its Google apps first. `input text` drops letters while it is slow: compare the field before going on. Its Google push link can be dead: toggle its Wi-Fi, then test with a message.

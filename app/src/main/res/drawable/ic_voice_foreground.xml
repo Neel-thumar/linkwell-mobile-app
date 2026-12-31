@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- LinkWell Voice: sound bars in the brand colours (marigold, petal). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:strokeColor="#FFFBC952" android:strokeWidth="5.28" android:strokeLineCap="round" android:pathData="M35,48V60" />
+    <path android:strokeColor="#FFFBC952" android:strokeWidth="5.28" android:strokeLineCap="round" android:pathData="M44.5,38V70" />
+    <path android:strokeColor="#FFF4F1E6" android:strokeWidth="5.28" android:strokeLineCap="round" android:pathData="M54,29V79" />
+    <path android:strokeColor="#FFFBC952" android:strokeWidth="5.28" android:strokeLineCap="round" android:pathData="M63.5,38V70" />
+    <path android:strokeColor="#FFFBC952" android:strokeWidth="5.28" android:strokeLineCap="round" android:pathData="M73,48V60" />
+</vector>

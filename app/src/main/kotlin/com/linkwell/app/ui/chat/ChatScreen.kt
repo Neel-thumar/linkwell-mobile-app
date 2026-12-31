@@ -63,6 +63,7 @@ import com.linkwell.app.ChatPrivacyKey
 import com.linkwell.app.MediaFilesKey
 import com.linkwell.app.MediaKey
 import com.linkwell.app.SendContent
+import com.linkwell.app.VoiceKey
 import com.linkwell.app.WallpaperKey
 import com.linkwell.app.app
 import com.linkwell.app.data.db.toModel
@@ -418,8 +419,9 @@ fun ChatScreen(chatId: String, focus: String? = null, open: (NavKey) -> Unit, ba
         }
         Box {
           LwIconButton(LwIcons.More, "More", { menu = true })
-          ChatMenu(menu, canAdd = group && !computer && c.gone == false && !c.readOnly && hasKey != false, canLeave = model.canLeave && c?.gone == false, onDismiss = { menu = false }) { item ->
+          ChatMenu(menu, canAdd = group && !computer && c.gone == false && !c.readOnly && hasKey != false, canLeave = model.canLeave && c?.gone == false, canTalk = canWrite && !waiting, onDismiss = { menu = false }) { item ->
             when (item) {
+              ChatMenuItem.Voice -> open(VoiceKey(chatId))
               ChatMenuItem.Search -> model.openSearch()
               ChatMenuItem.Photos -> open(MediaFilesKey(chatId))
               ChatMenuItem.AddPeople -> withAccount { open(ChatCodeKey(chatId)) }

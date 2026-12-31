@@ -58,7 +58,7 @@ sealed interface Control {
   data class Tap(val id: String, val ref: String, val value: String) : Control
   data class FormSubmit(val id: String, val ref: String, val values: JsonObject) : Control
   /** The newest [rev] of an id is the card. */
-  data class Card(val id: String, val rev: Int, val from: String, val thread: String, val text: String, val blocks: List<Block>, val expiresAt: java.time.Instant?) : Control
+  data class Card(val id: String, val rev: Int, val from: String, val thread: String, val text: String, val blocks: List<Block>, val expiresAt: java.time.Instant?, /** Short words to read aloud in voice mode. */ val say: String? = null) : Control
   /** A button ([what] = its id) or a form ([what] = form id) used on the card [ref] while it was at [rev]. */
   data class Act(val id: String, val ref: String, val rev: Int, val what: String, val label: String, val danger: Boolean, val ts: Long = 0) : Control
 }

@@ -8,6 +8,7 @@ Verified: 2026-12-20
 1. App chats are hub channels of type `json`, encrypted (`enc1`) by default. Created by [AccountFlows.createChat](../core/src/main/kotlin/com/linkwell/core/account/AccountFlows.kt).
 2. Each message payload is an [Envelope](../core/src/main/kotlin/com/linkwell/core/protocol/Envelope.kt): `{"lw":1,"k":kind,"b":body,"from":name,"ref":hubMessageId,"e":emoji}`.
    - `msg`: a message (`b` = text). Replies use the hub's own `replyTo` field, not the envelope.
+   - `msg` may carry `via: "voice"` (it was spoken) and `say` (short words to read aloud): [voice mode](./voice-mode.md).
    - `edit`: `ref` = target hub id, `b` = new text.
    - `del`: delete for everyone, `ref` = target.
    - `react`: `ref` = target, `e` = emoji; empty `e` removes this device's reaction.

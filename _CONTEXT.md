@@ -17,7 +17,7 @@ Hub bridge (local, outside this repo): read `/home/neel/commut/mobile-bridge/HUB
 
 ## Stack and commands
 - Kotlin 2.3, AGP 9.5, Gradle 9.6 (wrapper), Jetpack Compose (Material 3), Navigation 3, Room 2.8, OkHttp 5, kotlinx.serialization, ZXing, Play services code scanner. Toolchain JDK 17 (auto-provisioned into `~/.gradle/jdks`); JDK 21 runs Gradle.
-- `./gradlew :core:test`: fast JVM tests. `./gradlew :app:assembleDebug`: debug APK. See [dev and testing](./_context/dev-and-testing.md) for local hub, test users, emulator, phone.
+- `tools/fetch_voice_engine.sh` once before the first app build (voice engine, not in git). `./gradlew :core:test`: fast JVM tests. `./gradlew :app:assembleDebug`: debug APK. See [dev and testing](./_context/dev-and-testing.md) for local hub, test users, emulator, phone.
 - Machine (all in user home, paths in `~/.bashrc`): JDK 21 at `~/.local/jdk/current`; Android SDK at `~/Android/Sdk` (platform-tools, emulator, platforms/android-37.0, build-tools 37.0.0, system image android-37.0 google_apis x86_64); Maestro 2.14.0 at `~/.maestro/bin`; git, gh, Node 20 and 24 (nvm), curl, jq, python3.
 - `android` (Android CLI, in `cmdline-tools/latest/bin`) is Google's agent-oriented tool: `android screen capture -o x.png`, `android layout`, `android preview`, `android docs search "<q>"`, `android run`. Always pass `--no-metrics`.
 - Emulator: AVD `linkwell_api37`. `emulator -avd linkwell_api37 -no-window -no-audio -no-boot-anim -no-snapshot-save -gpu swiftshader_indirect &`, then `adb wait-for-device` and poll `adb shell getprop sys.boot_completed`. Stop with `adb emu kill`.
@@ -28,6 +28,7 @@ Hub bridge (local, outside this repo): read `/home/neel/commut/mobile-bridge/HUB
 - [app/](./app/_CONTEXT.md): Android app: Compose UI, Room, Keystore secrets, foreground polling.
 - [core/calls/](./core/src/main/kotlin/com/linkwell/core/calls/_CONTEXT.md): voice-call state machine (set-up over the hub, audio link abstract).
 - [app/calls/](./app/src/main/kotlin/com/linkwell/app/calls/_CONTEXT.md): WebRTC audio, ringing, call service.
+- [core/voice/](./core/src/main/kotlin/com/linkwell/core/voice/_CONTEXT.md), [app/voice/](./app/src/main/kotlin/com/linkwell/app/voice/_CONTEXT.md): voice mode: what is read aloud; speech recognition, offline voices.
 - [_context/](./_context/): topic notes (below).
 - `.local/`: git-ignored local secrets (test account passwords).
 
@@ -59,6 +60,7 @@ Hub bridge (local, outside this repo): read `/home/neel/commut/mobile-bridge/HUB
 - Build, sign and publish an APK; in-app updates: [releases](./_context/release.md)
 - Real terminal of the user's own Linux computer (hub feature `terminal`, program in github.com/Neel-thumar/linkwell-terminal): [terminal](./_context/terminal.md)
 - Voice and video calls (peer to peer, hub only passes set-up): [calls](./_context/calls.md)
+- Voice mode (talk to a chat, answers read aloud by offline voices): [voice mode](./_context/voice-mode.md); what the computer's agent must do: [voice for agents](./_context/voice-for-agents.md)
 - Cards made of blocks from a program or agent (buttons, status, forms): [agent cards](./_context/agent-cards.md)
 - Tester feedback: key change, leave/delete/remove, device-control protocol, hand-over to parent project: [friend feedback plan](./_context/friend-feedback-plan.md), wire format for script control: [device control protocol](./_context/device-control-protocol.md)
 
@@ -88,6 +90,7 @@ Hub bridge (local, outside this repo): read `/home/neel/commut/mobile-bridge/HUB
 - 2026-12-23 New look "marigold and leaf", Atkinson typeface, colour belongs to people (replaces 2026-12-18 Iris gradient and Inter): [design system](./_context/design-system.md#decisions).
 - 2026-12-23 Navigation keys hold only ids; codes and texts stay in memory (`Handoff`, pending flows), because Android may save the back stack. Exception: a waiting chat code is also stored encrypted ([data](./app/src/main/kotlin/com/linkwell/app/data/_CONTEXT.md#decisions)).
 - 2026-12-19 App lock uses the platform BiometricPrompt (no androidx.biometric/Fragment dependency).
+- 2026-12-30 Voice: a voice mode inside LinkWell with its own home screen icon, English, for the PC agent chat; not a separate app, because pairing, keys, live connection and push already exist here.
 
 ## Lessons
 - 2026-12-17 Laptop has 7.2 GB RAM. The API 37 image forces at least 4 GB guest RAM (ignores `hw.ramSize` and `-memory 2048`) and uses about 2.5 GB of host RAM after boot. Stop Gradle daemons (`./gradlew --stop`) before the emulator if memory is short; prefer the owner's phone for device tests.
@@ -103,7 +106,7 @@ Hub bridge (local, outside this repo): read `/home/neel/commut/mobile-bridge/HUB
 - 2026-12-18 On the emulator under memory pressure the Pixel Launcher and System UI show "isn't responding" dialogs. Disabling the launcher on the test AVD helped (`adb shell pm disable-user --user 0 com.google.android.apps.nexuslauncher`); launch the app with `adb shell am start -n com.linkwell.app.debug/com.linkwell.app.MainActivity`.
 
 ## Now
-- 2026-12-29 Branch `agent-cards` (from `main`): cards from a program on another computer, built and JVM-tested, not tried on a phone, not released. [What it is](./_context/agent-cards.md). The other side is built by another agent on the owner's Windows PC, which uses the hub's normal API (`/pair`, WebSocket, encrypted json chat); no hub change needed. Next: try on a phone together with that program, then release. The branch `shared-terminal` is separate and also waits.
+- 2026-12-31 v1.7.0 released here (tag v1.7.0): [voice mode](./_context/voice-mode.md) and [agent cards](./_context/agent-cards.md); `voice-mode` and `agent-cards` are merged into `main`. Next: the owner gives [voice for agents](./_context/voice-for-agents.md) to the agent on the Windows PC, then try voice and cards with that real program. The branch `shared-terminal` is separate and waits.
 - 2026-12-25 v1.6.0 released here (tag v1.6.0): the real terminal of the user's computer; the owner paired by QR on production. Public as `android-v1.6.0`, website page `/terminal` live (R-16 done, both checked). Next: direct path (peer to peer). [Terminal status](./_context/terminal.md#status).
 - 2026-12-25 v1.5.0 released here on the owner's word (tag v1.5.0): live connection, push for messages and calls, mute, [Google sign-in](./_context/accounts-and-devices.md#google-sign-in-google-app-login), invites, phones signed out with their sign-in. `live-push` and `google-sign-in` are merged into `main`. Publishing by the hub requested as R-14 in the bridge. NOT tried, the owner chose to release without it: Google sign-in in the signed release app (other package name and OAuth client than Dev), "sign in again" with a different Google account, sign out then Google again ([results](./_context/redesign-test-plan.md#google-sign-in-on-the-phone)). If Google fails only in the release app, look at the OAuth client for `com.linkwell.app` first.
 - 2026-12-24 WebSocket while open, push while closed: [live and push](./_context/live-and-push.md); what is left to try stands under Status there.

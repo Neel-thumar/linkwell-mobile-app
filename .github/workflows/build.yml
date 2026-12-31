@@ -37,6 +37,7 @@ jobs:
       - if: matrix.name == 'core-tests'
         run: cd linkwell-terminal && go vet ./... && go test -race ./... && mkdir bin && go build -o bin/ ./cmd/... && echo "LINKWELL_TERMINAL_BIN=$PWD/bin" >> "$GITHUB_ENV"
       - uses: gradle/actions/setup-gradle@v4
+      - run: tools/fetch_voice_engine.sh
       - run: ./gradlew ${{ matrix.tasks }} --no-daemon --stacktrace
       - uses: actions/upload-artifact@v4
         if: always()

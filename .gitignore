@@ -13,6 +13,9 @@ local.properties
 *.keystore
 *.jks
 
+# Voice engine, fetched by tools/fetch_voice_engine.sh
+/app/libs/
+
 # Built APKs (published as GitHub release assets, not committed)
 /releases/**/*.apk
 __pycache__/

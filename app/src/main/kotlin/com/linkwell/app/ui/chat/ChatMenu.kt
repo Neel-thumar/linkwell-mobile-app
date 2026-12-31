@@ -15,19 +15,21 @@ import com.linkwell.app.ui.components.LwMenuItem
 import com.linkwell.app.ui.components.SlowNote
 import com.linkwell.app.ui.theme.Space
 
-enum class ChatMenuItem { Search, Photos, AddPeople, Wallpaper, Info, Leave }
+enum class ChatMenuItem { Voice, Search, Photos, AddPeople, Wallpaper, Info, Leave }
 
 /**
  * The ⋮ menu inside a chat: a dropdown under its button (owner's preference), at most six items. Put it in the same Box as the button.
  * [canLeave] is false for an owner, who deletes the chat in Chat info instead. Saving, stars and deleting messages are there too.
  */
 @Composable
-fun ChatMenu(expanded: Boolean, canAdd: Boolean, canLeave: Boolean, onDismiss: () -> Unit, onPick: (ChatMenuItem) -> Unit) = LwMenu(expanded, onDismiss) {
+fun ChatMenu(expanded: Boolean, canAdd: Boolean, canLeave: Boolean, canTalk: Boolean, onDismiss: () -> Unit, onPick: (ChatMenuItem) -> Unit) = LwMenu(expanded, onDismiss) {
   fun pick(item: ChatMenuItem): () -> Unit = { onDismiss(); onPick(item) }
+  if (canTalk) LwMenuItem("Voice mode", LwIcons.Speaking, onClick = pick(ChatMenuItem.Voice))
   LwMenuItem("Search", LwIcons.Search, onClick = pick(ChatMenuItem.Search))
   LwMenuItem("Photos and files", LwIcons.Photos, onClick = pick(ChatMenuItem.Photos))
   if (canAdd) LwMenuItem("Add people", LwIcons.PersonAdd, onClick = pick(ChatMenuItem.AddPeople))
-  LwMenuItem("Wallpaper", LwIcons.Palette, onClick = pick(ChatMenuItem.Wallpaper))
+  // Also in Chat info, so it is the one that gives way.
+  if (!(canTalk && canAdd && canLeave)) LwMenuItem("Wallpaper", LwIcons.Palette, onClick = pick(ChatMenuItem.Wallpaper))
   LwMenuItem("Chat info", LwIcons.Info, onClick = pick(ChatMenuItem.Info))
   if (canLeave) {
     LwMenuDivider()

@@ -72,6 +72,8 @@ import com.linkwell.app.ui.settings.YouScreen
 import com.linkwell.app.ui.share.SharePickerScreen
 import com.linkwell.app.ui.share.joinDraft
 import com.linkwell.app.ui.theme.Motion
+import com.linkwell.app.ui.voice.VoiceScreen
+import com.linkwell.app.ui.voice.VoiceSettingsScreen
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.withContext
@@ -166,6 +168,10 @@ private fun FromOutside(stack: NavBackStack<NavKey>, go: Navigator, signedIn: Bo
   LaunchedEffect(newPerson) { if (newPerson != null && !signedIn) go.bringUp(GoogleNameKey) }
   if (signUp != null && signedIn) NotForYouDialog { container.pendingSignUp.value = null }
   if (!signedIn) return
+  val voice by container.pendingVoice.collectAsStateWithLifecycle()
+  LaunchedEffect(voice) {
+    if (voice) { if (stack.none { it is VoiceKey }) go.open(VoiceKey()) else go.bringUp(stack.first { it is VoiceKey }); container.pendingVoice.value = false }
+  }
   // One after the other, and what waits is taken away only once it is done: clearing it first would lose it when this is cut off (the lock).
   LaunchedEffect(Unit) {
     combine(container.pendingShare, container.pendingOpenChat) { _, _ -> }.collect {
@@ -244,6 +250,8 @@ private fun EntryProviderScope<NavKey>.chatEntries(go: Navigator) {
   entry<MediaFilesKey> { k -> MediaFilesScreen(k.chatId, open = go::open, back = go.leave(k)) }
   entry<StarredKey> { k -> StarredScreen(k.chatId, open = go::open, back = go.leave(k)) }
   entry<WallpaperKey> { k -> WallpaperScreen(k.chatId, back = go.leave(k)) }
+  entry<VoiceKey> { k -> VoiceScreen(k.chatId, openChat = go::chat, settings = { go.open(VoiceSettingsKey) }, back = go.leave(k)) }
+  entry<VoiceSettingsKey> { k -> VoiceSettingsScreen(back = go.leave(k)) }
 }
 
 private fun EntryProviderScope<NavKey>.youEntries(go: Navigator) {

@@ -1,8 +1,8 @@
 # Releases
 > Context note. Follows the Context Notes Protocol: read `AGENTS.md` in the project root before editing this file or the code it describes.
 
-Summary: How to build, sign and publish a LinkWell APK, and how installed apps update themselves. v1.0.0 released 2026-12-18, v1.1.0, v1.2.0 and v1.3.0 built 2026-12-20, v1.4.0 2026-12-23, v1.5.0 and v1.6.0 2026-12-25.
-Verified: 2026-12-25
+Summary: How to build, sign and publish a LinkWell APK, and how installed apps update themselves. v1.0.0 released 2026-12-18, v1.1.0, v1.2.0 and v1.3.0 built 2026-12-20, v1.4.0 2026-12-23, v1.5.0 and v1.6.0 2026-12-25, v1.7.0 2026-12-31.
+Verified: 2026-12-31
 
 ## How it works
 1. Bump `versionCode` (+1) and `versionName` in [app/build.gradle.kts](../app/build.gradle.kts).
@@ -33,6 +33,8 @@ Verified: 2026-12-25
 - 1.5.0 (versionCode 6, 2026-12-25): live connection, push for messages and calls, mute, Google sign-in, invites, phones signed out with their sign-in. New permissions: notifications, full-screen calls. Same release key, database schema unchanged (v5). Tested on a phone as a debug build; the signed file was checked (package, version, key, server) but not installed, so Google sign-in in it is untried: it depends on the OAuth client for `com.linkwell.app` with this key's SHA-1.
 
 - 1.6.0 (versionCode 7, 2026-12-25): terminal of the user's computer (hub feature `terminal`, live). Same release key, database schema unchanged. APK 77 MB (terminal library for four processor types).
+
+- 1.7.0 (versionCode 8, 2026-12-31): voice mode and agent cards. Same release key, database schema unchanged. Needs `tools/fetch_voice_engine.sh` once before building. Voice was tested on the owner's phone as a debug build; cards were not tried with a real program.
 
 ## Careful
 - `assembleRelease` with `--no-daemon -Pkotlin.compiler.execution.strategy=in-process` needs `"-Dorg.gradle.jvmargs=-Xmx1536m -XX:MaxMetaspaceSize=1g"`: with 512 MB metaspace it hangs without failing, and the old APK stays in the output folder. Always check the version of the APK.

@@ -10,6 +10,7 @@ import com.linkwell.core.hub.MessageDto
 import com.linkwell.core.protocol.Decoded
 import com.linkwell.core.protocol.Envelope
 import com.linkwell.core.protocol.PayloadCodec
+import com.linkwell.core.voice.VoiceText
 
 /**
  * Turns hub messages into local state. Rules (spec: _context/message-protocol.md):
@@ -63,7 +64,7 @@ class MessageApplier(private val store: ChatStore, private val media: MediaStore
       val dto = MessageDto(m.serverId ?: continue, chatId, m.senderDeviceId, "", payload, m.createdAt, m.cursor?.toString() ?: "0", m.replyTo)
       when (val d = PayloadCodec.decode(payload, ring)) {
         is Decoded.Lw -> if (d.envelope.kind == Envelope.Kind.MESSAGE) {
-          insert(m.copy(content = Content.TEXT, body = d.envelope.body.orEmpty(), senderName = d.envelope.from ?: m.senderName, raw = null))
+          insert(m.copy(content = Content.TEXT, body = d.envelope.body.orEmpty(), senderName = d.envelope.from ?: m.senderName, raw = VoiceText.meta(d.envelope.via, d.envelope.say)))
         } else {
           // It was an edit/delete/react, not a message: hide the placeholder row, apply the op.
           store.upsertMessage(m.copy(content = Content.TEXT, hidden = true, raw = null))
@@ -78,7 +79,7 @@ class MessageApplier(private val store: ChatStore, private val media: MediaStore
   private suspend fun applyEnvelope(e: Envelope, dto: MessageDto, base: ChatMessage) {
     val name = e.from ?: base.senderName
     when (e.kind) {
-      Envelope.Kind.MESSAGE -> insert(base.copy(body = e.body.orEmpty(), senderName = name))
+      Envelope.Kind.MESSAGE -> insert(base.copy(body = e.body.orEmpty(), senderName = name, raw = VoiceText.meta(e.via, e.say)))
       Envelope.Kind.EDIT, Envelope.Kind.DELETE, Envelope.Kind.REACT -> {
         val ref = e.ref ?: return
         val op = PendingOp(dto.id, dto.channelId, ref, e.kind, dto.senderDeviceId, name, e.body, e.emoji)
@@ -145,7 +146,7 @@ class MessageApplier(private val store: ChatStore, private val media: MediaStore
     val sameSender = op.senderDeviceId == target.senderDeviceId
     return when (op.kind) {
       Envelope.Kind.EDIT -> if (sameSender && !target.deleted) {
-        target.copy(body = op.body.orEmpty(), edited = true).also { if (it != target) store.upsertMessage(it) }
+        target.copy(body = op.body.orEmpty(), edited = true, raw = if (target.content == Content.TEXT) null else target.raw).also { if (it != target) store.upsertMessage(it) }
       } else target
       Envelope.Kind.DELETE -> if (sameSender) {
         dropAttachment(target.localId)

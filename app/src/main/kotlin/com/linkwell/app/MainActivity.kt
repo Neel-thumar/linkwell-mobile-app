@@ -22,6 +22,7 @@ import com.linkwell.app.ui.auth.isSignUpLink
 import com.linkwell.app.ui.intro.IntroGate
 import com.linkwell.app.ui.share.ChatShortcuts
 import com.linkwell.app.ui.theme.LinkWellTheme
+import com.linkwell.app.voice.VoiceIcon
 import com.linkwell.core.agent.AgentLinks
 
 class MainActivity : ComponentActivity() {
@@ -62,6 +63,7 @@ class MainActivity : ComponentActivity() {
       if (text.isNotBlank()) c.pendingShare.value = text
     }
     if (chatId != null) c.pendingOpenChat.value = chatId
+    if (VoiceIcon.openedBy(intent)) c.pendingVoice.value = true
     // Agent room phone link (App Link https://<hub>/agent-connect/phone#lwl_..., or linkwell://agent-connect?...).
     intent.dataString?.let(AgentLinks::parse)?.let { c.pendingAgentLink.value = it }
     // Sign-up link (App Link https://<hub>/signup#hubi_...): somebody was invited.

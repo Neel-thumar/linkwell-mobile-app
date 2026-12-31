@@ -62,7 +62,7 @@ object CardCodec {
     return Control.Card(
       id, (d["rev"] as? JsonPrimitive)?.intOrNull ?: 1, from?.str("name").orEmpty(), d.str("thread_title").orEmpty(), d.str("text").orEmpty(),
       d.objects("blocks").take(MAX_BLOCKS).map { runCatching { block(it) }.getOrNull() ?: Block.Unknown(it.str("fallback").orEmpty()) },
-      time(d.str("expires_at")),
+      time(d.str("expires_at")), d.str("say"),
     )
   }
 

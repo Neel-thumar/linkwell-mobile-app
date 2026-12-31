@@ -26,6 +26,12 @@
     <!-- An incoming call shows its page over the lock screen (calls/CallActivity.kt). -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
 
+    <!-- Voice mode: Android shows other apps' speech services only when they are named here. -->
+    <queries>
+        <intent><action android:name="android.speech.RecognitionService" /></intent>
+        <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
+    </queries>
+
     <!-- allowBackup is off: secrets are encrypted with a Keystore key that a backup cannot carry. -->
     <application
         android:name=".LinkWellApp"
@@ -95,6 +101,19 @@
             <!-- Direct-share targets and launcher shortcuts (ui/share/ChatShortcuts.kt). -->
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
+        <!-- A second icon that opens voice mode at once. Off until the user switches it on in the voice settings (voice/VoiceIcon.kt). -->
+        <activity-alias
+            android:name=".VoiceLauncher"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_voice_launcher"
+            android:label="@string/voice_app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
         <!-- Opens or shares a chat file with another app on the user's request (ui/chat/FileActions.kt). -->
         <provider
             android:name="androidx.core.content.FileProvider"

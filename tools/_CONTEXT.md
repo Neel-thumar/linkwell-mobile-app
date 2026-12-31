@@ -14,6 +14,8 @@ Verified: 2026-12-20
 ### [QrDecode.java](./QrDecode.java)
 - Does: prints the text of a QR code in a PNG (for example an emulator screenshot of the invite screen).
 - How: `java -cp <zxing core jar from ~/.gradle/caches> tools/QrDecode.java shot.png`.
+### [fetch_voice_engine.sh](./fetch_voice_engine.sh)
+- Does: downloads sherpa-onnx (Apache-2.0) into `app/libs/`, checks SHA-256. Needed once before building the app, also in CI. See [voice mode](../_context/voice-mode.md).
 ### [terminal_proof.sh](./terminal_proof.sh)
 - Does: `start` and `stop`: the terminal screen of LinkWell Dev against this laptop over USB, with `devrelay` from `~/linkwell-terminal/bin` instead of a hub. Stop it when done: it gives the phone a shell.
 ### [fetch_icons.py](./fetch_icons.py)

@@ -18,8 +18,8 @@ android {
     applicationId = "com.linkwell.app"
     minSdk = 26
     targetSdk = 37
-    versionCode = 7
-    versionName = "1.6.0"
+    versionCode = 8
+    versionName = "1.7.0"
     // Server the app suggests on the sign-in screen. Debug builds point at the
     // local hub (adb reverse tcp:3000 tcp:3000 makes it reachable on any device).
     buildConfigField("String", "DEFAULT_HUB_URL", "\"https://communication-hub.onrender.com\"")
@@ -67,8 +67,13 @@ android {
   lint { checkReleaseBuilds = false }
   packaging {
     resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+    // The voice engine is about 25 MB per CPU type: only 64-bit phones get it, others use the phone's own voice (voice/Voices.kt).
+    jniLibs { excludes += listOf("lib/armeabi-v7a/libsherpa-onnx-jni.so", "lib/x86/libsherpa-onnx-jni.so", "lib/x86/libonnxruntime.so") }
   }
 }
+
+val voiceEngine = file("libs/sherpa-onnx-1.13.8.aar")
+check(voiceEngine.exists()) { "The voice engine is missing: run tools/fetch_voice_engine.sh once." }
 
 kotlin { jvmToolchain(17) }
 
@@ -113,6 +118,10 @@ dependencies {
   implementation(libs.webrtc)
   // Notifications while the app is closed. Without analytics and without the Google services plugin.
   implementation(libs.firebase.messaging)
+
+  // Voice mode: offline voices (sherpa-onnx, fetched by tools/fetch_voice_engine.sh) and unpacking their .tar.bz2 files.
+  implementation(files(voiceEngine))
+  implementation(libs.commons.compress)
 
   testImplementation(libs.junit)
 }

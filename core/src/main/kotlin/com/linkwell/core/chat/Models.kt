@@ -72,7 +72,7 @@ data class ChatMessage(
   /** Deleted only on this phone. */
   val hidden: Boolean = false,
   val state: SendState = SendState.SENT,
-  /** Original payload JSON for LOCKED messages (opened once the key arrives), or the `{"k","d"}` of a CONTROL message. */
+  /** Original payload JSON for LOCKED messages (opened once the key arrives), the `{"k","d"}` of a CONTROL message, or `{"via","say"}` of a TEXT message ([com.linkwell.core.voice.VoiceText]). */
   val raw: String? = null,
   /**
    * Mine, and surely never left this phone: goes out by itself when the hub can be reached.

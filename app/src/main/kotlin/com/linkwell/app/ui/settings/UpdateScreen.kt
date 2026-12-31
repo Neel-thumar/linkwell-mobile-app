@@ -91,6 +91,7 @@ internal fun UpdateContent(
     UpdateState.Idle, is UpdateState.UpToDate, UpdateState.Checking -> {
       Explain("LinkWell looks for updates by itself, about once a day. It shows a small note on the Chats page when there is one.", Modifier.padding(horizontal = Space.gutter))
       Explain("The letters are Atkinson Hyperlegible Next by the Braille Institute, made to be easy to read (SIL Open Font License).", Modifier.padding(horizontal = Space.gutter, vertical = Space.l))
+      Explain("The voices of voice mode run on sherpa-onnx (Apache 2.0) and eSpeak NG (GPL 3.0): Kristin and John by Piper (public domain), Supertonic by Supertone (OpenRAIL-M).", Modifier.padding(horizontal = Space.gutter))
     }
     is UpdateState.Failed -> {
       Notice(state.message, icon = LwIcons.Error, kind = NoticeKind.Danger)

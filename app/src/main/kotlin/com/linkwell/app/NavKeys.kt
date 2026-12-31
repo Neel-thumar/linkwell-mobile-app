@@ -63,6 +63,11 @@ fun messageKey(chatId: String, localId: String) = ChatKey(chatId, localId, Syste
 /** Chat wallpaper; [chatId] null = the default for all chats. */
 @Serializable data class WallpaperKey(val chatId: String? = null) : NavKey
 
+// ---- Voice mode ----
+/** Talk to a chat and hear its answers. [chatId] null: the chat chosen before, or the question which one. */
+@Serializable data class VoiceKey(val chatId: String? = null) : NavKey
+@Serializable data object VoiceSettingsKey : NavKey
+
 // ---- You ----
 @Serializable data object YouKey : NavKey
 /** Three steps, then [PhoneCodeKey]. */

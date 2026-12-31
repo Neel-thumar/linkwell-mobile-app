@@ -2,10 +2,10 @@
 > Context note. Follows the Context Notes Protocol: read `AGENTS.md` in the project root before editing this file or the code it describes.
 
 Summary: A program on a computer sends cards made of generic blocks (status, fields, buttons, forms...) to the phone and gets taps back. The app knows only the blocks, never what they are about, so new features need changes on the computer only. Extends [device control](./device-control-protocol.md): same encrypted json channel and envelope, two more kinds.
-Verified: 2026-12-29 (code and JVM tests; not tried on a phone or with a real program)
+Verified: 2026-12-29 (code and JVM tests; not tried with a real program)
 
 ## How it works
-1. `card` (computer to phone): `d` = `{id, rev, from:{name}, thread_title, text, blocks[], expires_at}`. Other fields are ignored. `id` max 64 characters. Parsed by [Cards.kt](../core/src/main/kotlin/com/linkwell/core/control/Cards.kt).
+1. `card` (computer to phone): `d` = `{id, rev, from:{name}, thread_title, text, blocks[], expires_at, say}` (`say`: words for [voice mode](./voice-mode.md)). Other fields are ignored. `id` max 64 characters. Parsed by [Cards.kt](../core/src/main/kotlin/com/linkwell/core/control/Cards.kt).
 2. Update: the WHOLE card again with the same `id` and a higher `rev`. [MessageApplier](../core/src/main/kotlin/com/linkwell/core/chat/MessageApplier.kt) changes the stored row in place, like an edit: no new row, not unread. Same or lower `rev`, or another sender: does not touch it.
 3. Blocks: `text` (plain|markdown), `status`, `fields`, `actions`, `progress`, `list`, `table`, `code`, `form`. Unknown or malformed: the block's `fallback`. Without blocks: `text`. Drawn by [AgentCards.kt](../app/src/main/kotlin/com/linkwell/app/ui/chat/AgentCards.kt).
 4. `act` (phone to computer): `{id, v, ts, type:action|form, ref:<card id>, rev, action_id|form_id, label, danger?, data?, values?}`. `data` goes back untouched. `rev` is the one the user saw when tapping, also when the card changed under the confirm question.
@@ -25,7 +25,7 @@ Verified: 2026-12-29 (code and JVM tests; not tried on a phone or with a real pr
 - Every update is a hub message: one retention slot (max 1000) and one database wake-up. Senders should batch progress.
 
 ## Open
-- Try on a phone. Not built: reactions on cards, `file` block (shows its fallback), separate views per thread.
+- Released in 1.7.0 (2026-12-31). On a phone only simple text cards that change were seen (2026-12-31): try blocks, buttons and forms with the real program. Not built: reactions on cards, `file` block (shows its fallback), separate views per thread.
 
 ## Related
 - [device control](./device-control-protocol.md), [message protocol](./message-protocol.md), [core/control](../core/src/main/kotlin/com/linkwell/core/control/_CONTEXT.md), [ui notes](../app/src/main/kotlin/com/linkwell/app/ui/_CONTEXT.md)
