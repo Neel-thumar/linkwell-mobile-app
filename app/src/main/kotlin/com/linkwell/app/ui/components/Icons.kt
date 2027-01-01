@@ -76,6 +76,8 @@ object LwIcons {
   val VideocamOff: Painter @Composable get() = painterResource(R.drawable.ic_videocam_off)
   val FlipCamera: Painter @Composable get() = painterResource(R.drawable.ic_flip_camera_android)
   val CallEnd: Painter @Composable get() = painterResource(R.drawable.ic_call_end_fill)
+  val Headphones: Painter @Composable get() = painterResource(R.drawable.ic_headphones)
+  val Smartphone: Painter @Composable get() = painterResource(R.drawable.ic_smartphone)
   val VolumeUp: Painter @Composable get() = painterResource(R.drawable.ic_volume_up)
   val Camera: Painter @Composable get() = painterResource(R.drawable.ic_photo_camera)
   val Image: Painter @Composable get() = painterResource(R.drawable.ic_image)

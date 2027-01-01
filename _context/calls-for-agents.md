@@ -10,21 +10,21 @@ Verified: 2026-12-31 (sections 1 to 6 by real calls with the example on Linux; w
 | Video (`video`) | the person's voice only, **never a camera picture** | your voice and your screen |
 
 ## 0. What must be true first
-- **The hub must allow the call.** Today it refuses (409 "Calls need a chat with exactly two people.") when the PC was connected from the phone's own account, because that chat has one person. Asked for as R-18 in the hub's `REQUESTS.md`. It works today only if the PC signed in as a second account and the chat has exactly those two people.
+- **The hub must allow the call.** Since 2027-01-01 production does, also when the PC belongs to the phone's own account (`own-device-calls` in `features`; tested by the hub's automated tests only, not yet with a real phone and PC). When you call the phone you may add `"deviceId":"<the phone's device id>"` to ring exactly that one.
 - The phone counts a device as a computer when its name ends in " script" (the app names it so) or it sent a `hello` control message in that chat. Otherwise the phone treats you as a person and sends its camera. So send `hello`.
 - All requests: `https://<hub>/api/v1`, header `Authorization: Bearer <the PC's device token>`, JSON. Scopes `channel:read` and `channel:publish` (the PC has them). `GET /capabilities`: `features` must hold `calls` (and `video-calls`); `calls.stunServers` is for your WebRTC library.
 
 ## 1. Be ready, and learn of a call
-Either way makes you callable. If you do neither, the phone shows "isn't ready for calls".
-- Long poll, again and again: `GET /devices/me/changes?wait=20&calls=1`. Ready for 60 s after each request. The answer may hold
+Without one of these the phone shows "isn't ready for calls". **Use the WebSocket**; a long poll in a loop uses up the hub's monthly database hours ([why and how](./connection-for-agents.md)).
+- Only for a short test (the example does this; replace it in your program), long poll: `GET /devices/me/changes?wait=20&calls=1`. Ready for 60 s after each request. The answer may hold
   `"incomingCall":{"id":"…","channelId":"…","from":{"deviceId":"…","name":"…"},"media":"audio"|"video","expiresInSeconds":28}`.
-- Or the WebSocket `/live` you may already use: include `"calls"` in `watch`. Frames: `{"type":"call","event":"ringing"|"accepted"|"ended","call":{…}}`.
+- The WebSocket `/live` (the one you already have for messages): include `"calls"` in `watch`. Frames: `{"type":"call","event":"ringing"|"accepted"|"ended","call":{…}}`.
 - Take calls only from the `channelId` and `from.deviceId` of your own phone. End all others.
 
 ## 2. Endpoints
 | Request | Meaning |
 |---|---|
-| `POST /channels/{channelId}/calls` `{"media":"video"}` | Call the phone. 201 `{id, channelId, status, role, media, peer}` |
+| `POST /channels/{channelId}/calls` `{"media":"video","deviceId":"…"}` (`deviceId` optional) | Call the phone. 201 `{id, channelId, status, role, media, peer}` |
 | `GET /calls/{id}` | The call now. `status`: `ringing`, `accepted`, `ended`; `reason`: `declined`, `missed`, `ended`, `timeout`, `connected` |
 | `POST /calls/{id}/accept` | Answer (only the called side) |
 | `POST /calls/{id}/signals` `{"type":"offer"\|"answer"\|"ice","data":"<text>"}` | Pass set-up data on. 204 |
@@ -81,4 +81,4 @@ Plain text messages, both ways:
 3. Hang up from each side; talk over the voice; stop and restart sharing; Wi-Fi to mobile data.
 
 ## Related
-- [calls](./calls.md), [voice for agents](./voice-for-agents.md), [voice mode](./voice-mode.md), [device control](./device-control-protocol.md), [tools](../tools/_CONTEXT.md)
+- [connection for agents](./connection-for-agents.md), [calls](./calls.md), [voice for agents](./voice-for-agents.md), [voice mode](./voice-mode.md), [device control](./device-control-protocol.md), [tools](../tools/_CONTEXT.md)

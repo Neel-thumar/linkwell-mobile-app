@@ -1,7 +1,7 @@
 # Releases
 > Context note. Follows the Context Notes Protocol: read `AGENTS.md` in the project root before editing this file or the code it describes.
 
-Summary: How to build, sign and publish a LinkWell APK, and how installed apps update themselves. v1.0.0 released 2026-12-18, v1.1.0, v1.2.0 and v1.3.0 built 2026-12-20, v1.4.0 2026-12-23, v1.5.0 and v1.6.0 2026-12-25, v1.7.0 and v1.8.0 2026-12-31.
+Summary: How to build, sign and publish a LinkWell APK, and how installed apps update themselves. v1.0.0 released 2026-12-18, v1.1.0, v1.2.0 and v1.3.0 built 2026-12-20, v1.4.0 2026-12-23, v1.5.0 and v1.6.0 2026-12-25, v1.7.0 and v1.8.0 2026-12-31, v1.8.1 2027-01-02.
 Verified: 2026-12-31
 
 ## How it works
@@ -37,6 +37,8 @@ Verified: 2026-12-31
 - 1.7.0 (versionCode 8, 2026-12-31): voice mode and agent cards. Same release key, database schema unchanged. APK 124 MB (voice engine for two processor types). Needs `tools/fetch_voice_engine.sh` once before building. Voice was tested on the owner's phone as a debug build; cards were not tried with a real program.
 
 - 1.8.0 (versionCode 9, 2026-12-31): TinyASR listening (English, Hindi, Gujarati), voice looks, voice button, calls with a computer. Same release key, database schema unchanged. Needs `tools/build_tinyasr.sh` once besides `tools/fetch_voice_engine.sh` (without it the languages are missing and nothing warns: check that the APK holds `libtinyasr_jni.so`). Tested on the owner's phone as a debug build; the five language downloads were checked against their checksums from the laptop.
+
+- 1.8.1 (versionCode 10, 2027-01-02): calls use Bluetooth buds and headsets. Same release key, database schema unchanged. Unit-tested only: released on the owner's word before a try with real buds.
 
 ## Careful
 - `assembleRelease` with `--no-daemon -Pkotlin.compiler.execution.strategy=in-process` needs `"-Dorg.gradle.jvmargs=-Xmx1536m -XX:MaxMetaspaceSize=1g"`: with 512 MB metaspace it hangs without failing, and the old APK stays in the output folder. Always check the version of the APK.

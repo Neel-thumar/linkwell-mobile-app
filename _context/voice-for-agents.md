@@ -1,7 +1,7 @@
 # Voice mode: what the computer's agent has to do
 > Context note. Follows the Context Notes Protocol: read `AGENTS.md` in the project root before editing this file or the code it describes.
 
-Summary: Instructions for the program or agent on the other side of the chat (the owner's Windows PC). Give it this file. Nothing changes in how you connect, encrypt or send; there are two optional fields. How the app works: [voice mode](./voice-mode.md). Live calls: [calls for agents](./calls-for-agents.md).
+Summary: Instructions for the program or agent on the other side of the chat (the owner's Windows PC). Give it this file. Nothing changes in how you connect, encrypt or send; there are two optional fields. How the app works: [voice mode](./voice-mode.md). How to wait for messages without polling: [connection for agents](./connection-for-agents.md). Live calls: [calls for agents](./calls-for-agents.md).
 Verified: 2026-12-30 (against the app's code; not tried with the real agent)
 
 ## 1. Know that the person spoke

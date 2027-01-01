@@ -27,8 +27,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -71,8 +69,8 @@ class CallController(private val context: Context, private val container: AppCon
   private var focus: AudioFocusRequest? = null
   private var inCallAudio = false
 
-  private val _speaker = MutableStateFlow(false)
-  val speaker: StateFlow<Boolean> = _speaker.asStateFlow()
+  /** Buds, headset, speaker or ear. */
+  val sound = CallSound(context, scope)
 
   /** The session as last seen here, so the callbacks below never wait for it. */
   private var session: com.linkwell.app.Session? = null
@@ -186,12 +184,6 @@ class CallController(private val context: Context, private val container: AppCon
     runCatching { s.hub.endCall(callId) }
   }
 
-  fun setSpeaker(on: Boolean) {
-    _speaker.value = on
-    @Suppress("DEPRECATION")
-    audio.isSpeakerphoneOn = on
-  }
-
   private companion object {
     const val ASK_MS = 3_000L
     const val RING_START_MS = 4_000L
@@ -205,7 +197,7 @@ class CallController(private val context: Context, private val container: AppCon
     if (state is CallState.Outgoing) startRingback() else stopRingback()
     when (state) {
       is CallState.Outgoing, is CallState.Connecting, is CallState.Connected -> {
-        if (!inCallAudio) { enterCallAudio(); if (isVideo(state)) setSpeaker(true) } // video calls are held away from the ear
+        if (!inCallAudio) enterCallAudio(isVideo(state))
         CallService.start(context, shownCaller(peerName(state), container.prefs.appLock.value, container.prefs.secureScreen.value), ownPage)
       }
       else -> { cameraPausedByBackground = false; if (state is CallState.Idle) ownPage = false; if (inCallAudio) { leaveCallAudio(); CallService.stop(context) } }
@@ -227,7 +219,7 @@ class CallController(private val context: Context, private val container: AppCon
     else -> ""
   }
 
-  private fun enterCallAudio() {
+  private fun enterCallAudio(video: Boolean) {
     inCallAudio = true
     audio.mode = AudioManager.MODE_IN_COMMUNICATION
     val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
@@ -235,12 +227,12 @@ class CallController(private val context: Context, private val container: AppCon
       .build()
     focus = req
     audio.requestAudioFocus(req)
-    setSpeaker(false)
+    sound.start(video)
   }
 
   private fun leaveCallAudio() {
     inCallAudio = false
-    setSpeaker(false)
+    sound.stop()
     focus?.let { audio.abandonAudioFocusRequest(it) }
     focus = null
     audio.mode = AudioManager.MODE_NORMAL

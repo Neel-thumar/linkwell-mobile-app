@@ -57,6 +57,9 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.linkwell.app.app
 import com.linkwell.app.calls.SOMEONE
+import com.linkwell.app.calls.SoundKind
+import com.linkwell.app.calls.SoundPlace
+import com.linkwell.app.calls.SoundState
 import com.linkwell.app.ui.chat.suggestDraft
 import com.linkwell.app.ui.common.AppScope
 import com.linkwell.app.ui.common.clock
@@ -68,6 +71,8 @@ import com.linkwell.app.ui.components.CallControls
 import com.linkwell.app.ui.components.CallHeader
 import com.linkwell.app.ui.components.LwButton
 import com.linkwell.app.ui.components.LwIcons
+import com.linkwell.app.ui.components.LwMenu
+import com.linkwell.app.ui.components.LwMenuItem
 import com.linkwell.app.ui.components.PeerAvatar
 import com.linkwell.app.ui.theme.CallColors
 import com.linkwell.app.ui.theme.Corners
@@ -123,7 +128,7 @@ fun CallOverlay(page: OwnCallPage? = null) {
   val muted by calls.muted.collectAsStateWithLifecycle()
   val cameraOn by calls.cameraOn.collectAsStateWithLifecycle()
   val remoteCameraOn by calls.remoteCameraOn.collectAsStateWithLifecycle()
-  val speaker by controller.speaker.collectAsStateWithLifecycle()
+  val sound by controller.sound.state.collectAsStateWithLifecycle()
   val link by container.peerLinks.current.collectAsStateWithLifecycle()
   val noTrack = remember { MutableStateFlow<VideoTrack?>(null) }
   val localVideo by (link?.localVideo ?: noTrack).collectAsStateWithLifecycle()
@@ -215,7 +220,7 @@ fun CallOverlay(page: OwnCallPage? = null) {
   val face = if (page?.hideName == true) null else remember(peers, chatId) { chatId?.let { id -> peers.inChat(id).firstOrNull { it.avatarVersion != null } } }
   val view = CallView(
     phase = when (s) { is CallState.Incoming -> CallPhase.Ringing; is CallState.Ended -> CallPhase.Over; else -> CallPhase.On },
-    name = name, video = video, camera = video && !computer, muted = muted, cameraOn = cameraOn, speaker = speaker,
+    name = name, video = video, camera = video && !computer, muted = muted, cameraOn = cameraOn, sound = sound,
     status = when (s) {
       is CallState.Incoming -> if (video) "Video call" else "Voice call"
       is CallState.Outgoing -> "Calling…"
@@ -234,7 +239,7 @@ fun CallOverlay(page: OwnCallPage? = null) {
   )
   CallWindow(own = page != null, awake = video && inCall, back = { if (offerMessage) close() }) { CallContent(
     view, CallEvents(
-      answer = ::answer, decline = calls::decline, end = calls::hangUp, mute = { calls.setMuted(!muted) }, flip = calls::switchCamera, speaker = { controller.setSpeaker(!speaker) },
+      answer = ::answer, decline = calls::decline, end = calls::hangUp, mute = { calls.setMuted(!muted) }, flip = calls::switchCamera, speaker = controller.sound::toggleSpeaker, place = controller.sound::choose,
       camera = {
         // The camera cannot join a call that began without its permission (WebRtcLink), so this points to the next one.
         if (!cameraOn && !context.granted(Manifest.permission.CAMERA)) Toast.makeText(context, "Allow the camera in your phone's settings to use it in your next call.", Toast.LENGTH_LONG).show()
@@ -291,7 +296,7 @@ internal enum class CallPhase { Ringing, On, Over }
 /** What the call screen shows. [status] null = the running time since [sinceMs]. [picture]: a video fills the screen. */
 internal data class CallView(
   val phase: CallPhase, val name: String, val status: String?, val sinceMs: Long? = null, val note: String? = null, val video: Boolean = false, val picture: Boolean = false,
-  val muted: Boolean = false, val cameraOn: Boolean = true, val speaker: Boolean = false, val offerMessage: Boolean = false,
+  val muted: Boolean = false, val cameraOn: Boolean = true, val sound: SoundState = SoundState(), val offerMessage: Boolean = false,
   /** Video: my camera can be sent. Not to a computer, which only shows its screen. */
   val camera: Boolean = video,
   /** Only the picture: names and buttons are hidden until the next tap. */
@@ -300,7 +305,7 @@ internal data class CallView(
 
 internal class CallEvents(
   val answer: () -> Unit = {}, val decline: () -> Unit = {}, val end: () -> Unit = {}, val mute: () -> Unit = {}, val camera: () -> Unit = {}, val flip: () -> Unit = {},
-  val speaker: () -> Unit = {}, val message: () -> Unit = {}, val close: () -> Unit = {},
+  val speaker: () -> Unit = {}, val place: (SoundPlace) -> Unit = {}, val message: () -> Unit = {}, val close: () -> Unit = {},
 )
 
 /** The call screen without any call logic; [big] and [mine] are the video pictures, [gestures] what fingers do to the big one. The same in light and dark mode. */
@@ -340,7 +345,7 @@ internal fun CallContent(v: CallView, on: CallEvents, avatar: @Composable () -> 
               CallButton(if (v.cameraOn) LwIcons.Videocam else LwIcons.VideocamOff, "Camera", on.camera, Modifier.weight(1f).testTag("call-camera"), on = v.cameraOn)
               CallButton(LwIcons.FlipCamera, "Flip", on.flip, Modifier.weight(1f).testTag("call-flip"))
             }
-            CallButton(LwIcons.VolumeUp, "Speaker", on.speaker, Modifier.weight(1f).testTag("call-speaker"), on = v.speaker)
+            SoundButton(v.sound, on.speaker, on.place, Modifier.weight(1f))
           }
           CallButton(LwIcons.CallEnd, "End", on.end, Modifier.testTag("call-end"), CallButtonKind.End)
         }
@@ -356,6 +361,26 @@ internal fun CallContent(v: CallView, on: CallEvents, avatar: @Composable () -> 
     }
   }
 }
+
+/** Speaker on and off; with buds or a headset connected it shows where the sound is and opens the list of places. */
+@Composable
+private fun SoundButton(sound: SoundState, toggle: () -> Unit, choose: (SoundPlace) -> Unit, modifier: Modifier) {
+  if (!sound.choice) { CallButton(LwIcons.VolumeUp, "Speaker", toggle, modifier.testTag("call-speaker"), on = sound.speaker); return }
+  var open by remember { mutableStateOf(false) }
+  Box(modifier, contentAlignment = Alignment.TopCenter) {
+    CallButton(soundIcon(sound.at?.kind), soundWord(sound.at?.kind), { open = true }, Modifier.fillMaxWidth().testTag("call-sound"))
+    LwMenu(open, { open = false }) {
+      sound.places.forEach { place ->
+        LwMenuItem(place.name, if (place == sound.at) LwIcons.Check else soundIcon(place.kind)) { open = false; choose(place) }
+      }
+    }
+  }
+}
+
+@Composable
+private fun soundIcon(kind: SoundKind?) = when (kind) { SoundKind.Bluetooth, SoundKind.Wired -> LwIcons.Headphones; SoundKind.Phone -> LwIcons.Smartphone; else -> LwIcons.VolumeUp }
+
+internal fun soundWord(kind: SoundKind?) = when (kind) { SoundKind.Bluetooth -> "Bluetooth"; SoundKind.Wired -> "Headset"; SoundKind.Phone -> "Phone"; else -> "Speaker" }
 
 /** Draws a WebRTC video track. [overlay] puts it above another video surface (the self view). */
 @Composable

@@ -27,6 +27,7 @@ Verified: 2026-12-20
 - Does: writes text as a QR PNG to show on the laptop screen for a real phone to scan (`java -cp <zxing jar> tools/QrEncode.java "<text>" out.png`). `peer.py create direct` prints a join QR text for it.
 ### [computer_call.py](./computer_call.py)
 - Does: a computer in a real call (aiortc: sound, screen or test picture, `ctl` channel). `answer` waits for calls, `ring <chatId> [--video]` calls the phone. Also the example for the owner's PC agent, see [calls for agents](../_context/calls-for-agents.md).
+- Careful: `answer` long-polls in a loop, which keeps the hub's database awake: short tests only, a lasting program uses the WebSocket ([connection for agents](../_context/connection-for-agents.md)).
 - Careful: the token comes from `LINKWELL_TOKEN` or `--token-file`, never the command line. Needs `pip install aiortc mss` (in no project environment).
 ### [call_peer.py](./call_peer.py)
 - Does: stand-in for the other phone in a voice call, signalling only (no audio): `ring <chatId> [--video]` calls the phone, `answer [s]` waits for the phone's call, accepts and prints its offer/ICE. Uses a `peer.py` user's device token. See [calls](../_context/calls.md), [dev and testing](../_context/dev-and-testing.md).
